@@ -14,7 +14,7 @@ Agreed in chat; not built yet. Ships in one APK together with the next phase (na
 - Hold 1 s before ◆ adds a pre-alarm there (ring fills while holding, buzz at 1 s).
 - Hold 1 s on an added pre-alarm removes it.
 - Dragging ◆ and pulling ◀ unchanged. Added pre-alarms keep their distance from ◆.
-- OPEN: what a 1 s hold after ◆ does (nothing, or move the time like a tap).
+- A 1 s hold after ◆ does nothing.
 
 ## Keyboard and description
 - react-native-keyboard-controller (KeyboardAwareScrollView): focused field scrolls above the
@@ -35,12 +35,19 @@ Agreed in chat; not built yet. Ships in one APK together with the next phase (na
 - "View N tasks" opens the list in place, centred, smooth; tap again (Hide tasks) folds it; long
   lists scroll in the middle while title and buttons stay.
 - Title biggest, then the full description (all of it), time small and shown once.
-- OPEN: whether "every screen" for this also covers the Home rows (read as ringing screens only).
+- Only the ringing screens change; Home rows keep the time big.
+
+## Custom repeat
+- One wheel with two columns, number and unit (days / weeks / months / years), replacing the separate
+  Frequency field. The "On" part (weekdays, dates, months) follows the unit.
+
+## Navigation
+- Pages are chosen from a bottom bar (Alarms, Tasks, and Notes next) instead of the top switch.
 
 ## Home
 - ⋯ button (horizontal dots) on each row: Skip next alarm, Skip next pre-alarm, Skip all pre-alarms
   (next ring only). Reminder wording: reminder / pre-reminder.
 - After a skip the row says e.g. "Skipping Tue 7:00 AM"; undo from the same ⋯ menu.
 - "Skip next" hidden for one-time items. For "Remind every day" reminders it skips only the next day.
-- OPEN: does "Skip next alarm" also skip that ring's pre-alarms? (Pre-alarms can be for other things.)
-- No Duplicate/Delete in the menu unless asked (question left unanswered).
+- "Skip next alarm" also skips that ring's pre-alarms (no alarm, no pre).
+- The ⋯ menu also has Duplicate and Delete.
