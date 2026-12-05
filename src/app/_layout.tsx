@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useFonts } from 'expo-font';
-import { router, Stack } from 'expo-router';
+import { router, Stack, type ErrorBoundaryProps } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Updates from 'expo-updates';
 import { useEffect } from 'react';
@@ -8,9 +8,19 @@ import { AppState, Platform, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { addPendingListener, addRingListener, getRingState, syncSchedule, takePendingActions } from '../lib/engine';
+import { installProblemHandlers, logProblem } from '../lib/problems';
 import { useStore, useUi } from '../lib/store';
+import { ErrorScreen } from '../ui/ErrorScreen';
 import { Toast } from '../ui/Toast';
 import { color } from '../ui/theme';
+
+// Record crashes and errors from the very first moment, so they can be shared from Settings.
+installProblemHandlers();
+
+/** Any screen that crashes shows this instead (with Stop alarm first if one is ringing). */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  return <ErrorScreen error={error} retry={retry} />;
+}
 
 // On Android the Inter fonts are built into the app; the web preview loads them here.
 const webFonts: Record<string, number> =
@@ -78,8 +88,9 @@ export default function RootLayout() {
           await Updates.fetchUpdateAsync();
           useUi.getState().setUpdateReady(true);
         }
-      } catch {
-        // offline: try next launch
+      } catch (e) {
+        // Usually just offline; logged so a real update problem is visible.
+        logProblem('Checking for an update (often just no internet)', e);
       }
     }, 3000);
     return () => clearTimeout(id);
@@ -92,6 +103,7 @@ export default function RootLayout() {
         <Stack.Screen name="index" />
         <Stack.Screen name="edit" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="setup" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="restore" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="ring" options={{ gestureEnabled: false, animation: 'fade' }} />
       </Stack>
       <Toast />

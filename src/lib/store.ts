@@ -105,19 +105,24 @@ export const useStore = create<State>()(
   ),
 );
 
-/** Short-lived UI state shared between screens (toast after saving, update banner). */
+/** Short-lived UI state shared between screens (toast after saving, update banner, alarm errors). */
 type Ui = {
   toast: { text: string; undo?: () => void; id: number } | null;
   updateReady: boolean;
+  /** Set when the phone refused the alarm schedule; cleared by the next successful sync */
+  alarmError: string | null;
   showToast: (text: string, undo?: () => void) => void;
   hideToast: () => void;
   setUpdateReady: (v: boolean) => void;
+  setAlarmError: (v: string | null) => void;
 };
 
 export const useUi = create<Ui>()((set) => ({
   toast: null,
   updateReady: false,
+  alarmError: null,
   showToast: (text, undo) => set({ toast: { text, undo, id: Date.now() } }),
   hideToast: () => set({ toast: null }),
   setUpdateReady: (v) => set({ updateReady: v }),
+  setAlarmError: (v) => set({ alarmError: v }),
 }));

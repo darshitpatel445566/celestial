@@ -1,0 +1,223 @@
+# Ships every push on main to the phone.
+#
+#   1. Check: type check, tests, lint and a full Android bundle, then the native fingerprint
+#      (a hash of everything that needs a new APK when it changes).
+#   2. If an APK for that fingerprint already exists (a GitHub Release tagged apk-<hash>, or a
+#      line in .github/known-apks.txt), publish a quick update (EAS Update, channel "preview").
+#      The installed app downloads it.
+#   3. If not (native code changed), build a new APK here on GitHub and publish it as a Release.
+#
+# Add [apk] to a commit message to also build an APK when native code did not change.
+# Docs-only pushes run nothing. Expo's own workflow (.eas/workflows) no longer runs on main,
+# so this uses none of Expo's monthly build quota or workflow minutes.
+
+name: Ship Android
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+  workflow_dispatch:
+    inputs:
+      build_apk:
+        description: Build a new APK even if native code did not change
+        type: boolean
+        default: false
+
+concurrency:
+  group: ship-android
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    name: Check code
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      fingerprint: ${{ steps.fp.outputs.hash }}
+      tag: ${{ steps.fp.outputs.tag }}
+      has_apk: ${{ steps.apk.outputs.exists }}
+      build_apk: ${{ steps.decide.outputs.build_apk }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: scripts/ci-step.sh "Install" npm ci
+
+      - name: Type check
+        run: scripts/ci-step.sh "Type check" npx tsc --noEmit
+
+      - name: Tests
+        run: scripts/ci-step.sh "Tests" bash -c 'for f in tests/*.test.ts; do npx tsx "$f" || exit 1; done'
+
+      - name: Lint
+        run: scripts/ci-step.sh "Lint" npx eslint src
+
+      - name: Bundle
+        run: scripts/ci-step.sh "Bundle" npx expo export --platform android --output-dir "$RUNNER_TEMP/bundle-check"
+
+      - name: Native fingerprint
+        id: fp
+        run: |
+          hash=$(npx expo-updates fingerprint:generate --platform android \
+            | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(JSON.parse(s).hash))")
+          if [ -z "$hash" ]; then echo "::error title=Fingerprint failed::No fingerprint"; exit 1; fi
+          echo "Native fingerprint: $hash"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          echo "tag=apk-${hash:0:12}" >> "$GITHUB_OUTPUT"
+
+      - name: Is there an APK for this fingerprint?
+        id: apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.fp.outputs.tag }}
+          HASH: ${{ steps.fp.outputs.hash }}
+        run: |
+          if grep -q "^$HASH" .github/known-apks.txt 2>/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Yes: this fingerprint is listed in .github/known-apks.txt."
+          elif gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Yes: release $TAG exists, so the installed app can take a quick update."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "No: native code changed, a new APK is needed."
+          fi
+
+      - name: Decide
+        id: decide
+        env:
+          HAS_APK: ${{ steps.apk.outputs.exists }}
+          FORCE: ${{ github.event.inputs.build_apk }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          build=false
+          [ "$HAS_APK" != "true" ] && build=true
+          [ "$FORCE" = "true" ] && build=true
+          case "$COMMIT_MSG" in *"[apk]"*) build=true ;; esac
+          echo "build_apk=$build" >> "$GITHUB_OUTPUT"
+          echo "Build a new APK: $build"
+
+  update:
+    name: Publish quick update
+    needs: check
+    if: needs.check.outputs.has_apk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: scripts/ci-step.sh "Install" npm ci
+
+      - name: Publish update
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_PUBLIC_BUILD_LABEL: Update ${{ github.run_number }}
+          EXPO_PUBLIC_BUILD_COMMIT: ${{ github.sha }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then echo "::error title=Missing EXPO_TOKEN::Add the EXPO_TOKEN secret in GitHub settings"; exit 1; fi
+          msg="${COMMIT_MSG%%$'\n'*}"
+          [ -n "$msg" ] || msg="Manual run"
+          scripts/ci-step.sh "Publish update" npx eas-cli@latest update \
+            --channel preview --platform android --environment preview \
+            --message "Update $RUN_NUMBER: $msg" --non-interactive
+
+  build:
+    name: Build APK
+    needs: check
+    if: needs.check.outputs.build_apk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/share/swift \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: scripts/ci-step.sh "Install" npm ci
+
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ needs.check.outputs.fingerprint }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Accept Android SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Build APK
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_PUBLIC_BUILD_LABEL: Build ${{ github.run_number }}
+          EXPO_PUBLIC_BUILD_COMMIT: ${{ github.sha }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then echo "::error title=Missing EXPO_TOKEN::Add the EXPO_TOKEN secret in GitHub settings"; exit 1; fi
+          scripts/ci-step.sh "Build APK" npx eas-cli@latest build \
+            --platform android --profile preview --local --non-interactive \
+            --output "$RUNNER_TEMP/celestial.apk"
+
+      - name: Publish the APK as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          FINGERPRINT: ${{ needs.check.outputs.fingerprint }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/celestial-build-$RUN_NUMBER.apk"
+          mv "$RUNNER_TEMP/celestial.apk" "$apk"
+          msg="${COMMIT_MSG%%$'\n'*}"
+          [ -n "$msg" ] || msg="Manual build"
+          title="Celestial build $RUN_NUMBER"
+          notes=$(printf '%s\n\n%s\n\n%s\n%s\n%s\n' \
+            "To install: open this page on your phone, tap celestial-build-$RUN_NUMBER.apk below, then open the downloaded file." \
+            "What changed: $msg" \
+            "Made: $(date -u '+%d %b %Y, %H:%M UTC')" \
+            "Commit: ${GITHUB_SHA:0:7}" \
+            "Fingerprint: $FINGERPRINT")
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            for asset in $(gh release view "$TAG" --json assets --jq '.assets[].name'); do
+              gh release delete-asset "$TAG" "$asset" -y
+            done
+            gh release upload "$TAG" "$apk"
+            gh release edit "$TAG" --title "$title" --notes "$notes" --latest
+          else
+            gh release create "$TAG" "$apk" --title "$title" --notes "$notes" --latest --target "$GITHUB_SHA"
+          fi
+          echo "Published $title: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"

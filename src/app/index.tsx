@@ -50,6 +50,7 @@ export default function Home() {
   const setDone = useStore((s) => s.setDone);
   const showToast = useUi((s) => s.showToast);
   const updateReady = useUi((s) => s.updateReady);
+  const alarmError = useUi((s) => s.alarmError);
   const [filter, setFilter] = useState<Filter>('all');
   const [page, setPage] = useState<Page>('alarms');
   const addMenu = useAnchor<'add'>();
@@ -182,6 +183,19 @@ export default function Home() {
       </ScrollView>
 
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}>
+        {alarmError ? (
+          <Pressable style={[s.notice, s.noticeBad]} onPress={() => router.push('/setup')} accessibilityRole="button">
+            <Icon name="alert-circle-outline" size={22} c={color.red} />
+            <View style={s.noticeText}>
+              <T v="subMedium">Alarms could not be set on this phone</T>
+              <T v="foot" c={color.ink2}>
+                Tap to see what went wrong
+              </T>
+            </View>
+            <Icon name="chevron-right" size={22} c={color.ink2} />
+          </Pressable>
+        ) : null}
+
         {hasEngine && missing > 0 ? (
           <Pressable style={s.notice} onPress={() => router.push('/setup')} accessibilityRole="button">
             <Icon name="alarm-check" size={22} c={color.ink} />
@@ -477,6 +491,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
+  noticeBad: { backgroundColor: color.redSoft },
   noticeText: { flex: 1, gap: 2 },
   restart: { height: 38, paddingHorizontal: 14 },
   empty: { alignItems: 'center', paddingHorizontal: 40, paddingTop: 72, gap: 8 },

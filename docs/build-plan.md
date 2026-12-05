@@ -1,0 +1,73 @@
+# Celestial build plan (agreed 5 Dec 2026)
+
+Android first, for **any Android phone** (Android 7.0 / API 24 and newer, all processor types),
+tested on Darshit's Nothing CMF Phone 2 Pro (Android 16). iPhone and web come later.
+
+## Stages
+
+| Stage | What it adds | What Darshit checks on the phone | New APK? |
+|---|---|---|---|
+| 0. Safety net | Backup and restore, problem log with "Send report", error screen that can still stop a ringing alarm, build/update info in Settings, shipping moved to GitHub | Make a backup; install a GitHub-built APK over the old app (must not ask to uninstall) | 1 test install |
+| 1. Alarms finished | Everything in `docs/next-build.md` (wheels, timeline taps, keyboard, ringing screens, ⋯ menu, custom repeat) and the bottom bar: Alarms, Tasks, Notes, Claude | 2–3 days of the real routine, plus a checklist | Yes |
+| 2. Two quick tests | Two note editors to type in; voice recording with live Hinglish text (Roman script) | 15 minutes: which editor feels right; is the voice text usable | Same APK as Stage 1 |
+| 3. Notes core | Notes home, folders, Inbox, new note from +, move, pin, delete, Recently deleted, search | Make, find, move and delete notes for a few days | Yes |
+| 4. Voice and files | Voice notes (recording + text, live and after), photos, scans, PDFs, thumbnails, Shrink photos | Record a long thought; photograph a bill | Yes |
+| 5. Connections | Alarm/reminder from a note and back, links between notes, templates, Journal, WhatsApp option | Bill photo → reminder → open note from reminder → Back | Maybe |
+| 6. Sync and login | Notes saved online (Supabase), Google login, ready for tablet/PC | Log in; notes survive a reinstall | Yes |
+| 7. Claude | Claude tab with pages made from notes (connector on Supabase); links open notes | Ask for a "last 3 days" page | Maybe |
+
+Later, not designed yet: home-screen widgets, energy check-ins and zones, revision cards,
+Google Calendar, iPhone and web.
+
+Remaining design questions are asked when their stage starts: quick-note panel (Stage 3),
+tab name and Journal privacy for Claude (Stage 7).
+
+## Decisions (and the best argument against each)
+
+- **Builds on GitHub, quick updates through Expo.** Expo Free gives 15 Android builds and 60
+  workflow minutes a month; GitHub Actions is free for this public repository. *Against:* more
+  setup, and the first switch could need a reinstall. *Covered by:* Stage 0 backup; both build
+  paths sign with the same template debug key (checked 5 Dec: SHA-256 FA:C6:17:45:…:3B:9C).
+- **Alarms before Notes.** Notes needs the bottom bar and Back behaviour from Stage 1, and the
+  new pipeline is proven on known code first.
+- **Test editors and voice before building Notes on them.** Changing the editor later means
+  redoing every note screen. Continuous voice recognition needs Android 13+; older phones get a
+  fallback (record, then transcribe).
+- **Notes stay on the phone until Stage 6, with backups.** Agreed by Darshit. The notes
+  database choice (PowerSync's on-phone database vs expo-sqlite) is settled before Stage 3.
+
+## How each stage runs
+
+1. Build it; check it here (type check, tests, lint, full bundle, browser preview of screens).
+2. Push to `main`. GitHub ships it (see below).
+3. Darshit gets a short checklist and replies ✓ or what he did / expected / saw (screen recording
+   helps). Crashes: Settings → Problems → Send report.
+4. Fix and repeat. Small fixes arrive as quick updates, no reinstall.
+
+Safety: while alarm code changes (Stage 1), keep important alarms also in the phone's own Clock
+app. Never ship while unsure an alarm still rings.
+
+## Shipping (`.github/workflows/ship.yml`)
+
+- Every push to `main` (except docs) runs: type check, all `tests/*.test.ts`, lint, Android
+  bundle, native fingerprint.
+- **Fingerprint unchanged** (an APK release `apk-<first 12 of hash>` exists, or the hash is listed
+  in `.github/known-apks.txt`, e.g. the APK installed from Expo on 22 Nov) → quick update via
+  `eas update --channel preview --environment preview`. The app checks 3 s after launch; Home
+  shows "Restart" when ready.
+- **Fingerprint changed** → APK built on GitHub with `eas build --local --profile preview`,
+  published as a GitHub Release (latest: `https://github.com/darshitpatel445566/celestial/releases/latest`).
+- `[apk]` in a commit message forces an APK build.
+- Needs the GitHub secret `EXPO_TOKEN` (added by Darshit, never shared in chat).
+- Failures print the end of the log as a GitHub error annotation.
+- Expo's own workflow (`.eas/workflows/ship-android.yml`) only runs from branch `eas-fallback`.
+
+**What changes the fingerprint (= needs a new APK):** package.json dependencies or `scripts`,
+`app.json`, `.gitignore`, assets referenced in app.json (icons, splash, fonts), anything in
+`modules/celestial-alarm/android`, config plugins. Plain app code in `src/` does not. Check
+before pushing: `npx expo-updates fingerprint:generate --platform android`.
+
+## Build labels
+
+`EXPO_PUBLIC_BUILD_LABEL` is set by CI ("Build N" inside an APK, "Update N" for a quick update)
+and shown in Settings → App, with the short fingerprint as "build".

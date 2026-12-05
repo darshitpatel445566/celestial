@@ -27,18 +27,28 @@ Android first (Expo / React Native), iPhone and web later.
 
 ## Shipping to the phone
 
-Every push to `main` runs `.eas/workflows/ship-android.yml` on Expo:
+Every push to `main` runs `.github/workflows/ship.yml` on GitHub (free for this public repo):
 
-- native code changed → a new APK is built (`preview` profile, installable without the Play Store);
-- only JavaScript changed → an over-the-air update is published to the installed APK.
+- checks first: type check, all tests, lint, a full Android bundle;
+- native code unchanged → a quick update (EAS Update, channel `preview`) the installed app downloads;
+- native code changed → a new APK is built on GitHub and published as a Release:
+  https://github.com/darshitpatel445566/celestial/releases/latest
 
-Open the build on expo.dev on the phone to install it. Updates download in the background; the app
-offers a Restart when one is ready (Settings → Check for update also works).
+Open that page on the phone and tap the `.apk` to install. Updates download in the background; Home
+offers a Restart when one is ready (Settings → Check for update also works). See `docs/build-plan.md`
+for the stages, what changes the native fingerprint, and the Expo fallback.
+
+## Safety
+
+- Settings → Your data: **Back up** shares all alarms, reminders and tags as one message; **Restore**
+  pastes it back (with undo).
+- Settings → Problems: errors and crashes are kept on the phone; **Send report** shares them.
+- If a screen crashes, an error screen appears; if an alarm is ringing it shows Stop and Snooze first.
 
 ## Commands
 
 ```bash
-npm test            # schedule tests
+for f in tests/*.test.ts; do npx tsx $f; done   # all tests (npm test runs the schedule tests)
 npm run typecheck   # TypeScript
 npx eslint src      # lint
 npm run sounds      # regenerate the bundled alarm sounds (needs ffmpeg)

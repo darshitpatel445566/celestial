@@ -1,0 +1,186 @@
+// Run: npx tsx tests/backup.test.ts
+import assert from 'node:assert/strict';
+
+import { countsLine, makeBackup, normalizeItem, parseBackup, type BackupData } from '../src/lib/backup';
+import { newItem } from '../src/lib/defaults';
+import type { Item } from '../src/lib/types';
+
+let passed = 0;
+function test(name: string, fn: () => void) {
+  try {
+    fn();
+    passed++;
+  } catch (e) {
+    console.error('FAIL', name);
+    throw e;
+  }
+}
+
+const NOW = new Date(2026, 11, 5, 18, 55, 0);
+
+function sample(): BackupData {
+  const wake: Item = {
+    ...newItem('alarm', NOW),
+    id: 'i1',
+    name: 'Wake up “early”',
+    date: '2026-12-06',
+    time: 390,
+    lead: 45,
+    gap: 15,
+    pins: [90],
+    repeat: 'weekdays',
+    tagId: 'mill',
+    lines: [
+      { id: 'l1', text: 'Shoes by the door', type: 'task', level: 0, done: false },
+      { id: 'l2', text: 'Socks', type: 'task', level: 1, done: true },
+    ],
+    done: ['2026-12-04'],
+    tasksFor: '2026-12-04',
+  };
+  const bill: Item = {
+    ...newItem('reminder', NOW),
+    id: 'i2',
+    name: 'Pay electricity bill',
+    date: '2026-12-10',
+    time: 600,
+    from: { kind: 'before', n: 3, unit: 'day' },
+    until: { kind: 'after', n: 1, unit: 'day' },
+    ringLikeAlarm: true,
+  };
+  return {
+    items: [wake, bill],
+    tags: [{ id: 'mill', name: 'Mill', color: '#4C7DF0' }],
+    sliderHint: { alarm: true, pre: false },
+  };
+}
+
+test('round trip keeps every field', () => {
+  const data = sample();
+  const parsed = parseBackup(makeBackup(data, NOW));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.deepEqual(parsed.data, data);
+  assert.equal(parsed.skipped, 0);
+  assert.equal(parsed.madeAt?.getTime(), NOW.getTime());
+});
+
+test('words around the backup are ignored', () => {
+  const text = `Celestial backup:\n${makeBackup(sample(), NOW)}\nsent from my phone`;
+  const parsed = parseBackup(text);
+  assert.equal(parsed.ok, true);
+});
+
+test('curly quotes from a notes app are repaired', () => {
+  const json = makeBackup({ ...sample(), items: [{ ...sample().items[1], name: 'Bill' }] }, NOW);
+  const curly = json.replace(/"/g, (_m, i: number) => (i % 2 ? '”' : '“'));
+  const parsed = parseBackup(curly);
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) assert.equal(parsed.data.items[0].name, 'Bill');
+});
+
+test('curly quotes inside names survive when the JSON is intact', () => {
+  const parsed = parseBackup(makeBackup(sample(), NOW));
+  assert.equal(parsed.ok && parsed.data.items[0].name, 'Wake up “early”');
+});
+
+test('empty, junk and other apps are refused with a reason', () => {
+  const empty = parseBackup('   ');
+  assert.equal(empty.ok, false);
+  assert.match(!empty.ok ? empty.reason : '', /empty/);
+  const junk = parseBackup('hello there');
+  assert.equal(junk.ok, false);
+  const other = parseBackup('{"app":"notes","kind":"backup","data":{}}');
+  assert.equal(other.ok, false);
+});
+
+test('a backup from a newer app version is refused', () => {
+  const parsed = parseBackup('{"app":"celestial","kind":"backup","version":99,"data":{"items":[],"tags":[]}}');
+  assert.equal(parsed.ok, false);
+  assert.match(!parsed.ok ? parsed.reason : '', /newer/);
+});
+
+test('broken items are left out and counted, good ones kept', () => {
+  const good = sample().items[0];
+  const text = JSON.stringify({
+    app: 'celestial',
+    kind: 'backup',
+    version: 1,
+    madeAt: NOW.toISOString(),
+    data: {
+      items: [good, { id: 'x', kind: 'alarm', date: 'tomorrow', time: 400 }, { kind: 'alarm' }, 'nonsense'],
+      tags: [],
+      sliderHint: { alarm: true, pre: true },
+    },
+  });
+  const parsed = parseBackup(text);
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.equal(parsed.data.items.length, 1);
+  assert.equal(parsed.skipped, 3);
+  // its tag is not in the backup, so it loses the tag instead of pointing nowhere
+  assert.equal(parsed.data.items[0].tagId, null);
+});
+
+test('missing fields get the app defaults', () => {
+  const item = normalizeItem({ id: 'old', kind: 'reminder', date: '2026-12-08', time: 545 });
+  assert.ok(item);
+  if (!item) return;
+  const base = newItem('reminder');
+  assert.equal(item.time, 545);
+  assert.deepEqual(item.snooze, base.snooze);
+  assert.deepEqual(item.sound, base.sound);
+  assert.deepEqual(item.mission, base.mission);
+  assert.equal(item.repeat, 'once');
+  assert.deepEqual(item.lines, []);
+  assert.equal(item.enabled, true);
+});
+
+test('bad values inside a good item are replaced, not trusted', () => {
+  const item = normalizeItem({
+    id: 'a',
+    kind: 'alarm',
+    date: '2026-12-08',
+    time: 400.4,
+    lead: -10,
+    gap: 0,
+    repeat: 'sometimes',
+    energy: 7,
+    custom: { freq: 'hourly', every: 0, weekdays: [1, 9, 'x'], monthDays: [0, 31], months: [12, 3] },
+    from: { kind: 'before', n: -1, unit: 'day' },
+    until: { kind: 'date', date: '8 Dec' },
+    mission: { type: 'dance', level: 9, rounds: 0, sentences: ['ok', 3] },
+    snooze: { minutes: 0, times: -2 },
+    sound: { main: '', pre: 'raw:chime', rising: 'yes', vibrate: false },
+    lines: [{ id: 'l', text: 'ok', type: 'weird', level: 5, done: 'no' }, { text: 'no id' }],
+  });
+  assert.ok(item);
+  if (!item) return;
+  const base = newItem('alarm');
+  assert.equal(item.time, 400);
+  assert.equal(item.lead, base.lead);
+  assert.equal(item.gap, base.gap);
+  assert.equal(item.repeat, 'once');
+  assert.equal(item.energy, null);
+  assert.deepEqual(item.custom, { freq: 'weekly', every: 1, weekdays: [1], monthDays: [31], months: [3] });
+  assert.deepEqual(item.from, { kind: 'none' });
+  assert.deepEqual(item.until, { kind: 'event' });
+  assert.deepEqual(item.mission, { type: 'none', level: 3, rounds: 3, sentences: ['ok'] });
+  assert.deepEqual(item.snooze, { minutes: base.snooze.minutes, times: base.snooze.times });
+  assert.deepEqual(item.sound, { main: base.sound.main, pre: 'raw:chime', rising: base.sound.rising, vibrate: false });
+  assert.deepEqual(item.lines, [{ id: 'l', text: 'ok', type: 'text', level: 0, done: false }]);
+});
+
+test('duplicate ids keep the last copy', () => {
+  const a = { ...sample().items[1], name: 'first' };
+  const b = { ...sample().items[1], name: 'second' };
+  const parsed = parseBackup(makeBackup({ ...sample(), items: [a, b] }, NOW));
+  assert.equal(parsed.ok && parsed.data.items.length, 1);
+  assert.equal(parsed.ok && parsed.data.items[0].name, 'second');
+});
+
+test('counts line reads naturally', () => {
+  assert.equal(countsLine(sample()), '1 alarm · 1 reminder · 1 tag');
+  assert.equal(countsLine({ items: [], tags: [], sliderHint: { alarm: true, pre: true } }), '0 alarms · 0 reminders · 0 tags');
+});
+
+console.log(`backup tests: ${passed} passed`);

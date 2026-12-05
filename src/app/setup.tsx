@@ -1,14 +1,15 @@
-import Constants from 'expo-constants';
 import { router, useFocusEffect } from 'expo-router';
 import * as Updates from 'expo-updates';
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, AppState, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Permissions } from '../../modules/celestial-alarm';
+import { lastSharedAt, restoreUndoAt, shareBackup, undoRestore } from '../lib/dataActions';
 import { wallClock } from '../lib/dates';
 import { getPermissions, hasEngine, openSettings, requestNotifications, testRing } from '../lib/engine';
 import { success } from '../lib/haptics';
+import { clearProblems, fmtStamp, logProblem, problemReport, useProblems, versionInfo } from '../lib/problems';
 import { useUi } from '../lib/store';
 import { Button, Divider } from '../ui/controls';
 import { Icon } from '../ui/Icon';
@@ -34,15 +35,23 @@ const CHECKS: Check[] = [
   },
 ];
 
-/** Permissions alarms need, a test ring, and app version / updates. */
+/** Permissions alarms need, a test ring, backup and restore, the problem log, and app version / updates. */
 export default function Setup() {
   const insets = useSafeAreaInsets();
   const [perms, setPerms] = useState<Permissions | null>(() => getPermissions());
   const [tested, setTested] = useState('');
   const [updateText, setUpdateText] = useState('');
+  const [lastShared, setLastShared] = useState<number | null>(() => lastSharedAt());
+  const [undoAt, setUndoAt] = useState<number | null>(() => restoreUndoAt());
   const setUpdateReady = useUi((s) => s.setUpdateReady);
+  const showToast = useUi((s) => s.showToast);
+  const problems = useProblems();
 
-  const refresh = useCallback(() => setPerms(getPermissions()), []);
+  const refresh = useCallback(() => {
+    setPerms(getPermissions());
+    setLastShared(lastSharedAt());
+    setUndoAt(restoreUndoAt());
+  }, []);
   useFocusEffect(refresh);
   useEffect(() => {
     const sub = AppState.addEventListener('change', (st) => st === 'active' && refresh());
@@ -106,18 +115,62 @@ export default function Setup() {
     }
   };
 
-  const version = Constants.expoConfig?.version ?? '1.0.0';
-  const updateId = Updates.updateId ? Updates.updateId.slice(0, 8) : 'built in';
+  const backUp = async () => {
+    try {
+      await shareBackup();
+      setLastShared(lastSharedAt());
+    } catch (e) {
+      logProblem('Sharing the backup', e);
+      showToast('Could not open sharing. Try again.');
+    }
+  };
+
+  const undo = () => {
+    Alert.alert('Undo the last restore?', 'This puts back the alarms and reminders you had before restoring.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Undo restore',
+        onPress: () => {
+          if (undoRestore()) {
+            success();
+            showToast('Restore undone');
+          }
+          setUndoAt(restoreUndoAt());
+        },
+      },
+    ]);
+  };
+
+  const shareReport = () => {
+    Share.share({ message: problemReport(), title: 'Celestial problem report' }).catch((e: unknown) =>
+      logProblem('Sharing the problem report', e),
+    );
+  };
+
+  const clear = () => {
+    Alert.alert('Clear the problem list?', 'Only do this after you’ve sent the report.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Clear', style: 'destructive', onPress: clearProblems },
+    ]);
+  };
+
+  const v = versionInfo();
+  const codeLine = v.builtIn
+    ? `${v.label} · came with the app file`
+    : `${v.label}${v.published ? ` · ${fmtStamp(v.published.getTime())}` : ''}`;
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <T v="title">Ringing</T>
+        <T v="title">Settings</T>
         <Pressable onPress={() => router.back()} hitSlop={12} accessibilityLabel="Close">
           <Icon name="close" size={26} c={color.ink2} />
         </Pressable>
       </View>
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
+        <T v="footMedium" c={color.ink2} style={s.sectionFirst}>
+          Ringing
+        </T>
         {!hasEngine ? (
           <T v="sub" c={color.ink2} style={s.pad}>
             This preview has no alarm engine. Install the Android app to test ringing.
@@ -178,11 +231,78 @@ export default function Setup() {
         ) : null}
 
         <T v="footMedium" c={color.ink2} style={s.section}>
+          Your data
+        </T>
+        <T v="foot" c={color.ink2} style={s.pad}>
+          Back up sends all your alarms, reminders and tags as one message. Send it to yourself on WhatsApp or save it
+          to Google Drive. Restore brings them back from that message.
+        </T>
+        <View style={[s.tests, s.rowGap]}>
+          <Button label="Back up" icon="export-variant" onPress={backUp} style={s.flex} />
+          <Button
+            label="Restore"
+            icon="backup-restore"
+            kind="secondary"
+            onPress={() => router.push('/restore')}
+            style={s.flex}
+          />
+        </View>
+        <T v="foot" c={color.ink2} style={s.pad}>
+          {lastShared ? `Last backup shared ${fmtStamp(lastShared)}` : 'No backup shared yet'}
+        </T>
+        {undoAt ? (
+          <View style={s.undoRow}>
+            <T v="foot" c={color.ink2} style={s.flex}>
+              {`Restored from a backup ${fmtStamp(undoAt)}`}
+            </T>
+            <Button label="Undo" kind="secondary" icon="undo" onPress={undo} style={s.allow} />
+          </View>
+        ) : null}
+
+        <T v="footMedium" c={color.ink2} style={s.section}>
+          Problems
+        </T>
+        {problems.length === 0 ? (
+          <T v="foot" c={color.ink2} style={s.pad}>
+            No problems recorded. If something goes wrong, it shows up here so you can send it.
+          </T>
+        ) : (
+          <>
+            {problems.slice(0, 3).map((p) => (
+              <View key={p.id} style={s.problem}>
+                <Icon name={p.fatal ? 'alert-octagon-outline' : 'alert-circle-outline'} size={20} c={color.red} />
+                <View style={s.checkText}>
+                  <T v="subMedium" numberOfLines={1}>
+                    {p.where}
+                    {p.count > 1 ? ` (${p.count}×)` : ''}
+                  </T>
+                  <T v="foot" c={color.ink2} numberOfLines={2} selectable>
+                    {fmtStamp(p.at)} · {p.message}
+                  </T>
+                </View>
+              </View>
+            ))}
+            {problems.length > 3 ? (
+              <T v="foot" c={color.ink2} style={s.pad}>
+                {`…and ${problems.length - 3} more in the report`}
+              </T>
+            ) : null}
+            <View style={[s.tests, s.rowGap]}>
+              <Button label="Send report" icon="share-variant-outline" onPress={shareReport} style={s.flex} />
+              <Button label="Clear" icon="delete-outline" kind="secondary" onPress={clear} style={s.flex} />
+            </View>
+          </>
+        )}
+
+        <T v="footMedium" c={color.ink2} style={s.section}>
           App
         </T>
         <View style={s.pad}>
           <T v="sub">
-            Celestial {version} · update {updateId}
+            Celestial {v.version} · build {v.build}
+          </T>
+          <T v="foot" c={color.ink2}>
+            {codeLine}
           </T>
           {perms ? (
             <T v="foot" c={color.ink2}>
@@ -218,6 +338,10 @@ const s = StyleSheet.create({
   checkText: { flex: 1, gap: 2 },
   allow: { height: 38, paddingHorizontal: 16 },
   section: { paddingHorizontal: SIDE, paddingTop: 28, paddingBottom: 8 },
+  sectionFirst: { paddingHorizontal: SIDE, paddingTop: 4, paddingBottom: 2 },
+  rowGap: { marginTop: 12 },
+  undoRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: SIDE, paddingTop: 10 },
+  problem: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: SIDE, paddingVertical: 10 },
   tests: { flexDirection: 'row', gap: 12, paddingHorizontal: SIDE },
   updateText: { marginTop: 8, textAlign: 'center' },
 });

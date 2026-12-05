@@ -8,7 +8,10 @@ import Native, {
   type SoundOption,
 } from '../../modules/celestial-alarm';
 import { bump, success, wrong } from './haptics';
+import { describeError } from './problemLog';
+import { logProblem } from './problems';
 import { buildTriggers, currentOccurrence, tasksOf } from './schedule';
+import { useUi } from './store';
 import type { Item } from './types';
 
 /** False on web and on builds without the alarm engine. */
@@ -21,9 +24,13 @@ function has<K extends string>(name: K): boolean {
 export function syncSchedule(items: Item[]): number {
   if (!Native) return 0;
   try {
-    return Native.setSchedule(JSON.stringify(buildTriggers(items)));
+    const n = Native.setSchedule(JSON.stringify(buildTriggers(items)));
+    if (useUi.getState().alarmError) useUi.getState().setAlarmError(null);
+    return n;
   } catch (e) {
-    console.warn('Celestial: could not sync schedule', e);
+    // Alarms that can't be set must never fail quietly: log it and show it on Home.
+    logProblem('Setting alarms on the phone', e);
+    useUi.getState().setAlarmError(describeError(e).message);
     return 0;
   }
 }
@@ -33,7 +40,8 @@ export function getRingState(): RingState | null {
   try {
     const raw = JSON.parse(Native.getRingState()) as RingState;
     return { ...raw, trigger: raw.trigger ?? null };
-  } catch {
+  } catch (e) {
+    logProblem('Reading the ringing alarm', e);
     return null;
   }
 }
@@ -62,7 +70,8 @@ export function getPermissions(): Permissions | null {
   if (!Native) return null;
   try {
     return JSON.parse(Native.getPermissions()) as Permissions;
-  } catch {
+  } catch (e) {
+    logProblem('Reading permissions', e);
     return null;
   }
 }
@@ -100,7 +109,8 @@ export async function loadSounds(): Promise<SoundOption[]> {
     // Our own sounds come from the known list; the phone's from the system.
     soundCache = [...BUNDLED_SOUNDS, ...list.filter((x) => x.group === 'phone')];
     return soundCache;
-  } catch {
+  } catch (e) {
+    logProblem('Loading the phone’s sounds', e);
     return BUNDLED_SOUNDS;
   }
 }
@@ -145,7 +155,8 @@ export function getMissed(): Missed[] {
   if (!Native) return [];
   try {
     return JSON.parse(Native.getMissed()) as Missed[];
-  } catch {
+  } catch (e) {
+    logProblem('Reading missed alarms', e);
     return [];
   }
 }
@@ -156,7 +167,8 @@ export function takePendingActions(): PendingActions | null {
   try {
     const p = JSON.parse(Native.takePendingActions()) as PendingActions;
     return p.toggles?.length || p.done?.length ? p : null;
-  } catch {
+  } catch (e) {
+    logProblem('Reading ticks made in notifications', e);
     return null;
   }
 }

@@ -1,11 +1,14 @@
-# Every push to main ships to the phone:
+# FALLBACK ONLY. Shipping now runs on GitHub (.github/workflows/ship.yml), which uses none of
+# Expo's monthly build quota or workflow minutes. This Expo workflow only runs if something is
+# pushed to the branch "eas-fallback", e.g. when GitHub builds are broken and an Expo cloud build
+# is needed. It uses Expo's quota (15 Android builds and 60 workflow minutes a month on Free).
 # - native code changed (new fingerprint) -> build a new APK
 # - only JavaScript changed -> publish an over-the-air update to the installed APK
-name: Ship Android
+name: Ship Android (Expo fallback)
 
 on:
   push:
-    branches: ['main']
+    branches: ['eas-fallback']
 
 jobs:
   fingerprint:

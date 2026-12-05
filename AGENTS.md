@@ -29,9 +29,15 @@ Run lint and typecheck before declaring any task done.
 - Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
 - Docs: https://docs.expo.dev/router/introduction.md
 
-## Building with EAS
+## Building and shipping (this project)
 
-Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
+Shipping runs on GitHub, not on Expo's servers: `.github/workflows/ship.yml` checks every push to
+`main`, publishes an EAS Update when the native fingerprint is unchanged, and builds the APK on
+GitHub (`eas build --local`) when it changed. **Do not start Expo cloud builds** (`eas build`
+without `--local`) or push to `eas-fallback` unless the user asks: the Expo Free plan has only
+15 Android builds and 60 workflow minutes a month. Read `docs/build-plan.md` before changing
+anything that affects the fingerprint (dependencies, package.json scripts, app.json, .gitignore,
+config assets, `modules/celestial-alarm/android`). Run EAS CLI as `npx eas-cli@latest <command>`.
 Docs: https://docs.expo.dev/eas/index.md
 
 ## Rules
