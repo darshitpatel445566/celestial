@@ -20,12 +20,17 @@ Agreed in chat; not built yet. Ships in one APK together with the next phase (na
   already a pre-alarm does nothing; the hint under the timeline explains tap, drag, pull and hold.
 - Wheels: a finger on a wheel never scrolls the editor page (the page's scroll waits for the wheel).
 
-## Keyboard and description
+## Keyboard and description — built in 1c (6 Dec)
 - react-native-keyboard-controller (KeyboardAwareScrollView): focused field scrolls above the
   keyboard, extra bottom space while the keyboard is open, any tapped field or row scrolled into view.
 - Enter in a list makes the next point right below at normal spacing, focused, no jump to the top
   (don't insert a line break; handle Enter as "next point").
 - Editor refreshes while open, so Date flips from Today to Tomorrow when the chosen time passes.
+- Built with React Native's own keyboard events (the page lays out under the keyboard on Android,
+  so the editor adds room below and scrolls the field with the cursor above the keyboard); a row
+  that opens near the bottom scrolls its panel into view. react-native-keyboard-controller stays
+  installed but unused for now. Enter splits a point at the cursor (the moved text starts with the
+  next word).
 
 ## Ringing screens (alarm, reminder, pre-alarm) — built in 1a (6 Dec)
 - Slide to stop and Snooze exactly double height.
@@ -74,7 +79,7 @@ notes" beside it).
   WhatsApp <name> and Snooze; done from that notification or from the app. Plain alarms (nothing
   to mark done) just stop.
 
-## Custom repeat
+## Custom repeat — built in 1c (6 Dec)
 - One wheel with two columns, number and unit (days / weeks / months / years), replacing the separate
   Frequency field. The "On" part (weekdays, dates, months) follows the unit.
 

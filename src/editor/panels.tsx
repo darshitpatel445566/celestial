@@ -56,6 +56,9 @@ const PRESETS: RepeatPreset[] = [
   'yearly',
 ];
 
+const EVERY = Array.from({ length: 30 }, (_, i) => i + 1);
+const FREQS: Freq[] = ['daily', 'weekly', 'monthly', 'yearly'];
+
 const FREQ_UNIT: Record<Freq, [string, string]> = {
   daily: ['day', 'days'],
   weekly: ['week', 'weeks'],
@@ -128,13 +131,6 @@ function CustomRepeatCard({
 }) {
   const c = item.custom;
   const set = (patch: Partial<CustomRepeat>) => onChange({ custom: { ...c, ...patch } });
-  const freqMenu = useAnchor<'freq'>();
-  const freqs: MenuOption<Freq>[] = [
-    { key: 'daily', label: 'Daily' },
-    { key: 'weekly', label: 'Weekly' },
-    { key: 'monthly', label: 'Monthly' },
-    { key: 'yearly', label: 'Yearly' },
-  ];
   // With nothing picked the series follows the start date, so show that as chosen.
   const weekdays = c.weekdays.length ? c.weekdays : [weekday(item.date)];
   const monthDays = c.monthDays.length ? c.monthDays : [Number(item.date.slice(8))];
@@ -146,32 +142,14 @@ function CustomRepeatCard({
   const every = Math.max(1, c.every || 1);
   return (
     <View style={s.gap10}>
-      <Row
-        nested
-        label="Frequency"
-        value={freqs.find((f) => f.key === c.freq)?.label}
-        popup
-        rowRef={freqMenu.ref('freq')}
-        onPress={() => {
-          tick();
-          freqMenu.show('freq');
-        }}
-      />
-      <PopupMenu
-        anchor={freqMenu.rectFor('freq')}
-        options={freqs}
-        selected={c.freq}
-        onSelect={(f) => set({ freq: f })}
-        onClose={freqMenu.close}
-        width={200}
-      />
+      {/* One wheel, two columns: how many, and days / weeks / months / years. */}
       <View style={s.everyRow}>
         <T v="body" style={s.everyLabel}>
           Every
         </T>
         <WheelGroup rows={3} rowHeight={38} style={s.flex}>
           <Wheel
-            values={range(1, 30)}
+            values={EVERY}
             value={every}
             onChange={(v) => set({ every: v })}
             onConfirm={onDone}
@@ -182,7 +160,19 @@ function CustomRepeatCard({
             align="right"
             label="Every"
           />
-          <WheelLabel text={every === 1 ? FREQ_UNIT[c.freq][0] : FREQ_UNIT[c.freq][1]} rows={3} rowHeight={38} width={92} />
+          <Wheel
+            values={FREQS}
+            value={c.freq}
+            onChange={(f) => set({ freq: f })}
+            onConfirm={onDone}
+            format={(f) => FREQ_UNIT[f][every === 1 ? 0 : 1]}
+            rows={3}
+            rowHeight={38}
+            fontSize={19}
+            width={110}
+            align="left"
+            label="Repeat unit"
+          />
         </WheelGroup>
       </View>
       {c.freq === 'weekly' ? (

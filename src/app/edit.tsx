@@ -1,6 +1,19 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Alert,
+  AppState,
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+  type HostInstance,
+  type ScrollViewInstance,
+} from 'react-native';
 import { ScrollView, type NativeGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -21,14 +34,7 @@ import { TimelineSlider } from '../editor/TimelineSlider';
 import { TimeWheel } from '../editor/TimeWheel';
 import { addDays, atTime, diffDays, minutesOf, today as todayYmd, ymd } from '../lib/dates';
 import { newItem } from '../lib/defaults';
-import {
-  cancelSnooze,
-  hasEngine,
-  loadSounds,
-  requestNotifications,
-  soundTitle,
-  updateShownTasks,
-} from '../lib/engine';
+import { cancelSnooze, hasEngine, loadSounds, requestNotifications, soundTitle, updateShownTasks } from '../lib/engine';
 import { fmtDate, fmtDay, fmtLeft, fmtMinutes, fmtRange, fromLabel, untilLabel, windowIsOff } from '../lib/format';
 import { success, tick } from '../lib/haptics';
 import { effectiveDay, fromDays, nextRing, ringsLikeAlarm, rollForwardIfPast, untilDay } from '../lib/schedule';
@@ -38,6 +44,7 @@ import { MissionRunner } from '../missions/Missions';
 import { Button, Checkbox, Divider, Row } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { Popover, useAnchor } from '../ui/popups';
+import { ScrollIntoViewContext, type ScrollIntoView } from '../ui/scrollIntoView';
 import { T } from '../ui/Text';
 import { accentFor, color, font, SIDE } from '../ui/theme';
 import { PageScrollGesture, Wheel, WheelGroup, WheelLabel } from '../ui/Wheel';
@@ -86,6 +93,79 @@ export default function EditScreen() {
     (g: NativeGesture) => setPageGesture((prev) => (prev?.handlerTag === g.handlerTag ? prev : g)),
     [],
   );
+
+  // Bringing fields and opened rows into view, above the keyboard (Android lays the page out under it).
+  const scrollRef = useRef<ScrollViewInstance | null>(null);
+  const scrollY = useRef(0);
+  const keyboardTop = useRef<number | null>(null);
+  const [keyboardSpace, setKeyboardSpace] = useState(0);
+  const bottomInset = insets.bottom;
+  const scrollIntoView = useMemo<ScrollIntoView>(() => {
+    const show = (node?: HostInstance | null) => {
+      const view = scrollRef.current;
+      if (!node || !view) return;
+      view.measureInWindow((_vx, vy, _vw, vh) => {
+        node.measureInWindow((_x, y, _w, h) => {
+          const top = vy + 8;
+          const bottom = (keyboardTop.current ?? vy + vh - bottomInset) - 16;
+          let delta = 0;
+          if (y + h > bottom) delta = y + h - bottom;
+          // Taller than the space left: show its top.
+          if (y - delta < top) delta = y - top;
+          if (Math.abs(delta) < 2) return;
+          view.scrollTo({ y: Math.max(0, scrollY.current + delta), animated: true });
+        });
+      });
+    };
+    const showFocused = () => {
+      // (The web preview has no TextInput.State.currentlyFocusedInput.)
+      const focused = TextInput.State?.currentlyFocusedInput;
+      if (typeof focused !== 'function') return;
+      requestAnimationFrame(() => show(focused() as HostInstance | null));
+    };
+    return { show, showFocused };
+  }, [bottomInset]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const shown = Keyboard.addListener('keyboardDidShow', (e) => {
+      keyboardTop.current = e.endCoordinates.screenY;
+      setKeyboardSpace(e.endCoordinates.height);
+      // Once the extra space below the page exists, lift the field with the cursor above the keyboard.
+      setTimeout(() => scrollIntoView.showFocused(), 60);
+    });
+    const hidden = Keyboard.addListener('keyboardDidHide', () => {
+      keyboardTop.current = null;
+      setKeyboardSpace(0);
+    });
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, [scrollIntoView]);
+
+  // Refresh every minute while open, so "Today" turns into "Tomorrow" once the chosen time passes.
+  const [, setClock] = useState(0);
+  useEffect(() => {
+    let id: ReturnType<typeof setTimeout>;
+    const next = () => {
+      id = setTimeout(
+        () => {
+          setClock((c) => c + 1);
+          next();
+        },
+        60_000 - (Date.now() % 60_000) + 100,
+      );
+    };
+    next();
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') setClock((c) => c + 1);
+    });
+    return () => {
+      clearTimeout(id);
+      sub.remove();
+    };
+  }, []);
 
   const [draft, setDraft] = useState<Item>(() =>
     existing ? rollForwardIfPast(existing) : newItem(params.kind === 'reminder' ? 'reminder' : 'alarm'),
@@ -212,175 +292,185 @@ export default function EditScreen() {
 
       <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <PageScrollGesture.Provider value={pageGesture}>
-        <ScrollView
-          style={s.flex}
-          contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          onGestureUpdate_CAN_CAUSE_INFINITE_RERENDER={onPageGesture}>
-          <View style={s.timeWrap}>
-            <TimeWheel
-              minutes={draft.time}
-              onChange={(update) => setDraft((d) => ({ ...d, time: update(d.time) }))}
-              band={accent.soft}
-            />
-          </View>
-
-          <Row
-            label="Date"
-            value={dayValue(day)}
-            popup
-            rowRef={dateAnchor.ref('date')}
-            onPress={() => {
-              tick();
-              dateAnchor.show('date');
-            }}
-          />
-          <Popover anchor={dateAnchor.rectFor('date')} onClose={dateAnchor.close} estimate={360}>
-            <Calendar value={day} min={firstDay} onChange={pickDate} accent={accent} />
-          </Popover>
-
-          <View style={s.slider}>
-            <TimelineSlider
-              alarm={alarmAt}
-              lead={draft.lead}
-              gap={draft.gap}
-              pins={draft.pins}
-              min={minAt}
-              onAlarm={setMoment}
-              onLead={(lead) => patch({ lead })}
-              onPins={(pins) => patch({ pins })}
-              showHint={hint}
-              onUsed={markSliderUsed}
-              accent={accent.main}
-            />
-          </View>
-
-          {draft.lead > 0 ? (
-            <Row label="Gap" value={fmtMinutes(draft.gap)} open={open === 'gap'} onPress={() => toggle('gap')}>
-              <WheelGroup>
-                <Wheel
-                  values={GAPS}
-                  value={GAPS.includes(draft.gap) ? draft.gap : 15}
-                  onChange={setGap}
-                  onConfirm={() => setOpen(null)}
-                  width={72}
-                  align="right"
-                  label="Gap"
-                />
-                <WheelLabel text="min apart" width={110} />
-              </WheelGroup>
-            </Row>
-          ) : (
-            <Divider />
-          )}
-
-          {/* What */}
-          <View style={s.block}>
-            <TextInput
-              value={draft.name}
-              onChangeText={(name) => patch({ name })}
-              placeholder={draft.kind === 'alarm' ? 'Alarm name' : 'Reminder name'}
-              placeholderTextColor={color.ink3}
-              style={s.name}
-              returnKeyType="next"
-              maxLength={80}
-            />
-            <Checklist lines={draft.lines} onChange={(lines) => patch({ lines })} accent={accent} />
-          </View>
-          <Divider />
-          <View style={s.tags}>
-            <TagPicker value={draft.tagId} onChange={(tagId) => patch({ tagId })} accent={accent} />
-          </View>
-          <Divider />
-          <View style={s.energy}>
-            <EnergyPicker value={draft.energy} onChange={(energy) => patch({ energy })} accent={accent} />
-          </View>
-          <View style={s.gapBlock} />
-
-          {/* When it repeats */}
-          <RepeatRow item={draft} onChange={patch} accent={accent} />
-          {draft.repeat !== 'once' ? <EndRepeatRow item={draft} onChange={patch} accent={accent} /> : null}
-          <Row
-            label="Remind every day"
-            value={windowValue(draft, day)}
-            open={open === 'window'}
-            onPress={() => toggle('window')}
-            last={draft.kind === 'alarm'}>
-            <WindowPanel item={draft} onChange={patch} accent={accent} />
-          </Row>
-          {draft.kind === 'reminder' ? (
-            <Pressable
-              style={s.checkRow}
-              onPress={() => {
-                tick();
-                patch({ ringLikeAlarm: !draft.ringLikeAlarm });
+          <ScrollIntoViewContext.Provider value={scrollIntoView}>
+            <ScrollView
+              ref={scrollRef}
+              style={s.flex}
+              contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              onScroll={(e) => {
+                scrollY.current = e.nativeEvent.contentOffset.y;
               }}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: draft.ringLikeAlarm }}>
-              <Checkbox
-                checked={draft.ringLikeAlarm}
-                accent={accent}
+              scrollEventThrottle={16}
+              onGestureUpdate_CAN_CAUSE_INFINITE_RERENDER={onPageGesture}>
+              <View style={s.timeWrap}>
+                <TimeWheel
+                  minutes={draft.time}
+                  onChange={(update) => setDraft((d) => ({ ...d, time: update(d.time) }))}
+                  band={accent.soft}
+                />
+              </View>
+
+              <Row
+                label="Date"
+                value={dayValue(day)}
+                popup
+                rowRef={dateAnchor.ref('date')}
                 onPress={() => {
                   tick();
-                  patch({ ringLikeAlarm: !draft.ringLikeAlarm });
+                  dateAnchor.show('date');
                 }}
               />
-              <T v="body" style={s.checkLabel}>
-                Ring like an alarm
-              </T>
-            </Pressable>
-          ) : null}
+              <Popover anchor={dateAnchor.rectFor('date')} onClose={dateAnchor.close} estimate={360}>
+                <Calendar value={day} min={firstDay} onChange={pickDate} accent={accent} />
+              </Popover>
 
-          {/* How it rings */}
-          {rings ? (
-            <>
+              <View style={s.slider}>
+                <TimelineSlider
+                  alarm={alarmAt}
+                  lead={draft.lead}
+                  gap={draft.gap}
+                  pins={draft.pins}
+                  min={minAt}
+                  onAlarm={setMoment}
+                  onLead={(lead) => patch({ lead })}
+                  onPins={(pins) => patch({ pins })}
+                  showHint={hint}
+                  onUsed={markSliderUsed}
+                  accent={accent.main}
+                />
+              </View>
+
+              {draft.lead > 0 ? (
+                <Row label="Gap" value={fmtMinutes(draft.gap)} open={open === 'gap'} onPress={() => toggle('gap')}>
+                  <WheelGroup>
+                    <Wheel
+                      values={GAPS}
+                      value={GAPS.includes(draft.gap) ? draft.gap : 15}
+                      onChange={setGap}
+                      onConfirm={() => setOpen(null)}
+                      width={72}
+                      align="right"
+                      label="Gap"
+                    />
+                    <WheelLabel text="min apart" width={110} />
+                  </WheelGroup>
+                </Row>
+              ) : (
+                <Divider />
+              )}
+
+              {/* What */}
+              <View style={s.block}>
+                <TextInput
+                  value={draft.name}
+                  onChangeText={(name) => patch({ name })}
+                  placeholder={draft.kind === 'alarm' ? 'Alarm name' : 'Reminder name'}
+                  placeholderTextColor={color.ink3}
+                  style={s.name}
+                  returnKeyType="next"
+                  onFocus={scrollIntoView.showFocused}
+                  maxLength={80}
+                />
+                <Checklist lines={draft.lines} onChange={(lines) => patch({ lines })} accent={accent} />
+              </View>
+              <Divider />
+              <View style={s.tags}>
+                <TagPicker value={draft.tagId} onChange={(tagId) => patch({ tagId })} accent={accent} />
+              </View>
+              <Divider />
+              <View style={s.energy}>
+                <EnergyPicker value={draft.energy} onChange={(energy) => patch({ energy })} accent={accent} />
+              </View>
               <View style={s.gapBlock} />
-              <Row
-                label="Mission"
-                value={missionLabel(draft.mission)}
-                open={open === 'mission'}
-                onPress={() => toggle('mission')}>
-                <MissionPanel
-                  mission={draft.mission}
-                  onChange={(mission) => patch({ mission })}
-                  onTry={() => setTrying(true)}
-                  accent={accent}
-                />
-              </Row>
-              <Row
-                label="Snooze"
-                value={snoozeLabel(draft.snooze)}
-                open={open === 'snooze'}
-                onPress={() => toggle('snooze')}>
-                <SnoozePanel
-                  snooze={draft.snooze}
-                  onChange={(snooze) => patch({ snooze })}
-                  onClose={() => setOpen(null)}
-                />
-              </Row>
-              <Row
-                label="Sound"
-                value={soundLabel(draft.sound, soundTitle)}
-                open={open === 'sound'}
-                onPress={() => toggle('sound')}
-                last>
-                <SoundPanel
-                  sound={draft.sound}
-                  onChange={(sound) => patch({ sound })}
-                  title={soundTitle}
-                  accent={accent}
-                />
-              </Row>
-            </>
-          ) : null}
 
-          {!isNew ? (
-            <View style={s.deleteWrap}>
-              <Button label={`Delete ${draft.kind}`} kind="danger" onPress={confirmDelete} />
-            </View>
-          ) : null}
-        </ScrollView>
+              {/* When it repeats */}
+              <RepeatRow item={draft} onChange={patch} accent={accent} />
+              {draft.repeat !== 'once' ? <EndRepeatRow item={draft} onChange={patch} accent={accent} /> : null}
+              <Row
+                label="Remind every day"
+                value={windowValue(draft, day)}
+                open={open === 'window'}
+                onPress={() => toggle('window')}
+                last={draft.kind === 'alarm'}>
+                <WindowPanel item={draft} onChange={patch} accent={accent} />
+              </Row>
+              {draft.kind === 'reminder' ? (
+                <Pressable
+                  style={s.checkRow}
+                  onPress={() => {
+                    tick();
+                    patch({ ringLikeAlarm: !draft.ringLikeAlarm });
+                  }}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: draft.ringLikeAlarm }}>
+                  <Checkbox
+                    checked={draft.ringLikeAlarm}
+                    accent={accent}
+                    onPress={() => {
+                      tick();
+                      patch({ ringLikeAlarm: !draft.ringLikeAlarm });
+                    }}
+                  />
+                  <T v="body" style={s.checkLabel}>
+                    Ring like an alarm
+                  </T>
+                </Pressable>
+              ) : null}
+
+              {/* How it rings */}
+              {rings ? (
+                <>
+                  <View style={s.gapBlock} />
+                  <Row
+                    label="Mission"
+                    value={missionLabel(draft.mission)}
+                    open={open === 'mission'}
+                    onPress={() => toggle('mission')}>
+                    <MissionPanel
+                      mission={draft.mission}
+                      onChange={(mission) => patch({ mission })}
+                      onTry={() => setTrying(true)}
+                      accent={accent}
+                    />
+                  </Row>
+                  <Row
+                    label="Snooze"
+                    value={snoozeLabel(draft.snooze)}
+                    open={open === 'snooze'}
+                    onPress={() => toggle('snooze')}>
+                    <SnoozePanel
+                      snooze={draft.snooze}
+                      onChange={(snooze) => patch({ snooze })}
+                      onClose={() => setOpen(null)}
+                    />
+                  </Row>
+                  <Row
+                    label="Sound"
+                    value={soundLabel(draft.sound, soundTitle)}
+                    open={open === 'sound'}
+                    onPress={() => toggle('sound')}
+                    last>
+                    <SoundPanel
+                      sound={draft.sound}
+                      onChange={(sound) => patch({ sound })}
+                      title={soundTitle}
+                      accent={accent}
+                    />
+                  </Row>
+                </>
+              ) : null}
+
+              {!isNew ? (
+                <View style={s.deleteWrap}>
+                  <Button label={`Delete ${draft.kind}`} kind="danger" onPress={confirmDelete} />
+                </View>
+              ) : null}
+              {/* Room to scroll the last fields above the keyboard while it is open. */}
+              {keyboardSpace ? <View style={{ height: keyboardSpace }} /> : null}
+            </ScrollView>
+          </ScrollIntoViewContext.Provider>
         </PageScrollGesture.Provider>
       </KeyboardAvoidingView>
 

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode, type Ref } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { tick } from '../lib/haptics';
 import { Icon, type IconName } from './Icon';
+import { useScrollIntoView } from './scrollIntoView';
 import { T } from './Text';
 import { ALARM_ACCENT, color, font, SIDE, type Accent } from './theme';
 
@@ -49,10 +50,22 @@ export function Row({
   /** Opens a popup list instead of expanding (shows ⌃⌄ like iPhone) */
   popup?: boolean;
   /** For placing a popup next to the row */
-  rowRef?: Ref<HostInstance>;
+  rowRef?: (node: HostInstance | null) => void;
 }) {
+  const box = useRef<HostInstance | null>(null);
+  const setBox = (node: HostInstance | null) => {
+    box.current = node;
+    rowRef?.(node);
+  };
+  // A row that opens near the bottom brings its panel into view.
+  const scroll = useScrollIntoView();
+  useEffect(() => {
+    if (!open || !scroll) return;
+    const id = setTimeout(() => scroll.show(box.current), 90);
+    return () => clearTimeout(id);
+  }, [open, scroll]);
   return (
-    <View ref={rowRef} collapsable={false}>
+    <View ref={setBox} collapsable={false}>
       <Pressable
         onPress={onPress}
         style={({ pressed }) => [styles.row, nested && styles.flat, pressed && styles.pressed]}
