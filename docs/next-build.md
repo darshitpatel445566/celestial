@@ -48,11 +48,23 @@ Also in 1a (found while building it):
 - Screens shorter than 720 dp use 96 dp buttons instead of 128 so the text above still fits.
 
 ## Ringing screens v2 (agreed 6 Dec, build later, quick update)
-- Slide to stop, Snooze and Mark done 1.25× the old size (80 dp), not 2×.
-- The Celestial logo replaces the sun/moon icon at the top.
-- Cleaner, more elegant layout: three directions on the design canvas "Celestial ringing screens
-  redesign" (A calm night, centred; B editorial, left-aligned; C daylight). Darshit picks one;
-  built when convenient, as a quick update (app code only).
+Design canvas "Celestial ringing screens redesign", row "A + B combined" (and "WhatsApp and linked
+notes" beside it).
+- Top (from A): Celestial logo centred (replaces the sun/moon icon), under it a tag with an icon:
+  solid yellow "Alarm" with a clock; solid white "Reminder" with a bell; pre-alarms and
+  pre-reminders get the same tag as an outline only.
+- Alarm vs reminder: alarms on near-black night (#17163A) with yellow; reminders on royal blue
+  (#1A47B0) with white. Time line, slide handle and Mark done follow that colour.
+- Middle left-aligned (from B): time of the alarm/reminder above the title, description size
+  (17), bold, never bigger (pre: "7:00 AM, in 15 min"); title (48 short, 40 long); full
+  description; outlined "3 tasks" pill; tasks open as a left-aligned list.
+- Bottom (from A): Snooze 80 dp capsule ("Snooze 10 min" / "3 left"; pre-alarms no count),
+  Mark done as a white capsule beside it on reminders, Slide to stop 80 dp, label centred.
+  1.25× the old size, not 2×.
+- Stage 5: a WhatsApp card (green circle, "WhatsApp <name>", first line of the message) and a
+  linked-note card under the description; tapping WhatsApp stops the ringing and opens that chat
+  with the message typed (he presses Send); reminders shown as notifications get a
+  "WhatsApp <name>" button next to Mark done and Snooze.
 
 ## Custom repeat
 - One wheel with two columns, number and unit (days / weeks / months / years), replacing the separate
