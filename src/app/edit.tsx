@@ -1,16 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  View,
-} from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { ScrollView, type NativeGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Checklist } from '../editor/Checklist';
@@ -49,7 +40,7 @@ import { Icon } from '../ui/Icon';
 import { Popover, useAnchor } from '../ui/popups';
 import { T } from '../ui/Text';
 import { accentFor, color, font, SIDE } from '../ui/theme';
-import { Wheel, WheelGroup, WheelLabel } from '../ui/Wheel';
+import { PageScrollGesture, Wheel, WheelGroup, WheelLabel } from '../ui/Wheel';
 
 type OpenKey = 'gap' | 'window' | 'mission' | 'snooze' | 'sound';
 
@@ -89,6 +80,12 @@ export default function EditScreen() {
   const sliderHint = useStore((s) => s.sliderHint);
   const markSliderUsed = useStore((s) => s.markSliderUsed);
   const showToast = useUi((s) => s.showToast);
+  // The page's scroll gesture, so a finger on a wheel turns the wheel instead of scrolling the page.
+  const [pageGesture, setPageGesture] = useState<NativeGesture | null>(null);
+  const onPageGesture = useCallback(
+    (g: NativeGesture) => setPageGesture((prev) => (prev?.handlerTag === g.handlerTag ? prev : g)),
+    [],
+  );
 
   const [draft, setDraft] = useState<Item>(() =>
     existing ? rollForwardIfPast(existing) : newItem(params.kind === 'reminder' ? 'reminder' : 'alarm'),
@@ -214,11 +211,13 @@ export default function EditScreen() {
       </View>
 
       <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <PageScrollGesture.Provider value={pageGesture}>
         <ScrollView
           style={s.flex}
           contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}
           keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}>
+          showsVerticalScrollIndicator={false}
+          onGestureUpdate_CAN_CAUSE_INFINITE_RERENDER={onPageGesture}>
           <View style={s.timeWrap}>
             <TimeWheel
               minutes={draft.time}
@@ -382,6 +381,7 @@ export default function EditScreen() {
             </View>
           ) : null}
         </ScrollView>
+        </PageScrollGesture.Provider>
       </KeyboardAvoidingView>
 
       <Modal visible={kindMenu} transparent animationType="fade" onRequestClose={() => setKindMenu(false)}>

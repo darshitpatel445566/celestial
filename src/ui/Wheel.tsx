@@ -1,48 +1,82 @@
-import { memo, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { FlatList, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { StyleSheet, View, type AccessibilityActionEvent, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  GestureDetector,
+  usePanGesture,
+  type NativeGesture,
+  type PanGestureActiveEvent,
+  type PanGestureEvent,
+} from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { detent } from '../lib/haptics';
 import { T } from './Text';
 import { color, font } from './theme';
 
-/** Endless wheels repeat their values this many times and jump back to the middle when near an end. */
-const LOOP_CYCLES = 41;
+/**
+ * The page's own scroll gesture (the editor's), when a wheel sits inside a scrolling page: a finger on
+ * a wheel then always turns the wheel and never scrolls the page.
+ */
+export const PageScrollGesture = createContext<NativeGesture | null>(null);
+
+// ---- physics ----
+// Momentum fades like the iPhone's: speed drops by this factor every millisecond, so a harder flick
+// travels further and also keeps turning for longer.
+const DECAY = 0.9975;
+const LAMBDA = 1 - DECAY;
+/** Slower than this (px per ms) at release: just settle on the nearest row. */
+const MIN_FLING = 0.08;
+const SETTLE_MS = 200;
+/** Rows rendered on each side of the centre; more than can scroll by before React catches up. */
+const SPARE_ROWS = 5;
+
+function mod(a: number, n: number) {
+  'worklet';
+  return ((a % n) + n) % n;
+}
 
 type RowProps = {
   index: number;
   y: SharedValue<number>;
   label: string;
   rowHeight: number;
+  pad: number;
   fontSize: number;
   align: 'left' | 'center' | 'right';
-  onPress: (index: number) => void;
 };
 
 /** One row: fades, shrinks and tilts away from the centre line, like the side of a drum. */
-const WheelRow = memo(function WheelRow({ index, y, label, rowHeight, fontSize, align, onPress }: RowProps) {
+const WheelRow = memo(function WheelRow({ index, y, label, rowHeight, pad, fontSize, align }: RowProps) {
   const style = useAnimatedStyle(() => {
-    const d = (index * rowHeight - y.get()) / rowHeight;
+    const off = index * rowHeight - y.get();
+    const d = off / rowHeight;
     const ad = Math.min(Math.abs(d), 3);
     const tilt = -Math.max(-70, Math.min(70, d * 21));
     return {
       opacity: Math.max(0.12, 1 - ad * 0.33),
-      transform: [{ perspective: 500 }, { rotateX: `${tilt}deg` }, { scale: 1 - ad * 0.06 }],
+      transform: [{ translateY: pad + off }, { perspective: 500 }, { rotateX: `${tilt}deg` }, { scale: 1 - ad * 0.06 }],
     };
   });
   return (
-    <Animated.View style={[{ height: rowHeight }, style]}>
-      <Pressable
-        onPress={() => onPress(index)}
-        style={[
-          styles.rowPress,
-          { alignItems: align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center' },
-        ]}>
-        <T v="body" tabular style={{ fontSize, lineHeight: rowHeight, fontFamily: font.regular }}>
-          {label}
-        </T>
-      </Pressable>
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.row,
+        { height: rowHeight, alignItems: align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center' },
+        style,
+      ]}>
+      <T v="body" tabular style={{ fontSize, lineHeight: rowHeight, fontFamily: font.regular }}>
+        {label}
+      </T>
     </Animated.View>
   );
 });
@@ -66,15 +100,17 @@ export type WheelProps<V> = {
 };
 
 /**
- * iPhone-style wheel. Whatever stops on the centre line is the value; a click is felt for every row
- * that passes it. Tapping another row turns it to the centre; tapping the centre row calls onConfirm.
+ * iPhone-style wheel with its own physics (no list snapping, which drifts on Android): a flick keeps
+ * it spinning and friction slows it, landing exactly on a row; a click is felt for every row that
+ * passes the centre line. Touching a spinning wheel stops it. Tapping another row turns it to the
+ * centre; tapping the centre row calls onConfirm.
  */
 export function Wheel<V>({
   values,
   value,
   onChange,
   format,
-  loop,
+  loop = false,
   width,
   align = 'center',
   onConfirm,
@@ -84,135 +120,267 @@ export function Wheel<V>({
   label,
 }: WheelProps<V>) {
   const n = values.length;
-  const cycles = loop ? LOOP_CYCLES : 1;
-  const mid = Math.floor(cycles / 2);
-  const total = n * cycles;
-  const data = useMemo(() => Array.from({ length: total }, (_, i) => i), [total]);
-  const valueIndex = Math.max(0, values.indexOf(value));
-  const initialIndex = mid * n + valueIndex;
   const pad = (rowHeight * (rows - 1)) / 2;
+  const maxY = Math.max(0, n - 1) * rowHeight;
+  const pageScroll = useContext(PageScrollGesture);
 
-  const list = useRef<FlatList<number>>(null);
-  const y = useSharedValue(initialIndex * rowHeight);
-  const lastRow = useSharedValue(initialIndex);
+  const [initial] = useState(() => Math.max(0, values.indexOf(value)));
+  // The row index on the centre line (endless wheels count past the end, so a full turn is visible).
+  const centered = useRef(initial);
+  const [anchor, setAnchor] = useState(initial);
+  const y = useSharedValue(initial * rowHeight);
+  const anchorSV = useSharedValue(initial);
   // 1 while the wheel turns by itself (value changed elsewhere): no clicks then.
   const quiet = useSharedValue(0);
-  const centered = useRef(initialIndex);
-  const latest = useRef({ value, onChange, onConfirm, values });
+  // 1 from the moment a finger touches until the wheel has come to rest.
+  const busy = useSharedValue(0);
+  const spinning = useSharedValue(0);
+  const stopped = useSharedValue(0);
+  const activated = useSharedValue(0);
+  const startY = useSharedValue(0);
+  const downY = useSharedValue(0);
+  const downAt = useSharedValue(0);
+
+  const latest = useRef({ value, values, onChange, onConfirm });
   useEffect(() => {
-    latest.current = { value, onChange, onConfirm, values };
+    latest.current = { value, values, onChange, onConfirm };
   });
 
   const click = useCallback(() => detent(), []);
+  const confirm = useCallback(() => latest.current.onConfirm?.(), []);
 
-  const settle = useCallback(
-    (offset: number) => {
-      const { values: vals, value: cur, onChange: change } = latest.current;
-      const count = vals.length;
-      const idx = Math.min(total - 1, Math.max(0, Math.round(offset / rowHeight)));
-      const steps = idx - centered.current;
-      centered.current = idx;
-      const v = vals[idx % count];
-      // A full turn lands on the same value but still counts (12 hours later on the hour wheel).
-      if (v !== cur || steps !== 0) change(v, steps);
-      if (loop && (idx < count * 4 || idx > total - count * 4)) {
-        const back = mid * count + (idx % count);
-        centered.current = back;
-        quiet.set(1);
-        list.current?.scrollToOffset({ offset: back * rowHeight, animated: false });
+  /** The wheel came to rest on row `idx`: report the value. */
+  const commit = useCallback((idx: number) => {
+    const { values: vals, value: cur, onChange: change } = latest.current;
+    const steps = idx - centered.current;
+    centered.current = idx;
+    const v = vals[mod(idx, vals.length)];
+    // A full turn lands on the same value but still counts (12 hours later on the hour wheel).
+    if (v !== cur || steps !== 0) change(v, steps);
+  }, []);
+
+  // Keep enough rows rendered around the centre, and click once per row passing it.
+  useAnimatedReaction(
+    () => Math.round(y.get() / rowHeight),
+    (row, prev) => {
+      if (prev === null || row === prev) return;
+      if (!quiet.get()) scheduleOnRN(click);
+      if (Math.abs(row - anchorSV.get()) >= 3) {
+        anchorSV.set(row);
+        scheduleOnRN(setAnchor, row);
       }
     },
-    [loop, mid, quiet, rowHeight, total],
+    [rowHeight],
   );
 
-  const onScroll = useAnimatedScrollHandler(
-    {
-      onScroll: (e) => {
-        y.set(e.contentOffset.y);
-        const row = Math.round(e.contentOffset.y / rowHeight);
-        if (row !== lastRow.get()) {
-          lastRow.set(row);
-          if (!quiet.get()) scheduleOnRN(click);
+  const gestureConfig = useMemo(() => {
+    const clampRow = (idx: number) => {
+      'worklet';
+      return loop ? idx : Math.min(Math.max(idx, 0), n - 1);
+    };
+    const finishAt = (target: number) => {
+      'worklet';
+      return (finished?: boolean) => {
+        'worklet';
+        spinning.set(0);
+        if (finished) {
+          busy.set(0);
+          scheduleOnRN(commit, Math.round(target / rowHeight));
+        }
+      };
+    };
+    const settle = () => {
+      'worklet';
+      const target = clampRow(Math.round(y.get() / rowHeight)) * rowHeight;
+      spinning.set(1);
+      y.set(withTiming(target, { duration: SETTLE_MS, easing: Easing.out(Easing.cubic) }, finishAt(target)));
+    };
+    const fling = (velocity: number) => {
+      'worklet';
+      const y0 = y.get();
+      const v0 = velocity / 1000;
+      if (!loop && (y0 < 0 || y0 > maxY)) {
+        settle();
+        return;
+      }
+      if (Math.abs(v0) < MIN_FLING) {
+        settle();
+        return;
+      }
+      // Where friction alone would stop it, moved to the nearest row; then glide there.
+      const target = clampRow(Math.round((y0 + v0 / LAMBDA) / rowHeight)) * rowHeight;
+      const dist = target - y0;
+      if (dist === 0 || Math.sign(dist) !== Math.sign(v0)) {
+        settle();
+        return;
+      }
+      // Exponential slow-down that starts at the finger's speed and fades out within ~2 px of the row.
+      const k = Math.max(2.5, Math.log(Math.abs(dist) / 2));
+      const norm = 1 - Math.exp(-k);
+      const duration = Math.min(2800, Math.max(220, (Math.abs(dist) * k) / norm / Math.abs(v0)));
+      const coast = (p: number) => {
+        'worklet';
+        return (1 - Math.exp(-k * p)) / norm;
+      };
+      spinning.set(1);
+      y.set(withTiming(target, { duration, easing: coast }, finishAt(target)));
+    };
+    return {
+      activeOffsetY: [-3, 3] as [number, number],
+      failOffsetX: [-24, 24] as [number, number],
+      block: pageScroll ?? undefined,
+      onBegin: (e: PanGestureEvent) => {
+        'worklet';
+        busy.set(1);
+        quiet.set(0);
+        activated.set(0);
+        downY.set(e.y);
+        downAt.set(Date.now());
+        if (spinning.get()) {
+          // Touching a spinning wheel stops it where it is.
+          cancelAnimation(y);
+          spinning.set(0);
+          stopped.set(1);
+        } else {
+          stopped.set(0);
         }
       },
-      onBeginDrag: () => {
-        quiet.set(0);
+      onActivate: () => {
+        'worklet';
+        activated.set(1);
+        startY.set(y.get());
       },
-      onEndDrag: (e) => {
-        const v = e.velocity ? Math.abs(e.velocity.y) : 0;
-        if (v < 0.05) scheduleOnRN(settle, e.contentOffset.y);
+      onUpdate: (e: PanGestureActiveEvent) => {
+        'worklet';
+        let next = startY.get() - e.translationY;
+        if (!loop) {
+          // Past the first or last value it gives way, like a rubber band.
+          if (next < 0) next = next * 0.35;
+          else if (next > maxY) next = maxY + (next - maxY) * 0.35;
+        }
+        y.set(next);
       },
-      onMomentumEnd: (e) => {
-        scheduleOnRN(settle, e.contentOffset.y);
+      onDeactivate: (e: PanGestureActiveEvent & { canceled: boolean }) => {
+        'worklet';
+        if (e.canceled) settle();
+        else fling(-e.velocityY);
       },
-    },
-    [rowHeight, settle, click],
-  );
+      onFinalize: () => {
+        'worklet';
+        if (activated.get()) return;
+        if (stopped.get()) {
+          settle();
+          return;
+        }
+        if (Date.now() - downAt.get() > 600) {
+          busy.set(0);
+          return;
+        }
+        // A tap: rows counted from the centre line.
+        const rel = Math.round((downY.get() - pad - rowHeight / 2) / rowHeight);
+        if (rel === 0) {
+          busy.set(0);
+          scheduleOnRN(confirm);
+          return;
+        }
+        const target = clampRow(Math.round(y.get() / rowHeight) + rel) * rowHeight;
+        spinning.set(1);
+        y.set(
+          withTiming(
+            target,
+            { duration: 140 + Math.min(4, Math.abs(rel)) * 50, easing: Easing.out(Easing.cubic) },
+            finishAt(target),
+          ),
+        );
+      },
+    };
+  }, [
+    activated,
+    busy,
+    commit,
+    confirm,
+    downAt,
+    downY,
+    loop,
+    maxY,
+    n,
+    pad,
+    pageScroll,
+    quiet,
+    rowHeight,
+    spinning,
+    startY,
+    stopped,
+    y,
+  ]);
+  const pan = usePanGesture(gestureConfig);
 
   // Follow the value when it changes elsewhere (shortest way round on endless wheels).
   useEffect(() => {
     const cur = centered.current;
-    if (values[cur % n] === value) return;
+    if (values[mod(cur, n)] === value) return;
+    // The person is turning it right now: their result wins.
+    if (busy.get()) return;
     const want = Math.max(0, values.indexOf(value));
-    let delta = want - (cur % n);
+    let delta = want - mod(cur, n);
     if (loop) {
       if (delta > n / 2) delta -= n;
       if (delta < -n / 2) delta += n;
     }
-    const target = Math.min(total - 1, Math.max(0, cur + delta));
+    const target = loop ? cur + delta : Math.min(Math.max(cur + delta, 0), n - 1);
     centered.current = target;
     quiet.set(1);
-    list.current?.scrollToOffset({ offset: target * rowHeight, animated: true });
-  }, [value, values, n, loop, rowHeight, total, quiet]);
+    y.set(withTiming(target * rowHeight, { duration: 280, easing: Easing.out(Easing.cubic) }));
+  }, [value, values, n, loop, rowHeight, quiet, y, busy]);
 
-  const pressRow = useCallback(
-    (i: number) => {
-      const { values: vals, onChange: change, onConfirm: confirm } = latest.current;
-      if (i === centered.current) {
-        confirm?.();
-        return;
-      }
-      const steps = i - centered.current;
-      centered.current = i;
-      quiet.set(0);
-      list.current?.scrollToOffset({ offset: i * rowHeight, animated: true });
-      change(vals[i % vals.length], steps);
-    },
-    [quiet, rowHeight],
-  );
+  /** Screen readers: swipe up or down to step one row. */
+  const onAccessibilityAction = (e: AccessibilityActionEvent) => {
+    const delta = e.nativeEvent.actionName === 'increment' ? 1 : e.nativeEvent.actionName === 'decrement' ? -1 : 0;
+    if (!delta) return;
+    const next = loop ? centered.current + delta : Math.min(Math.max(centered.current + delta, 0), n - 1);
+    if (next === centered.current) return;
+    quiet.set(0);
+    y.set(withTiming(next * rowHeight, { duration: 160 }));
+    commit(next);
+  };
+
+  const fmt = (i: number) => {
+    const v = values[mod(i, n)];
+    return format ? format(v) : String(v);
+  };
+  const half = Math.ceil(rows / 2) + SPARE_ROWS;
+  const slots: ReactNode[] = [];
+  if (n > 0) {
+    for (let i = anchor - half; i <= anchor + half; i++) {
+      if (!loop && (i < 0 || i >= n)) continue;
+      slots.push(
+        <WheelRow
+          key={i}
+          index={i}
+          y={y}
+          label={fmt(i)}
+          rowHeight={rowHeight}
+          pad={pad}
+          fontSize={fontSize}
+          align={align}
+        />,
+      );
+    }
+  }
 
   return (
-    <View style={[{ height: rows * rowHeight }, width ? { width } : styles.flex]} accessibilityLabel={label}>
-      <Animated.FlatList
-        ref={list}
-        data={data}
-        keyExtractor={(i) => String(i)}
-        renderItem={({ item: i }) => (
-          <WheelRow
-            index={i}
-            y={y}
-            label={format ? format(values[i % n]) : String(values[i % n])}
-            rowHeight={rowHeight}
-            fontSize={fontSize}
-            align={align}
-            onPress={pressRow}
-          />
-        )}
-        getItemLayout={(_, i) => ({ length: rowHeight, offset: rowHeight * i, index: i })}
-        initialScrollIndex={initialIndex}
-        snapToInterval={rowHeight}
-        decelerationRate="fast"
-        showsVerticalScrollIndicator={false}
-        nestedScrollEnabled
-        overScrollMode="never"
-        onScroll={onScroll}
-        scrollEventThrottle={16}
-        contentContainerStyle={{ paddingVertical: pad }}
-        initialNumToRender={rows + 8}
-        maxToRenderPerBatch={30}
-        windowSize={9}
-      />
-    </View>
+    <GestureDetector gesture={pan}>
+      <View
+        style={[styles.wheel, { height: rows * rowHeight }, width ? { width } : styles.flex]}
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel={label}
+        accessibilityValue={{ text: format ? format(value) : String(value) }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={onAccessibilityAction}>
+        {slots}
+      </View>
+    </GestureDetector>
   );
 }
 
@@ -273,7 +441,8 @@ export function WheelGroup({
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: { alignItems: 'center' },
-  rowPress: { flex: 1, justifyContent: 'center', paddingHorizontal: 6 },
+  wheel: { overflow: 'hidden' },
+  row: { position: 'absolute', left: 0, right: 0, top: 0, justifyContent: 'center', paddingHorizontal: 6 },
   group: { flexDirection: 'row', alignItems: 'stretch', justifyContent: 'center' },
   band: { position: 'absolute', left: 0, right: 0, borderRadius: 12 },
 });

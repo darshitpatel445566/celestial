@@ -3,12 +3,14 @@ import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import {
   GestureDetector,
   useCompetingGestures,
+  useLongPressGesture,
   usePanGesture,
   useTapGesture,
   type PanGestureActiveEvent,
 } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
+  Easing,
   useAnimatedStyle,
   useFrameCallback,
   useSharedValue,
@@ -28,6 +30,9 @@ const PX = 1.6;
 const STEP = 5;
 const MAX_LEAD = 12 * 60;
 const MAX_PIN = 24 * 60;
+/** Hold this long before the diamond to add a pre-alarm (or on an added one to remove it). */
+const HOLD_MS = 1000;
+const RING = 34;
 
 const LABEL_Y = 0;
 const BAND_Y = 20;
@@ -369,30 +374,111 @@ export function TimelineSlider({
   );
   const trackPan = usePanGesture(trackPanConfig);
 
-  // Tap left of the arrow: pin one extra pre-alarm there (tap it again to remove).
+  // Where the arrow is drawn (it never hides under the diamond); its centre is a drag handle, not a tap.
+  const ARROW_W = 13;
+  const xA0 = alarmM * PX;
+  const arrowLeft0 = Math.min((alarmM - lead) * PX - 6, xA0 - 30);
+  const onHandle = (contentX: number) =>
+    Math.abs(contentX - xA0) < 16 || Math.abs(contentX - (arrowLeft0 + ARROW_W / 2)) < 14;
+
+  // Tap anywhere (not the grey past): the time moves there, rounded to 5 minutes.
   const handleTap = (x: number) => {
     const contentX = x + scroll.get();
-    const m = Math.round(contentX / PX / STEP) * STEP;
-    const offset = alarmM - m;
-    if (offset <= lead + 4 || offset > MAX_PIN || m < 0) return;
-    const hit = pins.find((p) => Math.abs(p - offset) * PX < 14);
-    bump();
-    if (hit !== undefined) onPins(pins.filter((p) => p !== hit));
-    else onPins([...pins, offset].sort((a, b) => b - a));
+    const m = contentX / PX;
+    if (m < nowM || onHandle(contentX)) return;
+    const earliest = Math.ceil(minM / STEP) * STEP;
+    const snapped = Math.min(Math.max(Math.round(m / STEP) * STEP, earliest), total - 30);
+    if (snapped === alarmM) return;
+    detent();
+    onAlarm(new Date(origin + snapped * 60000));
+    onUsed('alarm');
   };
-  const tapRef = useRef(handleTap);
+
+  // Hold a spot before the diamond: one more pre-alarm there. Hold an added one: it goes.
+  const classifyHold = (x: number): { kind: 'add' | 'remove'; offset: number } | null => {
+    const contentX = x + scroll.get();
+    const m = contentX / PX;
+    if (m < nowM || onHandle(contentX)) return null;
+    const before = alarmM - m;
+    if (before < STEP / 2) return null;
+    const hit = pins.find((p) => Math.abs(p - before) * PX < 16);
+    if (hit !== undefined) return { kind: 'remove', offset: hit };
+    const offset = Math.round(before / STEP) * STEP;
+    if (offset <= 0 || offset > MAX_PIN) return null;
+    // Already a pre-alarm there: one of the evenly spaced ones from the arrow, or another added one.
+    for (let o = gap; gap > 0 && o <= lead; o += gap) if (Math.abs(o - offset) < STEP) return null;
+    if (pins.some((p) => Math.abs(p - offset) < STEP)) return null;
+    return { kind: 'add', offset };
+  };
+
+  const ringX = useSharedValue(0);
+  const ringP = useSharedValue(0);
+  const ringOn = useSharedValue(0);
+  const [ringRemove, setRingRemove] = useState(false);
+  const holding = useRef<{ kind: 'add' | 'remove'; offset: number } | null>(null);
+  const hideRing = () => {
+    cancelAnimation(ringP);
+    ringOn.set(0);
+    ringP.set(0);
+  };
+  const holdBegin = (x: number) => {
+    const c = classifyHold(x);
+    holding.current = c;
+    if (!c) return;
+    ringX.set((alarmM - c.offset) * PX);
+    setRingRemove(c.kind === 'remove');
+    ringP.set(0);
+    ringOn.set(1);
+    ringP.set(withTiming(1, { duration: HOLD_MS, easing: Easing.linear }));
+  };
+  const holdDone = () => {
+    const c = holding.current;
+    holding.current = null;
+    hideRing();
+    if (!c) return;
+    bump();
+    if (c.kind === 'remove') onPins(pins.filter((p) => p !== c.offset));
+    else onPins([...pins, c.offset].sort((a, b) => b - a));
+    onUsed('pre');
+  };
+  const holdEnd = () => {
+    holding.current = null;
+    hideRing();
+  };
+
+  const handlers = useRef({ handleTap, holdBegin, holdDone, holdEnd });
   useLayoutEffect(() => {
-    tapRef.current = handleTap;
+    handlers.current = { handleTap, holdBegin, holdDone, holdEnd };
   });
   const trackTapConfig = useMemo(
     () => ({
       runOnJS: true,
-      onActivate: (e: { x: number }) => tapRef.current(e.x),
+      onActivate: (e: { x: number }) => handlers.current.handleTap(e.x),
     }),
     [],
   );
   const trackTap = useTapGesture(trackTapConfig);
-  const trackGesture = useCompetingGestures(trackPan, trackTap);
+  const trackHoldConfig = useMemo(
+    () => ({
+      runOnJS: true,
+      minDuration: HOLD_MS,
+      maxDistance: 10,
+      onBegin: (e: { x: number }) => handlers.current.holdBegin(e.x),
+      onActivate: () => handlers.current.holdDone(),
+      onFinalize: () => handlers.current.holdEnd(),
+    }),
+    [],
+  );
+  const trackHold = useLongPressGesture(trackHoldConfig);
+  const trackGesture = useCompetingGestures(trackPan, trackHold, trackTap);
+
+  // The ring under the finger fills while holding; at one second the pre-alarm is added (or removed).
+  const ringStyle = useAnimatedStyle(() => ({
+    // Invisible for a quick tap; it only appears once the finger stays.
+    opacity: ringOn.get() ? Math.min(1, Math.max(0, (ringP.get() - 0.12) * 5)) : 0,
+    transform: [{ translateX: ringX.get() - RING / 2 }],
+  }));
+  const fillStyle = useAnimatedStyle(() => ({ transform: [{ scale: ringP.get() }] }));
 
   // ---- dynamic layer ----
   const xA = alarmM * PX;
@@ -430,8 +516,7 @@ export function TimelineSlider({
   }, [alarmM, lead, gap, pins, origin]);
 
   // The arrow never hides under the diamond: with no (or few) pre-alarms it waits just left of it.
-  const ARROW_W = 13;
-  const arrowLeft = Math.min(xL - 6, xA - 30);
+  const arrowLeft = arrowLeft0;
   const leadHit = { left: arrowLeft - 12, width: ARROW_W + 22 };
   const alarmLeft = Math.max(xA - 20, leadHit.left + leadHit.width);
   const alarmHit = { left: alarmLeft, width: xA + 22 - alarmLeft };
@@ -470,6 +555,17 @@ export function TimelineSlider({
               </T>
             ))}
 
+            <Animated.View pointerEvents="none" style={[styles.ring, ringStyle]}>
+              <View style={[styles.ringEdge, { borderColor: ringRemove ? color.navy : accent }]} />
+              <Animated.View
+                style={[
+                  styles.ringFill,
+                  { backgroundColor: ringRemove ? 'rgba(38,36,94,0.22)' : accent },
+                  fillStyle,
+                ]}
+              />
+            </Animated.View>
+
             <GestureDetector gesture={leadPan}>
               <View
                 style={[styles.hit, leadHit]}
@@ -494,7 +590,7 @@ export function TimelineSlider({
         <View style={styles.hintBox}>
           <View style={styles.hintLine}>
             <T v="foot" c={color.ink2}>
-              Drag{' '}
+              Tap anywhere or drag{' '}
             </T>
             <View style={[styles.miniDiamond, { backgroundColor: accent }]} />
             <T v="foot" c={color.ink2}>
@@ -509,7 +605,17 @@ export function TimelineSlider({
             <View style={styles.miniArrow} />
             <T v="foot" c={color.ink2}>
               {' '}
-              left for pre-alarms. Tap further left to pin one.
+              left for pre-alarms.
+            </T>
+          </View>
+          <View style={styles.hintLine}>
+            <T v="foot" c={color.ink2}>
+              Hold a spot before{' '}
+            </T>
+            <View style={[styles.miniDiamond, { backgroundColor: accent }]} />
+            <T v="foot" c={color.ink2}>
+              {' '}
+              for one more; hold it again to remove it.
             </T>
           </View>
         </View>
@@ -575,6 +681,17 @@ const styles = StyleSheet.create({
     borderTopColor: 'transparent',
     borderBottomColor: 'transparent',
     borderRightColor: color.navy,
+  },
+  ring: { position: 'absolute', left: 0, top: TRACK_Y - RING / 2, width: RING, height: RING },
+  ringEdge: { position: 'absolute', left: 0, top: 0, width: RING, height: RING, borderRadius: RING / 2, borderWidth: 2 },
+  ringFill: {
+    position: 'absolute',
+    left: 4,
+    top: 4,
+    width: RING - 8,
+    height: RING - 8,
+    borderRadius: (RING - 8) / 2,
+    opacity: 0.55,
   },
   hintBox: { paddingHorizontal: SIDE, paddingTop: 2, paddingBottom: 6, gap: 2 },
   hintLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },

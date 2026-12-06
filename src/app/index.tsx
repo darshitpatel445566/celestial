@@ -1,8 +1,8 @@
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import * as Updates from 'expo-updates';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AppState, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, BackHandler, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Permissions, RingState } from '../../modules/celestial-alarm';
@@ -24,10 +24,10 @@ import {
 import { useStore, useUi } from '../lib/store';
 import { taskEntries } from '../lib/tasks';
 import type { Kind } from '../lib/types';
+import { BAR_HEIGHT, BottomBar, type Tab } from '../ui/BottomBar';
 import { Button, Chip, Switch } from '../ui/controls';
 import { Icon, MISSION_ICONS, PartIcon } from '../ui/Icon';
 import { PopupMenu, useAnchor } from '../ui/popups';
-import { Segmented } from '../ui/Segmented';
 import { T } from '../ui/Text';
 import { accentFor, color, SIDE } from '../ui/theme';
 
@@ -42,6 +42,12 @@ const GROUP_TITLES: Record<Group, string> = {
 type Filter = 'all' | 'alarm' | 'reminder' | `tag:${string}`;
 type Page = 'alarms' | 'tasks';
 
+// More pages (Notes, then Claude's) join once they have something to show.
+const PAGES: Tab<Page>[] = [
+  { key: 'alarms', label: 'Alarms', icon: 'alarm', iconOn: 'alarm' },
+  { key: 'tasks', label: 'Tasks', icon: 'checkbox-marked-circle-outline', iconOn: 'checkbox-marked-circle' },
+];
+
 export default function Home() {
   const insets = useSafeAreaInsets();
   const items = useStore((s) => s.items);
@@ -53,6 +59,10 @@ export default function Home() {
   const alarmError = useUi((s) => s.alarmError);
   const [filter, setFilter] = useState<Filter>('all');
   const [page, setPage] = useState<Page>('alarms');
+  const pageRef = useRef(page);
+  useEffect(() => {
+    pageRef.current = page;
+  }, [page]);
   const addMenu = useAnchor<'add'>();
   const [now, setNow] = useState(() => Date.now());
   const [ring, setRing] = useState<RingState | null>(null);
@@ -81,6 +91,18 @@ export default function Home() {
     const sub = AppState.addEventListener('change', (st) => st === 'active' && refresh());
     return () => sub.remove();
   }, [refresh]);
+
+  // Back on another page returns to Alarms first; Back on Alarms leaves the app as usual.
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (pageRef.current === 'alarms') return false;
+        setPage('alarms');
+        return true;
+      });
+      return () => sub.remove();
+    }, []),
+  );
 
   const filtered = useMemo(
     () =>
@@ -145,17 +167,6 @@ export default function Home() {
         </Pressable>
       </View>
 
-      <View style={s.switchWrap}>
-        <Segmented
-          options={[
-            { key: 'alarms', label: 'Alarms' },
-            { key: 'tasks', label: 'Tasks' },
-          ]}
-          value={page}
-          onChange={setPage}
-        />
-      </View>
-
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -182,7 +193,7 @@ export default function Home() {
         ))}
       </ScrollView>
 
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + BAR_HEIGHT + 96 }}>
         {alarmError ? (
           <Pressable style={[s.notice, s.noticeBad]} onPress={() => router.push('/setup')} accessibilityRole="button">
             <Icon name="alert-circle-outline" size={22} c={color.red} />
@@ -277,9 +288,10 @@ export default function Home() {
         }}
         accessibilityLabel="New alarm or reminder"
         accessibilityRole="button"
-        style={({ pressed }) => [s.fab, { bottom: insets.bottom + 20 }, pressed && s.fabPressed]}>
+        style={({ pressed }) => [s.fab, { bottom: insets.bottom + BAR_HEIGHT + 16 }, pressed && s.fabPressed]}>
         <Icon name="plus" size={30} c={color.ink} />
       </Pressable>
+      <BottomBar tabs={PAGES} value={page} onChange={setPage} />
       <PopupMenu
         anchor={addMenu.rectFor('add')}
         plain
@@ -461,7 +473,6 @@ const s = StyleSheet.create({
   brand: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   mark: { width: 34, height: 34 },
   iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  switchWrap: { paddingHorizontal: SIDE, paddingBottom: 10 },
   fab: {
     position: 'absolute',
     right: SIDE,

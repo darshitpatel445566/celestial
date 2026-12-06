@@ -2,19 +2,22 @@
 
 Agreed in chat; not built yet. Ships in one APK together with the next phase (native changes).
 
-## Wheels (all of them)
+## Wheels (all of them) — built in 1b (6 Dec)
 - Numbers must land exactly in the centre band. Cause: Android truncates `snapToInterval` to whole
   pixels while rows are fractional pixels tall; looping wheels sit ~1,200 rows deep, so the snap grid
   drifts. Fix: own wheel physics instead of list snapping.
 - Momentum like iPhone: keeps spinning after release and slows by friction; fast/long flick spins
   longer; always lands exactly on a row; click per row while coasting.
 
-## Timeline
+## Timeline — built in 1b (6 Dec)
 - Tap anywhere (not the grey past) moves ◆ there, rounded to 5 min; the wheel follows.
 - Hold 1 s before ◆ adds a pre-alarm there (ring fills while holding, buzz at 1 s).
 - Hold 1 s on an added pre-alarm removes it.
 - Dragging ◆ and pulling ◀ unchanged. Added pre-alarms keep their distance from ◆.
 - A 1 s hold after ◆ does nothing.
+- Built details: tapping ◆ or ◀ themselves does nothing (they are dragged); holding a spot that is
+  already a pre-alarm does nothing; the hint under the timeline explains tap, drag, pull and hold.
+- Wheels: a finger on a wheel never scrolls the editor page (the page's scroll waits for the wheel).
 
 ## Keyboard and description
 - react-native-keyboard-controller (KeyboardAwareScrollView): focused field scrolls above the
@@ -74,8 +77,9 @@ notes" beside it).
 - One wheel with two columns, number and unit (days / weeks / months / years), replacing the separate
   Frequency field. The "On" part (weekdays, dates, months) follows the unit.
 
-## Navigation
+## Navigation — built in 1b (6 Dec)
 - Pages are chosen from a bottom bar (Alarms, Tasks, and Notes next) instead of the top switch.
+- Back on Tasks returns to Alarms; Back on Alarms leaves the app. The + button sits above the bar.
 
 ## Home
 - ⋯ button (horizontal dots) on each row: Skip next alarm, Skip next pre-alarm, Skip all pre-alarms
