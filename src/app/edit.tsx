@@ -98,20 +98,32 @@ export default function EditScreen() {
   const scrollRef = useRef<ScrollViewInstance | null>(null);
   const scrollY = useRef(0);
   const keyboardTop = useRef<number | null>(null);
+  // Where the cursor is in a long description, while it has the cursor (see ScrollIntoView).
+  const cursorAt = useRef<(() => number) | null>(null);
   const [keyboardSpace, setKeyboardSpace] = useState(0);
   const bottomInset = insets.bottom;
   const scrollIntoView = useMemo<ScrollIntoView>(() => {
-    const show = (node?: HostInstance | null) => {
+    const show = (node?: HostInstance | null, at?: number) => {
       const view = scrollRef.current;
       if (!node || !view) return;
       view.measureInWindow((_vx, vy, _vw, vh) => {
         node.measureInWindow((_x, y, _w, h) => {
+          // Not laid out yet: measuring now would scroll to a wrong place (the old jump to the top).
+          if (h <= 0) return;
           const top = vy + 8;
           const bottom = (keyboardTop.current ?? vy + vh - bottomInset) - 16;
+          let y0 = y;
+          let y1 = y + h;
+          if (at !== undefined && h > bottom - top) {
+            // A long text: show the part around the cursor rather than its top.
+            const c = y + h * Math.min(1, Math.max(0, at));
+            y0 = c - 30;
+            y1 = c + 12;
+          }
           let delta = 0;
-          if (y + h > bottom) delta = y + h - bottom;
+          if (y1 > bottom) delta = y1 - bottom;
           // Taller than the space left: show its top.
-          if (y - delta < top) delta = y - top;
+          if (y0 - delta < top) delta = y0 - top;
           if (Math.abs(delta) < 2) return;
           view.scrollTo({ y: Math.max(0, scrollY.current + delta), animated: true });
         });
@@ -121,9 +133,13 @@ export default function EditScreen() {
       // (The web preview has no TextInput.State.currentlyFocusedInput.)
       const focused = TextInput.State?.currentlyFocusedInput;
       if (typeof focused !== 'function') return;
-      requestAnimationFrame(() => show(focused() as HostInstance | null));
+      // Measured a moment later, once the new box has its final place on screen.
+      setTimeout(() => show(focused() as HostInstance | null, cursorAt.current?.()), 50);
     };
-    return { show, showFocused };
+    const setCursor = (where: (() => number) | null) => {
+      cursorAt.current = where;
+    };
+    return { show, showFocused, setCursor };
   }, [bottomInset]);
 
   useEffect(() => {
@@ -171,6 +187,7 @@ export default function EditScreen() {
     existing ? rollForwardIfPast(existing) : newItem(params.kind === 'reminder' ? 'reminder' : 'alarm'),
   );
   const [open, setOpen] = useState<OpenKey | null>(null);
+  const [descriptionFocus, setDescriptionFocus] = useState(0);
   const [kindMenu, setKindMenu] = useState(false);
   const [trying, setTrying] = useState(false);
   const [, setSoundsReady] = useState(0);
@@ -363,17 +380,37 @@ export default function EditScreen() {
 
               {/* What */}
               <View style={s.block}>
+                {/* A long name wraps onto more lines; Enter goes on to the description. */}
                 <TextInput
                   value={draft.name}
-                  onChangeText={(name) => patch({ name })}
+                  onChangeText={(name) => {
+                    if (!name.includes('\n')) {
+                      patch({ name });
+                      return;
+                    }
+                    // A keyboard that types Enter as a line break: go on to the description too.
+                    // Pasted lines just join into one name.
+                    const enter = name.length === draft.name.length + 1;
+                    patch({ name: enter ? name.replace('\n', '') : name.replace(/\s*\n+\s*/g, ' ') });
+                    if (enter) setDescriptionFocus((n) => n + 1);
+                  }}
                   placeholder={draft.kind === 'alarm' ? 'Alarm name' : 'Reminder name'}
                   placeholderTextColor={color.ink3}
                   style={s.name}
+                  multiline
+                  scrollEnabled={false}
+                  submitBehavior="submit"
                   returnKeyType="next"
-                  onFocus={scrollIntoView.showFocused}
+                  onSubmitEditing={() => setDescriptionFocus((n) => n + 1)}
+                  onFocus={() => scrollIntoView.showFocused()}
                   maxLength={80}
                 />
-                <Checklist lines={draft.lines} onChange={(lines) => patch({ lines })} accent={accent} />
+                <Checklist
+                  lines={draft.lines}
+                  onChange={(lines) => patch({ lines })}
+                  accent={accent}
+                  focusRequest={descriptionFocus}
+                />
               </View>
               <Divider />
               <View style={s.tags}>
@@ -551,6 +588,8 @@ const s = StyleSheet.create({
     lineHeight: 26,
     color: color.ink,
     paddingVertical: 8,
+    paddingHorizontal: 0,
+    textAlignVertical: 'top',
   },
   tags: { paddingVertical: 12 },
   energy: { paddingHorizontal: SIDE, paddingVertical: 12 },

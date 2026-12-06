@@ -381,8 +381,9 @@ function AlarmRow({
           />
         </View>
         <View style={s.line2}>
-          {reminder ? <Icon name="bell-outline" size={16} c={off ? sub : color.blue} /> : null}
-          <T v="callout" c={ink} numberOfLines={1} style={s.flexShrink}>
+          {reminder ? <Icon name="bell-outline" size={16} c={off ? sub : color.blue} style={s.titleIcon} /> : null}
+          {/* A long name shows on two lines. */}
+          <T v="callout" c={ink} numberOfLines={2} style={s.flexShrink}>
             {titleOf(item)}
           </T>
         </View>
@@ -519,7 +520,9 @@ const s = StyleSheet.create({
   time: { marginLeft: 2 },
   ampm: { marginTop: 8 },
   left: { flexDirection: 'row', alignItems: 'center', gap: 4, marginRight: 10 },
-  line2: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  line2: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  // Centred on the name's first line.
+  titleIcon: { marginTop: 2.5 },
   meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4, marginTop: 4 },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   preDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: color.navy },

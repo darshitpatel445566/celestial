@@ -11,9 +11,10 @@ Agreed in chat; not built yet. Ships in one APK together with the next phase (na
 
 ## Timeline — built in 1b (6 Dec)
 - Tap anywhere (not the grey past) moves ◆ there, rounded to 5 min; the wheel follows.
-- Hold before ◆ adds a pre-alarm there (ring fills while holding, buzz when done). Hold time 0.5 s
-  (was 1 s; halved on 6 Dec after testing). Presses between 0.28 and 0.5 s do nothing.
-- Hold an added pre-alarm (0.5 s) to remove it.
+- Hold before ◆ adds a pre-alarm there (ring fills while holding, buzz when done). Hold time
+  0.375 s (was 1 s; halved on 6 Dec, then 25% less the same day after testing). Presses between
+  0.22 and 0.375 s do nothing.
+- Hold an added pre-alarm (0.375 s) to remove it.
 - Dragging ◆ and pulling ◀ unchanged. Added pre-alarms keep their distance from ◆.
 - A hold after ◆ does nothing.
 - Built details: tapping ◆ or ◀ themselves does nothing (they are dragged); holding a spot that is
@@ -31,6 +32,15 @@ Agreed in chat; not built yet. Ships in one APK together with the next phase (na
   that opens near the bottom scrolls its panel into view. react-native-keyboard-controller stays
   installed but unused for now. Enter splits a point at the cursor (the moved text starts with the
   next word).
+- Changed after testing (6 Dec, quick update 7): the description is one writing area. Plain text is
+  one box per stretch of text: Enter is a normal new line (no new box, so nothing jumps), Backspace
+  runs back over lines. "- " at the start of a line still starts a checklist; each point is its own
+  row; Enter on an empty point ends the list; Backspace at the start of a point turns it back into
+  text; pasted "- " lines become points. Text lines 22 px apart (was 38, ~40% less); points 30 px.
+- The scroll that keeps the cursor above the keyboard skips boxes that aren't laid out yet (that
+  measured as 0 and caused the jump to the top), and in a long text follows the cursor's line.
+- Long names wrap onto more lines in the editor (Enter goes on to the description) and show on two
+  lines on Home.
 
 ## Ringing screens (alarm, reminder, pre-alarm) — built in 1a (6 Dec)
 - Slide to stop and Snooze exactly double height.

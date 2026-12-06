@@ -31,11 +31,11 @@ const STEP = 5;
 const MAX_LEAD = 12 * 60;
 const MAX_PIN = 24 * 60;
 /** Hold this long before the diamond to add a pre-alarm (or on an added one to remove it). */
-const HOLD_MS = 500;
+const HOLD_MS = 375;
 /** A press longer than this is no longer a tap (so it never moves the time by accident). */
-const TAP_MAX_MS = 280;
+const TAP_MAX_MS = 220;
 /** The ring stays hidden this long, so quick taps never flash it. */
-const RING_DELAY_MS = 110;
+const RING_DELAY_MS = 90;
 const RING = 34;
 
 const LABEL_Y = 0;
