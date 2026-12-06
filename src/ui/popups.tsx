@@ -9,6 +9,7 @@ import {
   type HostInstance,
   type LayoutChangeEvent,
 } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -189,28 +190,31 @@ export function Popover({
   const place = usePlacement(anchor, width, m.h);
   return (
     <Modal visible={!!anchor} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
-      {anchor ? (
-        <Animated.View
-          entering={FadeIn.duration(120)}
-          exiting={FadeOut.duration(100)}
-          onLayout={m.onLayout}
-          style={[styles.card, styles.popover, { left: place.left, top: place.top, width }]}>
-          {title || onDone ? (
-            <View style={styles.popHead}>
-              <T v="headline">{title ?? ''}</T>
-              {onDone ? (
-                <Pressable onPress={onDone} hitSlop={12} accessibilityRole="button">
-                  <T v="headline" c={accent}>
-                    {doneLabel}
-                  </T>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
-          {children}
-        </Animated.View>
-      ) : null}
+      {/* A popup is its own window on Android: wheels inside it need their own gesture root. */}
+      <GestureHandlerRootView style={StyleSheet.absoluteFill}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
+        {anchor ? (
+          <Animated.View
+            entering={FadeIn.duration(120)}
+            exiting={FadeOut.duration(100)}
+            onLayout={m.onLayout}
+            style={[styles.card, styles.popover, { left: place.left, top: place.top, width }]}>
+            {title || onDone ? (
+              <View style={styles.popHead}>
+                <T v="headline">{title ?? ''}</T>
+                {onDone ? (
+                  <Pressable onPress={onDone} hitSlop={12} accessibilityRole="button">
+                    <T v="headline" c={accent}>
+                      {doneLabel}
+                    </T>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
+            {children}
+          </Animated.View>
+        ) : null}
+      </GestureHandlerRootView>
     </Modal>
   );
 }
