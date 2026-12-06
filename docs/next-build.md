@@ -47,6 +47,13 @@ Also in 1a (found while building it):
 - A snoozed pre-alarm that lands while its own alarm is ringing is skipped (no extra notification).
 - Screens shorter than 720 dp use 96 dp buttons instead of 128 so the text above still fits.
 
+## Ringing screens v2 (agreed 6 Dec, build later, quick update)
+- Slide to stop, Snooze and Mark done 1.25× the old size (80 dp), not 2×.
+- The Celestial logo replaces the sun/moon icon at the top.
+- Cleaner, more elegant layout: three directions on the design canvas "Celestial ringing screens
+  redesign" (A calm night, centred; B editorial, left-aligned; C daylight). Darshit picks one;
+  built when convenient, as a quick update (app code only).
+
 ## Custom repeat
 - One wheel with two columns, number and unit (days / weeks / months / years), replacing the separate
   Frequency field. The "On" part (weekdays, dates, months) follows the unit.
