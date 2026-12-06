@@ -65,6 +65,10 @@ notes" beside it).
   linked-note card under the description; tapping WhatsApp stops the ringing and opens that chat
   with the message typed (he presses Send); reminders shown as notifications get a
   "WhatsApp <name>" button next to Mark done and Snooze.
+- Tapping WhatsApp never marks it done (agreed 6 Dec). For anything that can be marked done, a
+  notification stays behind ("WhatsApp opened. Mark done once it's sent.") with Mark done,
+  WhatsApp <name> and Snooze; done from that notification or from the app. Plain alarms (nothing
+  to mark done) just stop.
 
 ## Custom repeat
 - One wheel with two columns, number and unit (days / weeks / months / years), replacing the separate
