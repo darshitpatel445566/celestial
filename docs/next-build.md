@@ -23,7 +23,7 @@ Agreed in chat; not built yet. Ships in one APK together with the next phase (na
   (don't insert a line break; handle Enter as "next point").
 - Editor refreshes while open, so Date flips from Today to Tomorrow when the chosen time passes.
 
-## Ringing screens (alarm, reminder, pre-alarm)
+## Ringing screens (alarm, reminder, pre-alarm) — built in 1a (6 Dec)
 - Slide to stop and Snooze exactly double height.
 - Handle returns without bouncing, never leaves the bar.
 - Pre-alarms and pre-reminders get Snooze: same length as the alarm's snooze, doesn't use up the
@@ -36,6 +36,16 @@ Agreed in chat; not built yet. Ships in one APK together with the next phase (na
   lists scroll in the middle while title and buttons stay.
 - Title biggest, then the full description (all of it), time small and shown once.
 - Only the ringing screens change; Home rows keep the time big.
+
+Also in 1a (found while building it):
+- Mark done with a mission: the mission is solved first, then it is marked done. Mark done also
+  cancels a snoozed pre-alarm of that item.
+- An alarm that came due while another rang now rings right after that one is snoozed (it used to
+  wait for the snooze to ring and be stopped, up to 30 min late or dropped).
+- Each snoozed pre-alarm has its own "Pre-alarm again at …" notification; a snoozed alarm's
+  notification is no longer removed when a different alarm starts, is turned off or deleted.
+- A snoozed pre-alarm that lands while its own alarm is ringing is skipped (no extra notification).
+- Screens shorter than 720 dp use 96 dp buttons instead of 128 so the text above still fits.
 
 ## Custom repeat
 - One wheel with two columns, number and unit (days / weeks / months / years), replacing the separate

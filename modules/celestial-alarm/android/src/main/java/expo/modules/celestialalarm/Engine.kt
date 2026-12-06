@@ -38,10 +38,14 @@ internal object Scheduler {
     armNext(ctx)
   }
 
+  /** Pre-alarm snoozes and alarm snoozes are kept apart, so snoozing one never cancels the other. */
+  private fun snoozeClass(o: JSONObject): String = if (o.optString("style", "ring") == "pre") "pre" else "main"
+
   fun addSnooze(ctx: Context, obj: JSONObject) {
     val alarmId = obj.optString("alarmId", "")
+    val cls = snoozeClass(obj)
     val list = Store.readList(ctx, Store.SNOOZES)
-    list.removeAll { it.optString("alarmId", "") == alarmId }
+    list.removeAll { it.optString("alarmId", "") == alarmId && snoozeClass(it) == cls }
     list.add(obj)
     Store.writeList(ctx, Store.SNOOZES, list)
   }
@@ -223,14 +227,24 @@ internal object Ringer {
     }
     if (RingState.isRinging(ctx) && RingService.instance != null) {
       // Something is already ringing: never cut it off.
-      if (t.style == "pre") Notifs.showReminder(ctx, t) else RingState.enqueue(ctx, t)
+      if (t.style == "pre") {
+        // A (snoozed) pre-alarm landing while its own alarm rings adds nothing: the person is already up.
+        if (RingState.trigger(ctx)?.alarmId != t.alarmId) Notifs.showReminder(ctx, t)
+      } else {
+        RingState.enqueue(ctx, t)
+      }
       return
     }
     start(ctx, t)
   }
 
   fun start(ctx: Context, t: Trigger) {
-    Notifs.cancel(ctx, C.NOTIF_SNOOZE)
+    // Only the snooze that is ringing now loses its "snoozed" notification; other alarms' stay.
+    if (t.json.optBoolean("snoozedPre", false)) {
+      Notifs.cancel(ctx, Notifs.preSnoozeId(t.alarmId))
+    } else if (t.kind == "snooze") {
+      Notifs.cancel(ctx, C.NOTIF_SNOOZE)
+    }
     RingState.saveRinging(ctx, t)
     val intent = Intent(ctx, RingService::class.java)
     intent.setAction(RingService.ACTION_START)
@@ -245,7 +259,7 @@ internal object Ringer {
   /** Schedules the next ring of the current alarm. Works with or without the ring service. */
   fun scheduleSnooze(ctx: Context, auto: Boolean): Boolean {
     val t = RingState.trigger(ctx) ?: return false
-    if (t.style == "pre") return false
+    if (t.style == "pre") return schedulePreSnooze(ctx, t)
     val count = RingState.load(ctx).optInt("snoozeCount", 0)
     if (count >= t.snoozeLimit) return false
     val minutes = if (t.snoozeMinutes > 0) t.snoozeMinutes else 10
@@ -264,6 +278,31 @@ internal object Ringer {
     Notifs.cancel(ctx, C.NOTIF_FALLBACK)
     Notifs.showSnoozed(ctx, t, at, auto)
     RingEvents.emit("onRingEnd", mapOf("reason" to (if (auto) "autoSnooze" else "snooze"), "until" to at.toDouble()))
+    return true
+  }
+
+  /**
+   * Snoozes a pre-alarm for the alarm's snooze length. It rings again as a pre-alarm, never uses up
+   * the alarm's own snoozes, leaves the other pre-alarms at their times, and still rings if that
+   * falls after the main alarm.
+   */
+  fun schedulePreSnooze(ctx: Context, t: Trigger): Boolean {
+    val minutes = if (t.snoozeMinutes > 0) t.snoozeMinutes else 10
+    val at = System.currentTimeMillis() + minutes * 60_000L
+    val j = t.copyJson()
+    j.put("id", t.alarmId + ":presnooze:" + at)
+    j.put("kind", "pre")
+    j.put("style", "pre")
+    j.put("snoozedPre", true)
+    j.put("at", at)
+    j.remove("wall")
+    Scheduler.addSnooze(ctx, j)
+    RingState.clear(ctx)
+    Scheduler.armNext(ctx)
+    Notifs.cancel(ctx, C.NOTIF_RING)
+    Notifs.cancel(ctx, C.NOTIF_FALLBACK)
+    Notifs.showPreSnoozed(ctx, t, at)
+    RingEvents.emit("onRingEnd", mapOf("reason" to "snooze", "until" to at.toDouble()))
     return true
   }
 

@@ -143,9 +143,10 @@ export function addRingListener(fn: () => void): () => void {
   return () => a.remove();
 }
 
-export function addRingEndListener(fn: (reason: string) => void): () => void {
+/** `until`: when it rings again, for a snooze. */
+export function addRingEndListener(fn: (reason: string, until?: number) => void): () => void {
   if (!Native) return () => {};
-  const a = Native.addListener('onRingEnd', (e) => fn(e.reason));
+  const a = Native.addListener('onRingEnd', (e) => fn(e.reason, e.until));
   return () => a.remove();
 }
 

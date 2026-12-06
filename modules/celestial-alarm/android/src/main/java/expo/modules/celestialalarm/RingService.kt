@@ -142,11 +142,18 @@ class RingService : Service() {
   fun snooze(auto: Boolean): Boolean {
     val t = current ?: RingState.trigger(this)
     if (t != null && t.style == "pre") {
-      dismissPre()
+      // Pre-alarms snooze too (own snoozes, never the alarm's); see Ringer.schedulePreSnooze.
+      Ringer.schedulePreSnooze(this, t)
+      finish(false)
+      ringQueued()
       return true
     }
     val ok = Ringer.scheduleSnooze(this, auto)
-    if (ok) finish(false)
+    if (ok) {
+      finish(false)
+      // An alarm that came due while this one rang rings now, not after the snooze.
+      ringQueued()
+    }
     return ok
   }
 

@@ -41,12 +41,15 @@ class CelestialAlarmModule : Module() {
     }
 
     Function("cancelSnooze") { alarmId: String ->
+      val had = Store.readList(context, Store.SNOOZES).filter { it.optString("alarmId", "") == alarmId }
       Scheduler.cancelSnooze(context, alarmId)
       val state = RingState.load(context)
       if (state.optBoolean("snoozed", false) && RingState.trigger(context)?.alarmId == alarmId) {
         RingState.clear(context)
       }
-      Notifs.cancel(context, C.NOTIF_SNOOZE)
+      // The "snoozed" notification is shared by all alarms: only remove it when it was this alarm's.
+      if (had.any { it.optString("style", "ring") != "pre" }) Notifs.cancel(context, C.NOTIF_SNOOZE)
+      Notifs.cancel(context, Notifs.preSnoozeId(alarmId))
       true
     }
 

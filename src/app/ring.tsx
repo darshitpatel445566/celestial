@@ -1,33 +1,47 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  AppState,
+  BackHandler,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
+import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { NativeTrigger, RingState } from '../../modules/celestial-alarm';
 import { atTime, diffDays, minutesOf, today as todayYmd } from '../lib/dates';
 import {
   addRingEndListener,
+  addRingListener,
+  cancelSnooze,
   getRingState,
   releaseLockScreen,
   setMissionMode,
   snooze,
   stopRinging,
+  syncSchedule,
   updateShownTasks,
 } from '../lib/engine';
-import { amPm, fmtClock, fmtDate, fmtLeft, fmtTime } from '../lib/format';
+import { fmtDate, fmtLeft, fmtTime } from '../lib/format';
 import { success, tick } from '../lib/haptics';
 import { currentOccurrence, tasksOf, titleOf, tracksDone } from '../lib/schedule';
-import { useStore } from '../lib/store';
+import { useStore, useUi } from '../lib/store';
 import type { Item, Line } from '../lib/types';
 import { MissionRunner } from '../missions/Missions';
 import { Checkbox } from '../ui/controls';
 import { Icon, MISSION_ICONS, PartIcon } from '../ui/Icon';
 import { SlideToConfirm } from '../ui/SlideToConfirm';
 import { T } from '../ui/Text';
-import { color, SIDE, type Accent } from '../ui/theme';
+import { color, font, SIDE, type Accent } from '../ui/theme';
 
-type Stage = 'ring' | 'tasks' | 'mission' | 'after' | 'snoozed';
+type Stage = 'ring' | 'mission' | 'snoozed';
 
 /** Web preview only: pretend a saved item is ringing ("main", "pre:<id>"…), to check the design without a phone. */
 function webDemoState(param?: string): RingState | null {
@@ -68,10 +82,12 @@ function webDemoState(param?: string): RingState | null {
 }
 
 const DIM = 'rgba(255,255,255,0.66)';
+const SOFT = 'rgba(255,255,255,0.86)';
 /** Quiet while solving a mission; the full ring returns after this long without a touch. */
 const MISSION_IDLE_MS = 10_000;
 /** Quiet while reading the tasks; the full ring returns after a minute without a touch. */
 const TASKS_IDLE_MS = 60_000;
+const move = LinearTransition.duration(240);
 
 type Look = { bg: string; accent: Accent };
 
@@ -81,86 +97,122 @@ const REMINDER_LOOK: Look = {
   accent: { main: color.white, soft: 'rgba(255,255,255,0.2)', on: color.blueNight },
 };
 
-/** Opens over the lock screen while an alarm rings. Also shows an item from a reminder notification. */
+/** Opens over the lock screen while an alarm, reminder or pre-alarm rings. */
 export default function RingScreen() {
-  const params = useLocalSearchParams<{ view?: string; demo?: string }>();
+  const params = useLocalSearchParams<{ demo?: string }>();
   const insets = useSafeAreaInsets();
+  const { height: screenH } = useWindowDimensions();
   const items = useStore((s) => s.items);
   const toggleTask = useStore((s) => s.toggleTask);
   const setDone = useStore((s) => s.setDone);
+  const showToast = useUi((s) => s.showToast);
 
   const [state, setState] = useState<RingState | null>(() => getRingState() ?? webDemoState(params.demo));
-  const [stage, setStage] = useState<Stage>(() => (params.view && !getRingState()?.ringing ? 'after' : 'ring'));
+  // The last thing that rang stays on screen (colours, title) while "Snoozed" shows, even after the phone forgets it.
+  const [trigger, setTrigger] = useState<NativeTrigger | null>(() => state?.trigger ?? null);
+  const [stage, setStage] = useState<Stage>('ring');
+  const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [loud, setLoud] = useState(false);
   const [snoozedUntil, setSnoozedUntil] = useState(0);
+  const [doneAfterMission, setDoneAfterMission] = useState(false);
   const lastTouch = useRef(0);
+  const leaving = useRef(false);
+  const scroll = useRef<ScrollViewInstance>(null);
+  const tasksY = useRef(0);
 
-  const trigger: NativeTrigger | null = state?.trigger ?? null;
-  const itemId = trigger?.alarmId ?? params.view;
-  const item: Item | undefined = items.find((i) => i.id === itemId);
+  const item: Item | undefined = items.find((i) => i.id === trigger?.alarmId);
   const ringing = !!state?.ringing;
   const isPre = trigger?.style === 'pre';
-  const look = (item?.kind ?? trigger?.itemKind) === 'reminder' ? REMINDER_LOOK : ALARM_LOOK;
+  const isReminder = (item?.kind ?? trigger?.itemKind) === 'reminder';
+  const look = isReminder ? REMINDER_LOOK : ALARM_LOOK;
   const occurrence = trigger?.occurrence ?? (item ? currentOccurrence(item) : null);
   const tasks = item ? tasksOf(item, occurrence) : [];
+  const notes = item ? item.lines.filter((l) => l.type === 'text' && l.text.trim()) : [];
   const hasMission = !isPre && !!item && item.mission.type !== 'none';
+  const canMarkDone = !!item && !!occurrence && tracksDone(item);
+  // Exactly double the old 64; very short screens get a little less so the words above still fit.
+  const big = screenH >= 720 ? 128 : 96;
+
+  const refresh = useCallback((st: RingState | null) => {
+    setState(st);
+    if (st?.trigger) setTrigger(st.trigger);
+  }, []);
 
   const leave = useCallback(() => {
+    if (leaving.current) return;
+    leaving.current = true;
     releaseLockScreen(true);
     if (router.canGoBack()) router.back();
     else router.replace('/');
   }, []);
 
-  // Nothing ringing and nothing to show: go home.
+  // Nothing ringing: go home.
   useEffect(() => {
-    if (!ringing && !params.view && (stage === 'ring' || stage === 'tasks')) {
+    if (!ringing && stage === 'ring' && !leaving.current) {
+      leaving.current = true;
       releaseLockScreen(false);
       router.replace('/');
     }
-  }, [ringing, params.view, stage]);
+  }, [ringing, stage]);
 
   // Clock + refresh while open.
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 5000);
     const sub = AppState.addEventListener('change', (st) => {
-      if (st === 'active') setState(getRingState());
+      if (st === 'active') refresh(getRingState());
     });
     return () => {
       clearInterval(id);
       sub.remove();
     };
-  }, []);
+  }, [refresh]);
 
-  // Auto-snooze (10 minutes unanswered) while the screen is open.
+  // Snoozed or stopped from the notification, timed out, or auto-snoozed while the screen is open.
   useEffect(
     () =>
-      addRingEndListener((reason) => {
+      addRingEndListener((reason, until) => {
+        if (leaving.current) return;
         if (reason === 'autoSnooze' || reason === 'snooze') {
           const st = getRingState();
-          setState(st);
-          setSnoozedUntil(st?.snoozedUntil ?? 0);
+          if (st) refresh(st);
+          setSnoozedUntil(until || st?.snoozedUntil || 0);
+          setOpen(false);
           setStage('snoozed');
-        } else if (reason === 'timeout') {
-          // A pre-alarm finished on its own after a minute.
+        } else {
+          // Stopped, dismissed, or a pre-alarm that finished on its own after a minute.
           leave();
         }
       }),
-    [leave],
+    [leave, refresh],
+  );
+
+  // Another alarm starts while this screen is still showing (e.g. one that was waiting its turn).
+  useEffect(
+    () =>
+      addRingListener(() => {
+        if (leaving.current) return;
+        const st = getRingState();
+        if (!st?.ringing) return;
+        refresh(st);
+        setOpen(false);
+        setLoud(false);
+        setDoneAfterMission(false);
+        setStage('ring');
+      }),
+    [refresh],
   );
 
   // The back button must not silence an alarm.
   useEffect(() => {
-    const sub = BackHandler.addEventListener(
-      'hardwareBackPress',
-      () => stage === 'ring' || stage === 'tasks' || stage === 'mission',
-    );
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => stage === 'ring' || stage === 'mission');
     return () => sub.remove();
   }, [stage]);
 
-  // Mission or task list: the alarm goes quiet; without a touch for a while it rings fully again.
+  // Mission or open task list: the alarm goes quiet; without a touch for a while it rings fully again.
+  const quiet = stage === 'mission' || (stage === 'ring' && open && ringing);
   useEffect(() => {
-    if (stage !== 'mission' && stage !== 'tasks') return;
+    if (!quiet) return;
     const idle = stage === 'mission' ? MISSION_IDLE_MS : TASKS_IDLE_MS;
     setMissionMode(true);
     lastTouch.current = Date.now();
@@ -173,7 +225,7 @@ export default function RingScreen() {
       }
     }, 1000);
     return () => clearInterval(id);
-  }, [stage]);
+  }, [quiet, stage]);
 
   const interact = () => {
     lastTouch.current = Date.now();
@@ -185,31 +237,66 @@ export default function RingScreen() {
 
   const onSnooze = () => {
     tick();
+    const minutes = trigger?.snoozeMinutes || 10;
     if (snooze()) {
       const st = getRingState();
-      setState(st);
-      setSnoozedUntil(st?.snoozedUntil ?? Date.now() + (trigger?.snoozeMinutes ?? 10) * 60000);
+      if (st) refresh(st);
+      setSnoozedUntil(st?.snoozed && st.snoozedUntil ? st.snoozedUntil : Date.now() + minutes * 60000);
+      setOpen(false);
       setStage('snoozed');
     }
   };
 
-  const finishRinging = () => {
+  const finish = () => {
     stopRinging();
     success();
-    setState(getRingState());
-    setStage('after');
+    leave();
+  };
+
+  const markDone = () => {
+    if (!item || !occurrence) return;
+    stopRinging();
+    setDone(item.id, occurrence, true);
+    // Done means done: a snoozed pre-alarm of this one must not ring later.
+    cancelSnooze(item.id);
+    syncSchedule(useStore.getState().items);
+    success();
+    const id = item.id;
+    showToast(`Marked done · ${titleOf(item)}`, () => setDone(id, occurrence, false));
+    leave();
   };
 
   const onSlide = () => {
-    if (isPre) {
-      stopRinging();
-      leave();
-      return;
-    }
     if (hasMission) {
+      setOpen(false);
       setLoud(false);
       setStage('mission');
-    } else finishRinging();
+    } else finish();
+  };
+
+  const onMarkDone = () => {
+    if (hasMission) {
+      // The mission still has to be solved; done is recorded when it is.
+      tick();
+      setDoneAfterMission(true);
+      setOpen(false);
+      setLoud(false);
+      setStage('mission');
+    } else markDone();
+  };
+
+  const toggleTasks = () => {
+    tick();
+    if (open) {
+      setOpen(false);
+      setLoud(false);
+      // Folded again: it rings fully.
+      if (ringing) setMissionMode(false);
+      return;
+    }
+    setOpen(true);
+    // Bring the list into view when the description above it is long.
+    setTimeout(() => scroll.current?.scrollTo({ y: Math.max(0, tasksY.current - 8), animated: true }), 90);
   };
 
   const onToggleTask = (lineId: string) => {
@@ -228,30 +315,60 @@ export default function RingScreen() {
 
   const snoozesLeft = trigger ? Math.max(0, trigger.snoozeLimit - (state?.snoozeCount ?? 0)) : 0;
   const nowMin = minutesOf(new Date(now));
-  const title = item ? titleOf(item) : (trigger?.title ?? 'Alarm');
-  const canSnooze = !isPre && snoozesLeft > 0;
+  const title = item ? titleOf(item) : trigger?.title || (isReminder ? 'Reminder' : 'Alarm');
+  // Pre-alarms can always be snoozed; they never use up the alarm's own snoozes.
+  const canSnooze = isPre || snoozesLeft > 0;
+  const snoozeMin = trigger?.snoozeMinutes || 10;
+  const preSnoozed = isPre && !!trigger?.id.includes(':presnooze:');
+
+  const label = [
+    isPre ? (isReminder ? 'Pre-reminder' : 'Pre-alarm') : isReminder ? 'Reminder' : 'Alarm',
+    preSnoozed ? 'snoozed' : !isPre && state && state.snoozeCount > 0 ? `snoozed ${state.snoozeCount}×` : '',
+    open && ringing ? (loud ? 'ringing again' : 'quiet while you read') : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   const actions = (
     <View style={s.actions}>
-      {canSnooze ? (
-        <Pressable
-          onPress={onSnooze}
-          style={({ pressed }) => [s.big, s.snooze, pressed && s.pressed]}
-          accessibilityRole="button">
-          <Icon name="alarm-snooze" size={22} c={color.white} />
-          <T v="headline" c={color.white}>
-            Snooze {trigger?.snoozeMinutes ?? 10} min
-          </T>
-          <T v="foot" c={DIM}>
-            {snoozesLeft} left
-          </T>
-        </Pressable>
+      {canSnooze || canMarkDone ? (
+        <View style={s.row}>
+          {canSnooze ? (
+            <Pressable
+              onPress={onSnooze}
+              style={({ pressed }) => [s.big, { height: big }, s.snooze, pressed && s.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel={`Snooze ${snoozeMin} minutes`}>
+              <Icon name="alarm-snooze" size={26} c={color.white} />
+              <T v="headline" c={color.white}>
+                Snooze {snoozeMin} min
+              </T>
+              {isPre ? null : (
+                <T v="foot" c={DIM}>
+                  {snoozesLeft} left
+                </T>
+              )}
+            </Pressable>
+          ) : null}
+          {canMarkDone ? (
+            <Pressable
+              onPress={onMarkDone}
+              style={({ pressed }) => [s.big, { height: big, backgroundColor: look.accent.main }, pressed && s.pressed]}
+              accessibilityRole="button">
+              <Icon name="check" size={26} c={look.accent.on} />
+              <T v="headline" c={look.accent.on}>
+                Mark done
+              </T>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
       <SlideToConfirm
         label={isPre ? 'Slide to dismiss' : 'Slide to stop'}
         onConfirm={onSlide}
         knob={look.accent.main}
         iconColor={look.accent.on}
+        height={big}
         knobIcon={hasMission && item ? MISSION_ICONS[item.mission.type as 'maths' | 'tiles' | 'typing'] : 'chevron-double-right'}
       />
     </View>
@@ -262,61 +379,57 @@ export default function RingScreen() {
       style={[s.root, { backgroundColor: look.bg, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 16 }]}>
       <StatusBar style="light" />
       {stage === 'ring' ? (
-        <View style={s.flex}>
+        <View style={s.flex} onTouchStart={open ? interact : undefined}>
           <View style={s.top}>
             <T v="footMedium" c={DIM}>
-              {isPre ? 'Pre-alarm' : item?.kind === 'reminder' ? 'Reminder' : 'Alarm'}
-              {state && state.snoozeCount > 0 && !isPre ? ` · snoozed ${state.snoozeCount}×` : ''}
+              {label}
             </T>
           </View>
-          <View style={s.center}>
-            <PartIcon minutes={nowMin} size={34} c={look.accent.main} />
-            <View style={s.clockRow}>
-              <T v="display" c={color.white} tabular style={s.clock}>
-                {fmtClock(nowMin)}
+          <View style={s.middle}>
+            <Animated.View layout={move} style={s.group}>
+              <PartIcon minutes={nowMin} size={28} c={look.accent.main} />
+              <T
+                v="title"
+                c={color.white}
+                style={[s.title, titleSize(title)]}
+                numberOfLines={4}
+                adjustsFontSizeToFit
+                minimumFontScale={0.6}>
+                {title}
               </T>
-              <T v="headline" c={color.white} style={s.clockAmPm}>
-                {amPm(nowMin)}
-              </T>
-            </View>
-            <T v="title" c={color.white} style={s.title} numberOfLines={3}>
-              {title}
-            </T>
-            <InfoLine trigger={trigger} item={item} now={now} accent={look.accent.main} />
-            {tasks.length > 0 ? (
-              <Pressable
-                onPress={() => {
-                  tick();
-                  setStage('tasks');
-                }}
-                style={({ pressed }) => [s.viewTasks, pressed && s.pressed]}
-                accessibilityRole="button"
-                accessibilityHint="Quiets the alarm while you read">
-                <Icon name="format-list-checks" size={18} c={color.white} />
-                <T v="subMedium" c={color.white}>
-                  View {tasks.length} {tasks.length === 1 ? 'task' : 'tasks'}
-                </T>
-              </Pressable>
-            ) : null}
+              <ScrollView
+                ref={scroll}
+                style={s.scroll}
+                contentContainerStyle={s.scrollIn}>
+                {notes.map((l) => (
+                  <T key={l.id} v="body" c={SOFT} style={s.note}>
+                    {l.text}
+                  </T>
+                ))}
+                <InfoLine trigger={trigger} item={item} now={now} nowMin={nowMin} accent={look.accent.main} />
+                {tasks.length > 0 ? (
+                  <View style={s.tasksArea} onLayout={(e) => (tasksY.current = e.nativeEvent.layout.y)}>
+                    <Pressable
+                      onPress={toggleTasks}
+                      style={({ pressed }) => [s.viewTasks, pressed && s.pressed]}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: open }}
+                      accessibilityHint={open ? undefined : 'Quiets the alarm while you read'}>
+                      <Icon name={open ? 'chevron-up' : 'format-list-checks'} size={18} c={color.white} />
+                      <T v="subMedium" c={color.white}>
+                        {open ? 'Hide tasks' : `View ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`}
+                      </T>
+                    </Pressable>
+                    {open ? (
+                      <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(140)} style={s.list}>
+                        <TaskList tasks={tasks} accent={look.accent} onToggle={onToggleTask} />
+                      </Animated.View>
+                    ) : null}
+                  </View>
+                ) : null}
+              </ScrollView>
+            </Animated.View>
           </View>
-          {actions}
-        </View>
-      ) : null}
-
-      {stage === 'tasks' ? (
-        <View style={s.flex} onTouchStart={interact}>
-          <View style={s.tasksHead}>
-            <T v="title" c={color.white} numberOfLines={2}>
-              {title}
-            </T>
-            <T v="callout" c={DIM}>
-              {fmtTime(nowMin)}
-              {loud ? ' · ringing' : ' · quiet while you read'}
-            </T>
-          </View>
-          <ScrollView style={s.flex} contentContainerStyle={s.afterList}>
-            <TaskList tasks={tasks} item={item} accent={look.accent} onToggle={onToggleTask} />
-          </ScrollView>
           {actions}
         </View>
       ) : null}
@@ -325,7 +438,7 @@ export default function RingScreen() {
         <View style={s.flex} onTouchStart={interact}>
           <View style={s.missionHead}>
             <T v="headline" c={color.white}>
-              {loud ? 'Still there? Keep going' : 'Solve to stop'}
+              {loud ? 'Still there? Keep going' : doneAfterMission ? 'Solve to mark done' : 'Solve to stop'}
             </T>
             {snoozesLeft > 0 ? (
               <Pressable onPress={onSnooze} hitSlop={10} accessibilityRole="button">
@@ -339,7 +452,7 @@ export default function RingScreen() {
             mission={item.mission}
             accent={look.accent.main}
             onInteract={interact}
-            onDone={finishRinging}
+            onDone={doneAfterMission ? markDone : finish}
           />
         </View>
       ) : null}
@@ -347,7 +460,7 @@ export default function RingScreen() {
       {stage === 'snoozed' ? (
         <View style={[s.flex, s.center]}>
           <Icon name="sleep" size={40} c={look.accent.main} />
-          <T v="title" c={color.white} style={s.title}>
+          <T v="title" c={color.white} style={s.snoozedTitle}>
             Snoozed
           </T>
           <T v="callout" c={DIM}>
@@ -355,48 +468,54 @@ export default function RingScreen() {
           </T>
         </View>
       ) : null}
-
-      {stage === 'after' ? (
-        <AfterView
-          item={item}
-          tasks={tasks}
-          accent={look.accent}
-          fromRing={!params.view || !!trigger}
-          onToggleTask={onToggleTask}
-          onDone={(occ) => {
-            if (item) setDone(item.id, occ, true);
-            success();
-            leave();
-          }}
-          onClose={leave}
-        />
-      ) : null}
     </View>
   );
 }
 
+/** Short titles very big; long ones smaller so they still fit in a few lines. */
+function titleSize(title: string) {
+  const n = title.trim().length;
+  if (n <= 14) return s.titleL;
+  if (n <= 28) return s.titleM;
+  return s.titleS;
+}
+
+/** The one small time line: now (alarm), time to the alarm (pre-alarm), or the due date (reminder). */
 function InfoLine({
   trigger,
   item,
   now,
+  nowMin,
   accent,
 }: {
   trigger: NativeTrigger | null;
   item?: Item;
   now: number;
+  nowMin: number;
   accent: string;
 }) {
-  if (!trigger || !item) return null;
-  const today = todayYmd(new Date(now));
-  if (trigger.kind === 'pre') {
-    const main = atTime(trigger.occurrence, item.time).getTime();
+  if (!trigger || !item) {
     return (
       <T v="callout" c={DIM} style={s.info}>
-        {item.kind === 'alarm' ? 'Alarm' : 'Due'} at {fmtTime(item.time)} · in {fmtLeft(main - now)}
+        {fmtTime(nowMin)}
+      </T>
+    );
+  }
+  const what = item.kind === 'alarm' ? 'Alarm' : 'Due';
+  if (trigger.kind === 'pre') {
+    const left = atTime(trigger.occurrence, item.time).getTime() - now;
+    return (
+      <T v="callout" c={DIM} style={s.info}>
+        {left < -60_000
+          ? `${item.kind === 'alarm' ? 'Alarm was' : 'Was due'} at ${fmtTime(item.time)}`
+          : left < 60_000
+            ? `${what} at ${fmtTime(item.time)} · now`
+            : `${what} at ${fmtTime(item.time)} · in ${fmtLeft(left)}`}
       </T>
     );
   }
   if (trigger.kind === 'window') {
+    const today = todayYmd(new Date(now));
     const past = trigger.occurrence < today;
     const days = diffDays(today, trigger.occurrence);
     return (
@@ -404,7 +523,9 @@ function InfoLine({
         <T v="callout" c={past ? '#FF9EA1' : DIM} style={s.info}>
           {past
             ? `Was due ${fmtDate(trigger.occurrence)}`
-            : `Due ${fmtDate(trigger.occurrence)} · in ${days} ${days === 1 ? 'day' : 'days'}`}
+            : days === 0
+              ? `Due today · ${fmtTime(item.time)}`
+              : `Due ${fmtDate(trigger.occurrence)} · in ${days} ${days === 1 ? 'day' : 'days'}`}
         </T>
         {trigger.last ? (
           <T v="footMedium" c={accent}>
@@ -416,30 +537,14 @@ function InfoLine({
   }
   return (
     <T v="callout" c={DIM} style={s.info}>
-      {fmtTime(item.time)}
+      {fmtTime(nowMin)}
     </T>
   );
 }
 
-function TaskList({
-  tasks,
-  item,
-  accent,
-  onToggle,
-}: {
-  tasks: Line[];
-  item?: Item;
-  accent: Accent;
-  onToggle: (id: string) => void;
-}) {
-  const notes = item ? item.lines.filter((l) => l.type === 'text' && l.text.trim()) : [];
+function TaskList({ tasks, accent, onToggle }: { tasks: Line[]; accent: Accent; onToggle: (id: string) => void }) {
   return (
     <>
-      {notes.map((l) => (
-        <T key={l.id} v="callout" c={DIM}>
-          {l.text}
-        </T>
-      ))}
       {tasks.map((l) => (
         <Pressable
           key={l.id}
@@ -448,76 +553,12 @@ function TaskList({
           accessibilityRole="checkbox"
           accessibilityState={{ checked: l.done }}>
           <Checkbox checked={l.done} onPress={() => onToggle(l.id)} round accent={accent} />
-          <T v="body" c={l.done ? DIM : color.white} style={[s.flex, l.done && s.strike]}>
+          <T v="body" c={l.done ? DIM : color.white} style={[s.taskText, l.done && s.strike]}>
             {l.text}
           </T>
         </Pressable>
       ))}
     </>
-  );
-}
-
-function AfterView({
-  item,
-  tasks,
-  accent,
-  fromRing,
-  onToggleTask,
-  onDone,
-  onClose,
-}: {
-  item?: Item;
-  tasks: Line[];
-  accent: Accent;
-  fromRing: boolean;
-  onToggleTask: (id: string) => void;
-  onDone: (occurrence: string) => void;
-  onClose: () => void;
-}) {
-  const occ = item ? currentOccurrence(item) : null;
-  const canDone = !!item && tracksDone(item) && !!occ;
-  return (
-    <View style={s.flex}>
-      <View style={s.afterHead}>
-        <Icon
-          name={fromRing ? 'white-balance-sunny' : item?.kind === 'reminder' ? 'bell-outline' : 'alarm'}
-          size={30}
-          c={accent.main}
-        />
-        <T v="title" c={color.white} style={s.title}>
-          {item ? titleOf(item) : 'Done'}
-        </T>
-        {occ && item ? (
-          <T v="callout" c={occ < todayYmd() ? '#FF9EA1' : DIM}>
-            {occ < todayYmd() ? 'Was due' : 'Due'} {fmtDate(occ)} · {fmtTime(item.time)}
-          </T>
-        ) : null}
-      </View>
-      <ScrollView style={s.flex} contentContainerStyle={s.afterList}>
-        <TaskList tasks={tasks} item={item} accent={accent} onToggle={onToggleTask} />
-      </ScrollView>
-      <View style={s.actions}>
-        {canDone && occ ? (
-          <Pressable
-            onPress={() => onDone(occ)}
-            style={({ pressed }) => [s.big, { backgroundColor: accent.main }, pressed && s.pressed]}
-            accessibilityRole="button">
-            <Icon name="check" size={22} c={accent.on} />
-            <T v="headline" c={accent.on}>
-              Mark done
-            </T>
-          </Pressable>
-        ) : null}
-        <Pressable
-          onPress={onClose}
-          style={({ pressed }) => [s.big, canDone ? s.snooze : { backgroundColor: accent.main }, pressed && s.pressed]}
-          accessibilityRole="button">
-          <T v="headline" c={canDone ? color.white : accent.on}>
-            Close
-          </T>
-        </Pressable>
-      </View>
-    </View>
   );
 }
 
@@ -527,30 +568,38 @@ const s = StyleSheet.create({
   pressed: { opacity: 0.7 },
   top: { alignItems: 'center', minHeight: 24 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6 },
-  clockRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  clock: { fontSize: 88, lineHeight: 96 },
-  clockAmPm: { marginBottom: 16 },
-  title: { textAlign: 'center', marginTop: 8 },
+  middle: { flex: 1, justifyContent: 'center', paddingVertical: 12 },
+  // Title stays put; what is under it scrolls when it no longer fits.
+  group: { flexShrink: 1, alignItems: 'center', gap: 10 },
+  title: { textAlign: 'center', fontFamily: font.semibold },
+  titleL: { fontSize: 52, lineHeight: 58, letterSpacing: -1 },
+  titleM: { fontSize: 42, lineHeight: 48, letterSpacing: -0.8 },
+  titleS: { fontSize: 34, lineHeight: 40, letterSpacing: -0.5 },
+  scroll: { flexGrow: 0, flexShrink: 1, alignSelf: 'stretch' },
+  scrollIn: { alignItems: 'center', gap: 8, paddingBottom: 4 },
+  note: { textAlign: 'center' },
   info: { textAlign: 'center' },
   infoCol: { alignItems: 'center', gap: 4 },
+  tasksArea: { alignItems: 'center', alignSelf: 'stretch', marginTop: 10 },
   viewTasks: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 18,
     paddingHorizontal: 16,
     height: 40,
     borderRadius: 20,
     backgroundColor: 'rgba(255,255,255,0.14)',
   },
+  // A centred block; the rows inside line up on the left so the boxes form a neat column.
+  list: { alignSelf: 'center', maxWidth: '100%', marginTop: 10 },
   actions: { gap: 12 },
-  big: { height: 64, borderRadius: 32, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  row: { flexDirection: 'row', gap: 12 },
+  big: { flex: 1, borderRadius: 32, alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 8 },
   snooze: { backgroundColor: 'rgba(255,255,255,0.14)' },
   missionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 4 },
-  tasksHead: { gap: 4, paddingTop: 12, paddingBottom: 12 },
-  afterHead: { alignItems: 'center', gap: 4, paddingTop: 24, paddingBottom: 16 },
-  afterList: { gap: 10, paddingBottom: 16 },
+  snoozedTitle: { textAlign: 'center', marginTop: 8 },
   task: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
   subtask: { paddingLeft: 30 },
+  taskText: { flexShrink: 1 },
   strike: { textDecorationLine: 'line-through' },
 });

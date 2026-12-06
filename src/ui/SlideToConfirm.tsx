@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector, usePanGesture, type PanGestureActiveEvent } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { success } from '../lib/haptics';
 import { Icon, type IconName } from './Icon';
 import { T } from './Text';
 
-const H = 64;
-const KNOB = 54;
 const PAD = 5;
 
-/** "Slide to stop": drag the knob to the end. Lets go early and it springs back. */
+/**
+ * "Slide to stop": drag the handle to the end. Let go early and it glides back to the start,
+ * without bouncing, and it can never leave the bar.
+ */
 export function SlideToConfirm({
   label,
   onConfirm,
@@ -21,6 +22,7 @@ export function SlideToConfirm({
   iconColor,
   track = 'rgba(255,255,255,0.14)',
   text = 'rgba(255,255,255,0.85)',
+  height = 64,
 }: {
   label: string;
   onConfirm: () => void;
@@ -29,7 +31,10 @@ export function SlideToConfirm({
   iconColor: string;
   track?: string;
   text?: string;
+  /** Bar height; the round handle fills it */
+  height?: number;
 }) {
+  const knobSize = height - PAD * 2;
   const [width, setWidth] = useState(0);
   const x = useSharedValue(0);
   const max = useSharedValue(1);
@@ -46,7 +51,7 @@ export function SlideToConfirm({
   const onLayout = (e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;
     setWidth(w);
-    max.set(Math.max(1, w - KNOB - PAD * 2));
+    max.set(Math.max(1, w - knobSize - PAD * 2));
   };
 
   const config = useMemo(
@@ -65,7 +70,8 @@ export function SlideToConfirm({
           x.set(withTiming(max.get(), { duration: 120 }));
           scheduleOnRN(confirm);
         } else {
-          x.set(withSpring(0, { damping: 18, stiffness: 220 }));
+          // Glide back; a timing curve (not a spring) so it never overshoots past the start.
+          x.set(withTiming(0, { duration: 240, easing: Easing.out(Easing.cubic) }));
         }
       },
     }),
@@ -73,20 +79,31 @@ export function SlideToConfirm({
   );
   const pan = usePanGesture(config);
 
-  const knobStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
+  const knobStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: Math.min(Math.max(x.get(), 0), max.get()) }],
+  }));
   const labelStyle = useAnimatedStyle(() => ({ opacity: Math.max(0, 1 - (x.get() / max.get()) * 1.6) }));
 
   return (
-    <View style={[styles.track, { backgroundColor: track }]} onLayout={onLayout} accessibilityRole="adjustable" accessibilityLabel={label}>
-      <Animated.View style={[styles.labelWrap, labelStyle]} pointerEvents="none">
+    <View
+      style={[styles.track, { height, borderRadius: height / 2, backgroundColor: track }]}
+      onLayout={onLayout}
+      accessibilityRole="adjustable"
+      accessibilityLabel={label}>
+      <Animated.View style={[styles.labelWrap, { left: knobSize + PAD * 2 }, labelStyle]} pointerEvents="none">
         <T v="headline" c={text}>
           {label}
         </T>
       </Animated.View>
       {width ? (
         <GestureDetector gesture={pan}>
-          <Animated.View style={[styles.knob, { backgroundColor: knob }, knobStyle]}>
-            <Icon name={knobIcon} size={28} c={iconColor} />
+          <Animated.View
+            style={[
+              styles.knob,
+              { width: knobSize, height: knobSize, borderRadius: knobSize / 2, backgroundColor: knob },
+              knobStyle,
+            ]}>
+            <Icon name={knobIcon} size={Math.round(knobSize * 0.36)} c={iconColor} />
           </Animated.View>
         </GestureDetector>
       ) : null}
@@ -95,14 +112,11 @@ export function SlideToConfirm({
 }
 
 const styles = StyleSheet.create({
-  track: { height: H, borderRadius: H / 2, justifyContent: 'center' },
-  labelWrap: { position: 'absolute', left: KNOB + PAD * 2, right: PAD * 2, alignItems: 'center' },
+  track: { justifyContent: 'center' },
+  labelWrap: { position: 'absolute', right: PAD * 2, alignItems: 'center' },
   knob: {
     position: 'absolute',
     left: PAD,
-    width: KNOB,
-    height: KNOB,
-    borderRadius: KNOB / 2,
     alignItems: 'center',
     justifyContent: 'center',
   },

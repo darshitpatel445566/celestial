@@ -97,10 +97,13 @@ internal object Notifs {
     b.setShowWhen(false)
     if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_MAX)
     if (t != null) {
+      val snooze = "Snooze " + (if (t.snoozeMinutes > 0) t.snoozeMinutes else 10) + " min"
       if (t.style == "pre") {
+        // Pre-alarms snooze without limit and without using up the alarm's snoozes.
+        b.addAction(action(ctx, snooze, C.ACTION_SNOOZE, "ring"))
         b.addAction(action(ctx, "Dismiss", C.ACTION_DISMISS, "ring"))
       } else if (snoozesLeft > 0) {
-        b.addAction(action(ctx, "Snooze " + t.snoozeMinutes + " min", C.ACTION_SNOOZE, "ring"))
+        b.addAction(action(ctx, snooze, C.ACTION_SNOOZE, "ring"))
       }
     }
     return b.build()
@@ -122,6 +125,9 @@ internal object Notifs {
   }
 
   fun notifId(alarmId: String): Int = 10000 + (alarmId.hashCode() and 0x3FFFFFF)
+
+  /** One "pre-alarm snoozed" notification per alarm; a range of its own, apart from notifId. */
+  fun preSnoozeId(alarmId: String): Int = 0x4000000 + 10000 + (alarmId.hashCode() and 0x3FFFFFF)
 
   /**
    * A reminder: title, due line (red when overdue), its tasks as a list you can tick right here,
@@ -235,6 +241,26 @@ internal object Notifs {
     b.setShowWhen(true)
     try {
       manager(ctx).notify(C.NOTIF_SNOOZE, b.build())
+    } catch (e: Exception) {
+      // notifications not allowed
+    }
+  }
+
+  /** Snoozed pre-alarm: a quiet countdown until it rings again (kept apart from alarm snoozes). */
+  fun showPreSnoozed(ctx: Context, t: Trigger, until: Long) {
+    val time = android.text.format.DateFormat.getTimeFormat(ctx).format(Date(until))
+    val open = PendingIntent.getActivity(ctx, C.REQ_SHOW, Intents.open(ctx), Intents.FLAGS)
+    val b = builder(ctx, C.CH_STATUS, t.color)
+    b.setContentTitle(t.title)
+    b.setContentText((if (t.isReminder) "Pre-reminder" else "Pre-alarm") + " again at " + time)
+    b.setOngoing(true)
+    b.setContentIntent(open)
+    b.setUsesChronometer(true)
+    b.setChronometerCountDown(true)
+    b.setWhen(until)
+    b.setShowWhen(true)
+    try {
+      manager(ctx).notify(preSnoozeId(t.alarmId), b.build())
     } catch (e: Exception) {
       // notifications not allowed
     }

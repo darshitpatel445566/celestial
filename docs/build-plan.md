@@ -9,12 +9,23 @@ tested on Darshit's Nothing CMF Phone 2 Pro (Android 16). iPhone and web come la
 |---|---|---|---|
 | 0. Safety net | Backup and restore, problem log with "Send report", error screen that can still stop a ringing alarm, build/update info in Settings, shipping moved to GitHub | Make a backup; install a GitHub-built APK over the old app (must not ask to uninstall) | 1 test install |
 | 1. Alarms finished | Everything in `docs/next-build.md` (wheels, timeline taps, keyboard, ringing screens, ⋯ menu, custom repeat) and the bottom bar: Alarms, Tasks, Notes, Claude | 2–3 days of the real routine, plus a checklist | Yes |
-| 2. Two quick tests | Two note editors to type in; voice recording with live Hinglish text (Roman script) | 15 minutes: which editor feels right; is the voice text usable | Same APK as Stage 1 |
+| 2. Two quick tests | Two note editors to type in; voice recording with live Hinglish text (Roman script) | 15 minutes: which editor feels right; is the voice text usable | Own APK, after 1a is proven |
 | 3. Notes core | Notes home, folders, Inbox, new note from +, move, pin, delete, Recently deleted, search | Make, find, move and delete notes for a few days | Yes |
 | 4. Voice and files | Voice notes (recording + text, live and after), photos, scans, PDFs, thumbnails, Shrink photos | Record a long thought; photograph a bill | Yes |
 | 5. Connections | Alarm/reminder from a note and back, links between notes, templates, Journal, WhatsApp option | Bill photo → reminder → open note from reminder → Back | Maybe |
 | 6. Sync and login | Notes saved online (Supabase), Google login, ready for tablet/PC | Log in; notes survive a reinstall | Yes |
 | 7. Claude | Claude tab with pages made from notes (connector on Supabase); links open notes | Ask for a "last 3 days" page | Maybe |
+
+### Stage 1 in four deliveries
+
+| Part | What | How it arrives |
+|---|---|---|
+| 1a | Ringing screens (all of `next-build.md` → Ringing screens), pre-alarm snooze, reminder notification opens the editor; keyboard library installed for 1c | APK (native alarm changes) |
+| 1b | Wheels, timeline taps, bottom bar (Alarms, Tasks; more tabs once they have content) | Quick update |
+| 1c | Keyboard, Enter = next point, Date refresh, custom repeat wheel | Quick update |
+| 1d | ⋯ menu (skip, duplicate, delete), swipe left to delete | Quick update |
+
+Everything 1b–1d needs natively is already in the 1a APK, so those stay quick updates.
 
 Later, not designed yet: home-screen widgets, energy check-ins and zones, revision cards,
 Google Calendar, iPhone and web.
