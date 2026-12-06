@@ -31,7 +31,11 @@ const STEP = 5;
 const MAX_LEAD = 12 * 60;
 const MAX_PIN = 24 * 60;
 /** Hold this long before the diamond to add a pre-alarm (or on an added one to remove it). */
-const HOLD_MS = 1000;
+const HOLD_MS = 500;
+/** A press longer than this is no longer a tap (so it never moves the time by accident). */
+const TAP_MAX_MS = 280;
+/** The ring stays hidden this long, so quick taps never flash it. */
+const RING_DELAY_MS = 110;
 const RING = 34;
 
 const LABEL_Y = 0;
@@ -453,6 +457,7 @@ export function TimelineSlider({
   const trackTapConfig = useMemo(
     () => ({
       runOnJS: true,
+      maxDuration: TAP_MAX_MS,
       onActivate: (e: { x: number }) => handlers.current.handleTap(e.x),
     }),
     [],
@@ -475,7 +480,7 @@ export function TimelineSlider({
   // The ring under the finger fills while holding; at one second the pre-alarm is added (or removed).
   const ringStyle = useAnimatedStyle(() => ({
     // Invisible for a quick tap; it only appears once the finger stays.
-    opacity: ringOn.get() ? Math.min(1, Math.max(0, (ringP.get() - 0.12) * 5)) : 0,
+    opacity: ringOn.get() ? Math.min(1, Math.max(0, (ringP.get() * HOLD_MS - RING_DELAY_MS) / 80)) : 0,
     transform: [{ translateX: ringX.get() - RING / 2 }],
   }));
   const fillStyle = useAnimatedStyle(() => ({ transform: [{ scale: ringP.get() }] }));

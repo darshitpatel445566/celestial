@@ -11,10 +11,11 @@ Agreed in chat; not built yet. Ships in one APK together with the next phase (na
 
 ## Timeline — built in 1b (6 Dec)
 - Tap anywhere (not the grey past) moves ◆ there, rounded to 5 min; the wheel follows.
-- Hold 1 s before ◆ adds a pre-alarm there (ring fills while holding, buzz at 1 s).
-- Hold 1 s on an added pre-alarm removes it.
+- Hold before ◆ adds a pre-alarm there (ring fills while holding, buzz when done). Hold time 0.5 s
+  (was 1 s; halved on 6 Dec after testing). Presses between 0.28 and 0.5 s do nothing.
+- Hold an added pre-alarm (0.5 s) to remove it.
 - Dragging ◆ and pulling ◀ unchanged. Added pre-alarms keep their distance from ◆.
-- A 1 s hold after ◆ does nothing.
+- A hold after ◆ does nothing.
 - Built details: tapping ◆ or ◀ themselves does nothing (they are dragged); holding a spot that is
   already a pre-alarm does nothing; the hint under the timeline explains tap, drag, pull and hold.
 - Wheels: a finger on a wheel never scrolls the editor page (the page's scroll waits for the wheel).
