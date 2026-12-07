@@ -8,10 +8,11 @@
 //   point      Q E text        ticked point      E Q text       (Q = em quad, E = em space)
 //   subpoint   F F Q E text    ticked subpoint   F F E Q text   (F = figure space)
 //
-// Both orders are equally wide, so ticking never moves the text. Every change the editor makes
-// while you type or delete is either the same length or one character shorter in front of the
-// cursor, which Android follows without moving the cursor. They are ordinary space characters:
-// copied out of the app, a point reads as an indented line.
+// Both orders are equally wide, so ticking never moves the text. Deleting never needs the editor
+// to change anything: Backspace at the start of a point takes one space of the marker, which
+// leaves an indented text line (like taking away a bullet), and the next Backspace takes the
+// indent. So a held Backspace runs on without the editor touching the text under the keyboard.
+// They are ordinary space characters: copied out of the app, a point reads as an indented line.
 
 import type { Line } from '../lib/types';
 
@@ -26,12 +27,15 @@ export const INDENT_EM = 0.6484375 * 2;
 export type LineKind = { task: false } | { task: true; level: 0 | 1; done: boolean };
 
 const MARKED = /^((?:\u2007\u2007)?)(\u2001\u2003|\u2003\u2001)/;
-/** A marker that just lost its last space (Backspace at the start of the point). */
-const BROKEN = /^((?:\u2007\u2007)?)([\u2001\u2003])(?![\u2001\u2003])/;
-/** Marker pieces left in the middle of a line (lines joined some other way). */
+/** Whole markers left in the middle of a line (lines joined by deleting a selection). */
 const STRAY = /(?:\u2007\u2007)?(?:\u2001\u2003|\u2003\u2001)/g;
-/** What is left of a marker at the start of a text line. */
+/** What is left of a marker at the start of a text line (an indent). */
 const LEFTOVER = /^[\u2001\u2003\u2007]+/;
+
+/** A text line without the indent a removed tick leaves behind (for saving). */
+export function withoutIndent(text: string): string {
+  return text.replace(LEFTOVER, '');
+}
 
 export function markerOf(level: 0 | 1, done: boolean): string {
   return (level === 1 ? INDENT : '') + (done ? E + Q : Q + E);
@@ -84,25 +88,19 @@ function changed(before: string, after: string) {
   return { start: p, endBefore: before.length - q, endAfter: after.length - q };
 }
 
-/** Tidies one line: markers typed or half deleted, and marker pieces in the middle. */
+/** Tidies one line: a marker typed as "- ", and whole markers left in the middle. */
 function tidyLine(raw: string, col: number | null, pointAbove: boolean) {
   let marker = '';
   let cut = 0;
-  let m = MARKED.exec(raw);
+  const m = MARKED.exec(raw);
   if (m) {
     marker = m[0];
     cut = m[0].length;
-  } else if ((m = BROKEN.exec(raw))) {
-    // Backspace took the marker's last space: a subpoint steps out, a point becomes text.
-    cut = m[0].length;
-    marker = m[1] ? markerOf(0, m[2] === E) : '';
   } else if (raw.startsWith('-- ') || raw.startsWith('- ')) {
     // "- " at the start of a line makes a point, "-- " a subpoint (under a point).
     const sub = raw.startsWith('-- ');
     cut = sub ? 3 : 2;
     marker = markerOf(sub && pointAbove ? 1 : 0, false);
-  } else if ((m = LEFTOVER.exec(raw))) {
-    cut = m[0].length;
   }
   const rest = raw.slice(cut);
   let c = col === null ? null : col <= cut ? marker.length : col - cut + marker.length;
@@ -143,27 +141,31 @@ function tidy(text: string, caret: number): { text: string; caret: number } {
 
 /**
  * What the description becomes after the keyboard changed `before` into `after`, and where the
- * cursor goes (`typedEnd`: where the keyboard left it). Enter in a point makes the next point;
- * Enter on an empty point ends the list (a subpoint steps out first).
+ * cursor goes. Enter in a point makes the next point; Enter on an empty point ends the list (a
+ * subpoint steps out first). `cursor` says where the keyboard worked: where the cursor is after
+ * the change (Android reports it) or, failing that, where it was before.
  */
 export function applyEdit(
   before: string,
   after: string,
-  caretBefore?: number,
+  cursor: { after?: number; before?: number } = {},
 ): { text: string; caret: number; typedEnd: number } {
   let d = changed(before, after);
-  // The keyboard types and deletes at the cursor. When that explains the change, believe it:
-  // repeated characters make the plain comparison ambiguous (Enter at the end of a point that
-  // has an empty point under it looks like Enter at the start of the empty one).
+  // Repeated characters make the plain comparison ambiguous (Enter at the end of a point that has
+  // an empty point under it looks like Enter at the start of the empty one), so where the
+  // keyboard worked decides, when it explains the change.
   const n = after.length - before.length;
-  if (caretBefore !== undefined && caretBefore >= 0 && caretBefore <= before.length && n !== 0) {
-    if (
-      n > 0 &&
-      before.slice(0, caretBefore) + after.slice(caretBefore, caretBefore + n) + before.slice(caretBefore) === after
-    )
-      d = { start: caretBefore, endBefore: caretBefore, endAfter: caretBefore + n };
-    else if (n < 0 && caretBefore + n >= 0 && before.slice(0, caretBefore + n) + before.slice(caretBefore) === after)
-      d = { start: caretBefore + n, endBefore: caretBefore, endAfter: caretBefore + n };
+  const at =
+    cursor.after !== undefined
+      ? cursor.after - Math.max(n, 0)
+      : cursor.before !== undefined && n < 0
+        ? cursor.before + n
+        : cursor.before;
+  if (at !== undefined && at >= 0 && n !== 0) {
+    if (n > 0 && at <= before.length && before.slice(0, at) + after.slice(at, at + n) + before.slice(at) === after)
+      d = { start: at, endBefore: at, endAfter: at + n };
+    else if (n < 0 && at - n <= before.length && before.slice(0, at) + before.slice(at - n) === after)
+      d = { start: at, endBefore: at - n, endAfter: at };
   }
   const typed = after.slice(d.start, d.endAfter);
   const removed = before.slice(d.start, d.endBefore);

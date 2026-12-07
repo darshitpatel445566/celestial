@@ -18,6 +18,7 @@ import { ScrollView, type NativeGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Checklist } from '../editor/Checklist';
+import { withoutIndent } from '../editor/descriptionText';
 import {
   EndRepeatRow,
   MissionPanel,
@@ -58,7 +59,11 @@ function nextMinute(now = Date.now()) {
 }
 
 function cleanLines(lines: Line[]): Line[] {
-  const out = lines.map((l) => ({ ...l, text: l.text.replace(/\s+$/, '') }));
+  // (A text line can keep the indent a removed tick left behind; it isn't saved.)
+  const out = lines.map((l) => ({
+    ...l,
+    text: (l.type === 'text' ? withoutIndent(l.text) : l.text).replace(/\s+$/, ''),
+  }));
   while (out.length && out[out.length - 1].type === 'text' && out[out.length - 1].text === '') out.pop();
   return out.filter((l) => l.type === 'text' || l.text !== '');
 }

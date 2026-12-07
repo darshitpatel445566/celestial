@@ -32,12 +32,13 @@ const show = (t: string) =>
 /** The keyboard typing `s` at `caret` (or replacing a selection), then the editor tidying up. */
 function type(text: string, caret: number, s: string, selEnd = caret) {
   const raw = text.slice(0, caret) + s + text.slice(selEnd);
-  return { raw, ...applyEdit(text, raw, caret === selEnd ? caret : undefined) };
+  // Android reports where the cursor is after the change.
+  return { raw, ...applyEdit(text, raw, { after: caret + s.length }) };
 }
 /** The keyboard's Backspace: deletes the character in front of the cursor. */
 function backspace(text: string, caret: number) {
   const raw = text.slice(0, caret - 1) + text.slice(caret);
-  return { raw, rawCaret: caret - 1, ...applyEdit(text, raw, caret) };
+  return { raw, rawCaret: caret - 1, ...applyEdit(text, raw, { after: caret - 1 }) };
 }
 /** Where Android leaves the cursor when the app replaces the whole text (it scales it). */
 const androidCaret = (rawCaret: number, rawLen: number, newLen: number) =>
@@ -78,9 +79,14 @@ test('Enter at the end of a point with an empty point under it adds a point in b
   const text = `${P}milk\n${P}`;
   const at = P.length + 4;
   const raw = text.slice(0, at) + '\n' + text.slice(at);
-  const r = applyEdit(text, raw, at);
-  assert.equal(show(r.text), '[ ]milk\n[ ]\n[ ]');
-  assert.equal(r.caret, at + 1 + P.length);
+  // With the cursor Android reports after the change, and with where it was before (web).
+  for (const cursor of [{ after: at + 1 }, { before: at }]) {
+    const r = applyEdit(text, raw, cursor);
+    assert.equal(show(r.text), '[ ]milk\n[ ]\n[ ]');
+    assert.equal(r.caret, at + 1 + P.length);
+  }
+  // Without knowing the cursor it is ambiguous (Enter on the empty point would end the list).
+  assert.equal(show(applyEdit(text, raw).text), '[ ]milk\n');
 });
 
 test('Enter in the middle of a point splits it; the new point starts with the next word', () => {
@@ -108,19 +114,18 @@ test('Enter on an empty point ends the list; on an empty subpoint it steps out',
   assert.equal(r.caret, r.text.length);
 });
 
-test('Backspace at the start of a point makes it text; a subpoint steps out first', () => {
-  let text = `Note\n${P}milk`;
+test('Backspace at the start of a point takes the tick, then the indent; nothing else changes', () => {
+  const text = `Note\n${P}milk`;
   let r = backspace(text, 5 + P.length);
+  assert.equal(r.text, r.raw, 'the editor changes nothing');
+  assert.equal(r.caret, 5 + P.length - 1);
+  assert.equal(decode(r.text, [], () => 'x')[1].type, 'text', 'no tick any more');
+  r = backspace(r.text, r.caret);
   assert.equal(r.text, 'Note\nmilk');
   assert.equal(r.caret, 5);
-  assert.equal(androidCaret(r.rawCaret, r.raw.length, r.text.length), r.caret);
-  text = `${P}a\n${markerOf(1, true)}b`;
-  r = backspace(text, text.length - 1);
-  assert.equal(show(r.text), '[ ]a\n[x]b', 'steps out and keeps the tick');
-  assert.equal(r.caret, r.text.length - 1);
 });
 
-test('holding Backspace runs through text and points to the very start', () => {
+test('holding Backspace runs through text and points to the very start, untouched', () => {
   const lines: Line[] = [
     { id: '1', type: 'text', level: 0, done: false, text: 'Leave by 8' },
     { id: '2', type: 'task', level: 0, done: false, text: 'Stretch' },
@@ -135,16 +140,14 @@ test('holding Backspace runs through text and points to the very start', () => {
   while (text.length > 0) {
     const r = backspace(text, caret);
     presses++;
-    assert.ok(presses < 200, 'never gets stuck');
-    assert.ok(r.caret <= r.rawCaret, 'never jumps forward');
-    if (r.text !== r.raw) {
-      // The app changed the text too: Android must leave the cursor in the same place.
-      assert.equal(androidCaret(r.rawCaret, r.raw.length, r.text.length), r.caret, `press ${presses}`);
-    }
+    // The editor never changes the text while you delete, so the keyboard is never disturbed.
+    assert.equal(r.text, r.raw, `press ${presses}`);
+    assert.equal(r.caret, r.rawCaret, `press ${presses}`);
     text = r.text;
     caret = r.caret;
   }
   assert.equal(caret, 0);
+  assert.equal(presses, encode(lines).length);
 });
 
 test('deleting the line break under a point joins the text into the point', () => {

@@ -35,7 +35,17 @@ Agreed in chat; not built yet. Ships in one APK together with the next phase (na
 - Changed after testing (6 Dec, quick update 7): plain text became one box per stretch of text
   (Enter a normal new line, Backspace runs back over lines). Text lines 22 px apart (was 38, ~40%
   less); points 30 px.
-- Changed again (7 Dec, quick update 8): the whole description, text and points, is ONE text box,
+- Changed after testing (7 Dec, quick update 9): Enter didn't make points, swipes didn't work and
+  the keyboard flickered. Now a plain text box (like update 7's, which typed smoothly) holds the
+  whole description; the ticks and the ticked look (faded, struck through) are drawn on top, placed
+  from a hidden copy of the text. Deleting never makes the editor change the text: Backspace at the
+  start of a point takes the tick and leaves an indent, the next takes the indent, so a held
+  Backspace runs on with nothing touching the text under the keyboard. When the editor does change
+  the text (Enter in a point, "- "), the cursor position goes with the new text in one step.
+  Swipe on the tick circle (a swipe that starts on the text can't work on Android: the text box
+  claims every touch that starts on it). All lines 24 px apart (one plain text box has one line
+  height); ticks 18 px. Indent left by a removed tick isn't saved.
+- (Quick update 8, replaced by 9:) the whole description, text and points, is ONE text box,
   so a held Backspace runs through paragraphs and points without stopping and the keyboard never
   closes (it closed for a moment whenever the cursor moved to another box). A point is a line
   starting with an invisible marker of two wide spaces (their order = ticked or not; two figure
