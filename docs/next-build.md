@@ -32,11 +32,21 @@ Agreed in chat; not built yet. Ships in one APK together with the next phase (na
   that opens near the bottom scrolls its panel into view. react-native-keyboard-controller stays
   installed but unused for now. Enter splits a point at the cursor (the moved text starts with the
   next word).
-- Changed after testing (6 Dec, quick update 7): the description is one writing area. Plain text is
-  one box per stretch of text: Enter is a normal new line (no new box, so nothing jumps), Backspace
-  runs back over lines. "- " at the start of a line still starts a checklist; each point is its own
-  row; Enter on an empty point ends the list; Backspace at the start of a point turns it back into
-  text; pasted "- " lines become points. Text lines 22 px apart (was 38, ~40% less); points 30 px.
+- Changed after testing (6 Dec, quick update 7): plain text became one box per stretch of text
+  (Enter a normal new line, Backspace runs back over lines). Text lines 22 px apart (was 38, ~40%
+  less); points 30 px.
+- Changed again (7 Dec, quick update 8): the whole description, text and points, is ONE text box,
+  so a held Backspace runs through paragraphs and points without stopping and the keyboard never
+  closes (it closed for a moment whenever the cursor moved to another box). A point is a line
+  starting with an invisible marker of two wide spaces (their order = ticked or not; two figure
+  spaces in front = subpoint); the tick circle is drawn over the marker, placed from a hidden copy
+  of the text that reports where each line is. Same rules as before: "- " starts a point ("-- " a
+  subpoint under a point), Enter makes the next point, Enter on an empty point ends the list (a
+  subpoint steps out first), Backspace at the start of a point turns it into text (a subpoint steps
+  out), tap a tick to tick it, quick sideways swipe on a point for subpoint / point. The cursor
+  never sits in front of a tick. Copied out of the app, points read as indented lines. Logic in
+  `src/editor/descriptionText.ts`, tested in `tests/descriptionText.test.ts` (including a held
+  Backspace from the end to the start).
 - The scroll that keeps the cursor above the keyboard skips boxes that aren't laid out yet (that
   measured as 0 and caused the jump to the top), and in a long text follows the cursor's line.
 - Long names wrap onto more lines in the editor (Enter goes on to the description) and show on two
