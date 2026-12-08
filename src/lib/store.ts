@@ -5,6 +5,7 @@ import { DEFAULT_TAGS, uid } from './defaults';
 import { rollForwardIfPast } from './schedule';
 import { appStorage } from './storage';
 import type { PendingActions } from '../../modules/celestial-alarm';
+import type { IconName } from '../ui/Icon';
 import type { Item, Line, Tag } from './types';
 
 type State = {
@@ -17,6 +18,8 @@ type State = {
   setEnabled: (id: string, on: boolean) => void;
   setDone: (id: string, occurrence: string, done: boolean) => void;
   setLines: (id: string, lines: Line[]) => void;
+  /** The rings left out with "Skip next…" (see Item.skip); empty list = none */
+  setSkip: (id: string, skip: string[]) => void;
   /** Tick or untick one task for an occurrence (repeating items start each occurrence fresh). */
   toggleTask: (id: string, lineId: string, occurrence: string | null) => void;
   /** Apply ticks and "Mark done" taps made in notifications. */
@@ -66,6 +69,10 @@ export const useStore = create<State>()(
           }),
         })),
       setLines: (id, lines) => set((s) => ({ items: s.items.map((i) => (i.id === id ? { ...i, lines } : i)) })),
+      setSkip: (id, skip) =>
+        set((s) => ({
+          items: s.items.map((i) => (i.id === id ? { ...i, skip: skip.length ? skip : undefined } : i)),
+        })),
       toggleTask: (id, lineId, occurrence) =>
         set((s) => ({
           items: s.items.map((i) => (i.id === id ? setTask(i, lineId, occurrence, undefined) : i)),
@@ -107,11 +114,11 @@ export const useStore = create<State>()(
 
 /** Short-lived UI state shared between screens (toast after saving, update banner, alarm errors). */
 type Ui = {
-  toast: { text: string; undo?: () => void; id: number } | null;
+  toast: { text: string; undo?: () => void; icon?: IconName; id: number } | null;
   updateReady: boolean;
   /** Set when the phone refused the alarm schedule; cleared by the next successful sync */
   alarmError: string | null;
-  showToast: (text: string, undo?: () => void) => void;
+  showToast: (text: string, undo?: () => void, icon?: IconName) => void;
   hideToast: () => void;
   setUpdateReady: (v: boolean) => void;
   setAlarmError: (v: string | null) => void;
@@ -121,7 +128,7 @@ export const useUi = create<Ui>()((set) => ({
   toast: null,
   updateReady: false,
   alarmError: null,
-  showToast: (text, undo) => set({ toast: { text, undo, id: Date.now() } }),
+  showToast: (text, undo, icon) => set({ toast: { text, undo, icon, id: Date.now() } }),
   hideToast: () => set({ toast: null }),
   setUpdateReady: (v) => set({ updateReady: v }),
   setAlarmError: (v) => set({ alarmError: v }),

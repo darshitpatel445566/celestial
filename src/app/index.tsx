@@ -2,7 +2,9 @@ import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import * as Updates from 'expo-updates';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, BackHandler, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { AppState, BackHandler, Pressable, ScrollView, StyleSheet, View, type HostInstance } from 'react-native';
+import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
+import Animated, { LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Permissions, RingState } from '../../modules/celestial-alarm';
@@ -10,7 +12,7 @@ import { TasksView } from '../home/TasksView';
 import { minutesOf, ymd } from '../lib/dates';
 import { cancelSnooze, getMissed, getPermissions, getRingState, hasEngine } from '../lib/engine';
 import { amPm, fmtClock, fmtDate, fmtDay, fmtLeft, fmtTime, repeatLabel } from '../lib/format';
-import { bump, success } from '../lib/haptics';
+import { bump, success, tick } from '../lib/haptics';
 import {
   currentOccurrence,
   listEntries,
@@ -21,13 +23,15 @@ import {
   type Group,
   type ListEntry,
 } from '../lib/schedule';
+import { preWord, ringWord, skipMenu, skippingLabel, skipToast, upcomingSkipsUndone, withSkips } from '../lib/skip';
 import { useStore, useUi } from '../lib/store';
 import { taskEntries } from '../lib/tasks';
-import type { Kind } from '../lib/types';
+import type { Item, Kind } from '../lib/types';
 import { BAR_HEIGHT, BottomBar, type Tab } from '../ui/BottomBar';
 import { Button, Chip, Switch } from '../ui/controls';
 import { Icon, MISSION_ICONS, PartIcon } from '../ui/Icon';
-import { PopupMenu, useAnchor } from '../ui/popups';
+import { PopupMenu, useAnchor, type MenuOption } from '../ui/popups';
+import { SwipeToDelete } from '../ui/SwipeToDelete';
 import { T } from '../ui/Text';
 import { accentFor, color, SIDE } from '../ui/theme';
 
@@ -41,6 +45,32 @@ const GROUP_TITLES: Record<Group, string> = {
 
 type Filter = 'all' | 'alarm' | 'reminder' | `tag:${string}`;
 type Page = 'alarms' | 'tasks';
+type RowAction = 'next' | 'nextPre' | 'allPre' | 'undoSkip' | 'duplicate' | 'delete';
+
+/** Rows slide into place when one is deleted or the order changes. */
+const move = LinearTransition.duration(220);
+
+/** The ⋯ menu of a row. With a skip coming up it offers to undo that, rather than a second skip. */
+function rowMenuOptions(item: Item, now: Date): MenuOption<RowAction>[] {
+  const m = skipMenu(item, now);
+  const out: MenuOption<RowAction>[] = [];
+  if (m.skipped.length) {
+    out.push({ key: 'undoSkip', label: 'Undo skip', icon: 'undo-variant' });
+  } else {
+    if (m.next) {
+      out.push({
+        key: 'next',
+        label: `Skip next ${ringWord(item)}`,
+        icon: item.kind === 'alarm' ? 'alarm-off' : 'bell-off-outline',
+      });
+    }
+    if (m.nextPre) out.push({ key: 'nextPre', label: `Skip next ${preWord(item)}`, icon: 'skip-next-outline' });
+    if (m.allPre) out.push({ key: 'allPre', label: `Skip all ${preWord(item)}s`, icon: 'skip-forward-outline' });
+  }
+  out.push({ key: 'duplicate', label: 'Duplicate', icon: 'content-copy', dividerBefore: out.length > 0 });
+  out.push({ key: 'delete', label: 'Delete', icon: 'delete-outline', danger: true });
+  return out;
+}
 
 // More pages (Notes, then Claude's) join once they have something to show.
 const PAGES: Tab<Page>[] = [
@@ -54,6 +84,9 @@ export default function Home() {
   const tags = useStore((s) => s.tags);
   const setEnabled = useStore((s) => s.setEnabled);
   const setDone = useStore((s) => s.setDone);
+  const setSkip = useStore((s) => s.setSkip);
+  const upsert = useStore((s) => s.upsert);
+  const remove = useStore((s) => s.remove);
   const showToast = useUi((s) => s.showToast);
   const updateReady = useUi((s) => s.updateReady);
   const alarmError = useUi((s) => s.alarmError);
@@ -64,6 +97,8 @@ export default function Home() {
     pageRef.current = page;
   }, [page]);
   const addMenu = useAnchor<'add'>();
+  const rowMenu = useAnchor<string>();
+  const menuItem = rowMenu.openKey ? items.find((i) => i.id === rowMenu.openKey) : undefined;
   const [now, setNow] = useState(() => Date.now());
   const [ring, setRing] = useState<RingState | null>(null);
   const [perms, setPerms] = useState<Permissions | null>(null);
@@ -151,6 +186,31 @@ export default function Home() {
 
   const create = (kind: Kind) => router.push({ pathname: '/edit', params: { kind } });
 
+  /** Deleted at once; the bar below offers Undo for a few seconds. */
+  const deleteItem = (item: Item) => {
+    cancelSnooze(item.id);
+    remove(item.id);
+    showToast(`Deleted · ${titleOf(item)}`, () => upsert(item), 'delete-outline');
+  };
+
+  const onRowAction = (item: Item, action: RowAction) => {
+    if (action === 'delete') return deleteItem(item);
+    if (action === 'duplicate') return router.push({ pathname: '/edit', params: { copy: item.id } });
+    const before = item.skip ?? [];
+    const undo = () => setSkip(item.id, before);
+    if (action === 'undoSkip') {
+      setSkip(item.id, upcomingSkipsUndone(item));
+      showToast(`Skip undone · ${titleOf(item)}`, undo, 'undo-variant');
+      return;
+    }
+    const choice = skipMenu(item)[action];
+    if (!choice) return;
+    setSkip(item.id, withSkips(item, choice.keys).skip ?? []);
+    // Its pre-alarms had started (one may be snoozed): no more ringing for this one.
+    if (choice.started) cancelSnooze(item.id);
+    showToast(skipToast(item, action, choice), undo, 'skip-next-outline');
+  };
+
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
@@ -193,7 +253,7 @@ export default function Home() {
         ))}
       </ScrollView>
 
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + BAR_HEIGHT + 96 }}>
+      <GestureScrollView contentContainerStyle={{ paddingBottom: insets.bottom + BAR_HEIGHT + 96 }}>
         {alarmError ? (
           <Pressable style={[s.notice, s.noticeBad]} onPress={() => router.push('/setup')} accessibilityRole="button">
             <Icon name="alert-circle-outline" size={22} c={color.red} />
@@ -263,6 +323,13 @@ export default function Home() {
                 key={e.item.id}
                 entry={e}
                 now={now}
+                skipping={skippingLabel(e.item, new Date(now))}
+                menuRef={rowMenu.ref(e.item.id)}
+                onMenu={() => {
+                  tick();
+                  rowMenu.show(e.item.id);
+                }}
+                onDelete={() => deleteItem(e.item)}
                 tagColor={tags.find((t) => t.id === e.item.tagId)?.color}
                 snoozedUntil={
                   ring?.snoozed && ring.trigger?.alarmId === e.item.id
@@ -278,7 +345,7 @@ export default function Home() {
             ))}
           </View>
         ))}
-      </ScrollView>
+      </GestureScrollView>
 
       <Pressable
         ref={addMenu.ref('add')}
@@ -303,6 +370,14 @@ export default function Home() {
         onSelect={(k) => create(k as Kind)}
         onClose={addMenu.close}
       />
+      <PopupMenu
+        anchor={menuItem ? rowMenu.rectFor(menuItem.id) : null}
+        plain
+        width={270}
+        options={menuItem ? rowMenuOptions(menuItem, new Date()) : []}
+        onSelect={(k) => menuItem && onRowAction(menuItem, k)}
+        onClose={rowMenu.close}
+      />
     </View>
   );
 }
@@ -310,6 +385,10 @@ export default function Home() {
 function AlarmRow({
   entry,
   now,
+  skipping,
+  menuRef,
+  onMenu,
+  onDelete,
   tagColor,
   snoozedUntil,
   missedAt,
@@ -318,6 +397,11 @@ function AlarmRow({
 }: {
   entry: ListEntry;
   now: number;
+  /** "Skipping Tue 7:00 AM" */
+  skipping: string | null;
+  menuRef: (node: HostInstance | null) => void;
+  onMenu: () => void;
+  onDelete: () => void;
   tagColor?: string;
   /** >0 snoozed until; -1 ringing now; 0 neither */
   snoozedUntil: number;
@@ -334,128 +418,160 @@ function AlarmRow({
   const ink = off ? color.ink3 : color.ink;
   const sub = off ? color.ink3 : color.ink2;
   const nextDay = next ? ymd(next.at) : null;
+  // A swipe that ends on the row is not a tap.
+  const swiping = useRef(false);
   return (
-    <Pressable
-      onPress={() => router.push({ pathname: '/edit', params: { id: item.id } })}
-      style={({ pressed }) => [s.row, reminder && s.rowReminder, pressed && s.rowPressed]}
-      accessibilityRole="button"
-      accessibilityLabel={`${titleOf(item)}, ${fmtTime(item.time)}`}>
-      <View style={[s.tagBar, { backgroundColor: tagColor ?? 'transparent' }]} />
-      <View style={s.rowMain}>
-        <View style={s.line1}>
-          <PartIcon minutes={item.time} size={20} c={off ? color.ink3 : undefined} />
-          <T v="big" c={ink} tabular style={s.time}>
-            {fmtClock(item.time)}
-          </T>
-          <T v="subMedium" c={ink} style={s.ampm}>
-            {amPm(item.time)}
-          </T>
-          <View style={s.flex} />
-          {snoozedUntil === -1 ? (
-            <View style={s.left}>
-              <Icon name="bell-ring-outline" size={16} c={color.red} />
-              <T v="foot" c={color.red}>
-                Ringing
+    <Animated.View layout={move}>
+      <SwipeToDelete
+        onDelete={onDelete}
+        onSwiping={(active) => {
+          swiping.current = active;
+        }}>
+        <Pressable
+          onPress={() => {
+            if (!swiping.current) router.push({ pathname: '/edit', params: { id: item.id } });
+          }}
+          style={({ pressed }) => [s.row, reminder && s.rowReminder, pressed && s.rowPressed]}
+          accessibilityRole="button"
+          accessibilityLabel={`${titleOf(item)}, ${fmtTime(item.time)}`}
+          accessibilityActions={[{ name: 'delete', label: 'Delete' }]}
+          onAccessibilityAction={(e) => e.nativeEvent.actionName === 'delete' && onDelete()}>
+          <View style={[s.tagBar, { backgroundColor: tagColor ?? 'transparent' }]} />
+          <View style={s.rowMain}>
+            <View style={s.line1}>
+              <PartIcon minutes={item.time} size={20} c={off ? color.ink3 : undefined} />
+              <T v="big" c={ink} tabular style={s.time}>
+                {fmtClock(item.time)}
               </T>
-            </View>
-          ) : snoozedUntil > 0 ? (
-            <View style={s.left}>
-              <Icon name="sleep" size={16} c={color.ink2} />
-              <T v="foot" c={color.ink2}>
-                {fmtTime(new Date(snoozedUntil).getHours() * 60 + new Date(snoozedUntil).getMinutes())}
+              <T v="subMedium" c={ink} style={s.ampm}>
+                {amPm(item.time)}
               </T>
+              <View style={s.flex} />
+              {snoozedUntil === -1 ? (
+                <View style={s.left}>
+                  <Icon name="bell-ring-outline" size={16} c={color.red} />
+                  <T v="foot" c={color.red}>
+                    Ringing
+                  </T>
+                </View>
+              ) : snoozedUntil > 0 ? (
+                <View style={s.left}>
+                  <Icon name="sleep" size={16} c={color.ink2} />
+                  <T v="foot" c={color.ink2}>
+                    {fmtTime(new Date(snoozedUntil).getHours() * 60 + new Date(snoozedUntil).getMinutes())}
+                  </T>
+                </View>
+              ) : next && !off ? (
+                <View style={s.left}>
+                  <Icon name="timer-sand" size={15} c={color.ink2} />
+                  <T v="foot" c={color.ink2} tabular>
+                    {fmtLeft(next.at.getTime() - now)}
+                  </T>
+                </View>
+              ) : null}
+              <Switch
+                value={item.enabled && !off}
+                onChange={onToggle}
+                label={`${titleOf(item)} on`}
+                accent={accent.main}
+              />
             </View>
-          ) : next && !off ? (
-            <View style={s.left}>
-              <Icon name="timer-sand" size={15} c={color.ink2} />
-              <T v="foot" c={color.ink2} tabular>
-                {fmtLeft(next.at.getTime() - now)}
+            <View style={s.line2}>
+              {reminder ? <Icon name="bell-outline" size={16} c={off ? sub : color.blue} style={s.titleIcon} /> : null}
+              {/* A long name shows on two lines. */}
+              <T v="callout" c={ink} numberOfLines={2} style={s.flexShrink}>
+                {titleOf(item)}
               </T>
+              <View style={s.flex} />
+              <Pressable
+                ref={menuRef}
+                onPress={onMenu}
+                hitSlop={{ top: 10, bottom: 12, left: 4, right: 4 }}
+                style={({ pressed }) => [s.more, pressed && s.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel={`Options for ${titleOf(item)}`}>
+                <Icon name="dots-horizontal" size={22} c={sub} />
+              </Pressable>
             </View>
-          ) : null}
-          <Switch
-            value={item.enabled && !off}
-            onChange={onToggle}
-            label={`${titleOf(item)} on`}
-            accent={accent.main}
-          />
-        </View>
-        <View style={s.line2}>
-          {reminder ? <Icon name="bell-outline" size={16} c={off ? sub : color.blue} style={s.titleIcon} /> : null}
-          {/* A long name shows on two lines. */}
-          <T v="callout" c={ink} numberOfLines={2} style={s.flexShrink}>
-            {titleOf(item)}
-          </T>
-        </View>
-        <View style={s.meta}>
-          {pre > 0 ? (
-            <View style={s.metaItem}>
-              {Array.from({ length: Math.min(pre, 6) }, (_, i) => (
-                <View key={i} style={[s.preDot, off && s.preDotOff]} />
-              ))}
+            <View style={s.meta}>
+              {skipping && !off ? (
+                <View style={s.metaItem}>
+                  <Icon name="skip-next-outline" size={15} c={ink} />
+                  <T v="cap" c={ink}>
+                    {skipping}
+                  </T>
+                </View>
+              ) : null}
+              {pre > 0 ? (
+                <View style={s.metaItem}>
+                  {Array.from({ length: Math.min(pre, 6) }, (_, i) => (
+                    <View key={i} style={[s.preDot, off && s.preDotOff]} />
+                  ))}
+                </View>
+              ) : null}
+              {item.repeat !== 'once' ? (
+                <View style={s.metaItem}>
+                  <Icon name="repeat" size={14} c={sub} />
+                  <T v="cap" c={sub} numberOfLines={1}>
+                    {repeatLabel(item)}
+                  </T>
+                </View>
+              ) : null}
+              {group === 'later' && nextDay ? (
+                <View style={s.metaItem}>
+                  <Icon name="calendar-blank-outline" size={14} c={sub} />
+                  <T v="cap" c={sub}>
+                    {fmtDate(nextDay)}
+                  </T>
+                </View>
+              ) : null}
+              {item.mission.type !== 'none' && (item.kind === 'alarm' || item.ringLikeAlarm) ? (
+                <View style={s.metaItem}>
+                  <Icon name={MISSION_ICONS[item.mission.type]} size={14} c={sub} />
+                  <T v="cap" c={sub}>
+                    ×{item.mission.rounds}
+                  </T>
+                </View>
+              ) : null}
+              {tasks.total > 0 ? (
+                <View style={s.metaItem}>
+                  <Icon name="checkbox-marked-outline" size={14} c={sub} />
+                  <T v="cap" c={sub} tabular>
+                    {tasks.done}/{tasks.total}
+                  </T>
+                </View>
+              ) : null}
+              {missedAt ? (
+                <View style={s.metaItem}>
+                  <Icon name="alert-circle-outline" size={14} c={color.red} />
+                  <T v="cap" c={color.red}>
+                    Missed {fmtTime(new Date(missedAt).getHours() * 60 + new Date(missedAt).getMinutes())}
+                  </T>
+                </View>
+              ) : null}
+              {overdue ? (
+                <View style={s.metaItem}>
+                  <T v="cap" c={color.red}>
+                    Due {fmtDate(overdue)}
+                  </T>
+                </View>
+              ) : null}
             </View>
-          ) : null}
-          {item.repeat !== 'once' ? (
-            <View style={s.metaItem}>
-              <Icon name="repeat" size={14} c={sub} />
-              <T v="cap" c={sub} numberOfLines={1}>
-                {repeatLabel(item)}
-              </T>
-            </View>
-          ) : null}
-          {group === 'later' && nextDay ? (
-            <View style={s.metaItem}>
-              <Icon name="calendar-blank-outline" size={14} c={sub} />
-              <T v="cap" c={sub}>
-                {fmtDate(nextDay)}
-              </T>
-            </View>
-          ) : null}
-          {item.mission.type !== 'none' && (item.kind === 'alarm' || item.ringLikeAlarm) ? (
-            <View style={s.metaItem}>
-              <Icon name={MISSION_ICONS[item.mission.type]} size={14} c={sub} />
-              <T v="cap" c={sub}>
-                ×{item.mission.rounds}
-              </T>
-            </View>
-          ) : null}
-          {tasks.total > 0 ? (
-            <View style={s.metaItem}>
-              <Icon name="checkbox-marked-outline" size={14} c={sub} />
-              <T v="cap" c={sub} tabular>
-                {tasks.done}/{tasks.total}
-              </T>
-            </View>
-          ) : null}
-          {missedAt ? (
-            <View style={s.metaItem}>
-              <Icon name="alert-circle-outline" size={14} c={color.red} />
-              <T v="cap" c={color.red}>
-                Missed {fmtTime(new Date(missedAt).getHours() * 60 + new Date(missedAt).getMinutes())}
-              </T>
-            </View>
-          ) : null}
-          {overdue ? (
-            <View style={s.metaItem}>
-              <T v="cap" c={color.red}>
-                Due {fmtDate(overdue)}
-              </T>
-            </View>
-          ) : null}
-        </View>
-        {overdue ? (
-          <Pressable
-            onPress={onDone}
-            style={({ pressed }) => [s.donePill, { backgroundColor: accent.main }, pressed && s.pressed]}
-            accessibilityRole="button">
-            <Icon name="check" size={16} c={accent.on} />
-            <T v="footMedium" c={accent.on}>
-              Mark done
-            </T>
-          </Pressable>
-        ) : null}
-      </View>
-    </Pressable>
+            {overdue ? (
+              <Pressable
+                onPress={onDone}
+                style={({ pressed }) => [s.donePill, { backgroundColor: accent.main }, pressed && s.pressed]}
+                accessibilityRole="button">
+                <Icon name="check" size={16} c={accent.on} />
+                <T v="footMedium" c={accent.on}>
+                  Mark done
+                </T>
+              </Pressable>
+            ) : null}
+          </View>
+        </Pressable>
+      </SwipeToDelete>
+    </Animated.View>
   );
 }
 
@@ -511,7 +627,13 @@ const s = StyleSheet.create({
   emptyText: { textAlign: 'center' },
   emptyBtn: { marginTop: 16, alignSelf: 'stretch' },
   groupTitle: { paddingHorizontal: SIDE, paddingTop: 18, paddingBottom: 6 },
-  row: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.line },
+  // Opaque, so the red Delete underneath only shows while swiping.
+  row: {
+    flexDirection: 'row',
+    backgroundColor: color.bg,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: color.line,
+  },
   rowReminder: { backgroundColor: color.blueRow },
   rowPressed: { backgroundColor: color.fill },
   tagBar: { width: 4, marginVertical: 10, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
@@ -523,6 +645,8 @@ const s = StyleSheet.create({
   line2: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   // Centred on the name's first line.
   titleIcon: { marginTop: 2.5 },
+  // Same width as the switch above it, so the dots sit right under its middle.
+  more: { width: 51, height: 22, alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
   meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4, marginTop: 4 },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   preDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: color.navy },

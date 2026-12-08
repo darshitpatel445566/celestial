@@ -23,6 +23,7 @@ export function SlideToConfirm({
   track = 'rgba(255,255,255,0.14)',
   text = 'rgba(255,255,255,0.85)',
   height = 64,
+  centerLabel,
 }: {
   label: string;
   onConfirm: () => void;
@@ -33,6 +34,8 @@ export function SlideToConfirm({
   text?: string;
   /** Bar height; the round handle fills it */
   height?: number;
+  /** Label in the middle of the whole bar rather than of the part right of the handle */
+  centerLabel?: boolean;
 }) {
   const knobSize = height - PAD * 2;
   const [width, setWidth] = useState(0);
@@ -90,7 +93,9 @@ export function SlideToConfirm({
       onLayout={onLayout}
       accessibilityRole="adjustable"
       accessibilityLabel={label}>
-      <Animated.View style={[styles.labelWrap, { left: knobSize + PAD * 2 }, labelStyle]} pointerEvents="none">
+      <Animated.View
+        style={[styles.labelWrap, { left: centerLabel ? PAD * 2 : knobSize + PAD * 2 }, labelStyle]}
+        pointerEvents="none">
         <T v="headline" c={text}>
           {label}
         </T>

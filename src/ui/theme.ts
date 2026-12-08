@@ -22,8 +22,10 @@ export const color = {
   blueSoft: '#E8F0FF',
   blueRow: '#F3F7FF',
   blueDeep: '#1D4DB8',
-  /** Ringing screen for reminders (alarms ring on navy) */
-  blueNight: '#1B44A0',
+  /** Ringing screen for alarms: near-black night */
+  night: '#17163A',
+  /** Ringing screen for reminders: royal blue */
+  blueNight: '#1A47B0',
 } as const;
 
 export type Accent = { main: string; soft: string; on: string };

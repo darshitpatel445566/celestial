@@ -77,6 +77,8 @@ export type MenuOption<K extends string> = {
   section?: string;
   /** Thick gap above this option, to group the list like iPhone menus */
   dividerBefore?: boolean;
+  /** Red, e.g. Delete */
+  danger?: boolean;
 };
 
 /**
@@ -149,10 +151,12 @@ export function PopupMenu<K extends string>({
                       {selected === o.key ? <Icon name="check" size={20} c={accent} /> : null}
                     </View>
                   )}
-                  <T v="body" style={styles.label} numberOfLines={1}>
+                  <T v="body" c={o.danger ? color.red : undefined} style={styles.label} numberOfLines={1}>
                     {o.label}
                   </T>
-                  {o.icon ? <Icon name={o.icon} size={21} c={o.iconColor ?? color.ink} /> : null}
+                  {o.icon ? (
+                    <Icon name={o.icon} size={21} c={o.iconColor ?? (o.danger ? color.red : color.ink)} />
+                  ) : null}
                 </Pressable>
               </View>
             ))}

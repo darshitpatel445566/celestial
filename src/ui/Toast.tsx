@@ -26,7 +26,7 @@ export function Toast() {
         entering={FadeInDown.duration(220)}
         exiting={FadeOutDown.duration(180)}
         style={styles.toast}>
-        <Icon name="timer-sand" size={18} c={color.yellow} />
+        <Icon name={toast.icon ?? 'timer-sand'} size={18} c={color.yellow} />
         <T v="sub" c={color.white} style={styles.text} numberOfLines={2}>
           {toast.text}
         </T>

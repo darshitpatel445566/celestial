@@ -102,7 +102,7 @@ Also in 1a (found while building it):
 - A snoozed pre-alarm that lands while its own alarm is ringing is skipped (no extra notification).
 - Screens shorter than 720 dp use 96 dp buttons instead of 128 so the text above still fits.
 
-## Ringing screens v2 (agreed 6 Dec, build later, quick update)
+## Ringing screens v2 (agreed 6 Dec) — built in 1d (8 Dec, quick update 12), WhatsApp parts in Stage 5
 Design canvas "Celestial ringing screens redesign", row "A + B combined" (and "WhatsApp and linked
 notes" beside it).
 - Top (from A): Celestial logo centred (replaces the sun/moon icon), under it a tag with an icon:
@@ -124,6 +124,12 @@ notes" beside it).
   notification stays behind ("WhatsApp opened. Mark done once it's sent.") with Mark done,
   WhatsApp <name> and Snooze; done from that notification or from the app. Plain alarms (nothing
   to mark done) just stop.
+- Built details: the logo is a light version of the app logo (white planet) made for the dark
+  screens; under the tag a small line says "Snoozed 2×" and, while the tasks are open, "Quiet while
+  you read" (alarms and reminders). Reminder days show "Due Fri 11 Dec, in 3 days" or "Was due Mon
+  7 Dec, last reminder" (light red) in the time line. Titles: 48 up to 18 letters, 40 up to 60,
+  then 34; a step smaller on screens shorter than 720 dp; with the tasks open the title keeps to
+  two lines so the list has room. Alarms that keep reminding until done get Mark done too (yellow).
 
 ## Custom repeat — built in 1c (6 Dec)
 - One wheel with two columns, number and unit (days / weeks / months / years), replacing the separate
@@ -133,10 +139,27 @@ notes" beside it).
 - Pages are chosen from a bottom bar (Alarms, Tasks, and Notes next) instead of the top switch.
 - Back on Tasks returns to Alarms; Back on Alarms leaves the app. The + button sits above the bar.
 
-## Home
+## Home — built in 1d (8 Dec, quick update 12)
 - ⋯ button (horizontal dots) on each row: Skip next alarm, Skip next pre-alarm, Skip all pre-alarms
   (next ring only). Reminder wording: reminder / pre-reminder.
 - After a skip the row says e.g. "Skipping Tue 7:00 AM"; undo from the same ⋯ menu.
 - "Skip next" hidden for one-time items. For "Remind every day" reminders it skips only the next day.
 - "Skip next alarm" also skips that ring's pre-alarms (no alarm, no pre).
 - The ⋯ menu also has Duplicate and Delete.
+- Agreed 8 Dec: Delete (menu or swipe) happens at once with an Undo bar for 5 s; Duplicate opens the
+  copy in the editor ("Copy of alarm") and it only exists once saved.
+- Built details:
+  - The ⋯ sits under the switch. Swipe a row left to delete it (red underneath; let go early and
+    it slides back; a quick flick also deletes). Start the swipe away from the screen's right edge,
+    where Android's back gesture lives.
+  - A skip is kept with the day it belongs to, not the clock time, so moving the alarm's time
+    keeps it skipped. Home counts down to the next ring that will really happen and sorts the row
+    by it (skip tomorrow's alarm and it moves to Later).
+  - "Skip next" is offered whenever another ring follows, so a one-time reminder with "Remind
+    every day" can skip its next day; it is hidden when skipping would leave nothing to ring.
+  - With a skip coming up the menu offers Undo skip (not a second skip). The bar after a skip
+    says what was skipped ("Skipping Tue 7:00 AM and its 2 pre-alarms") and has Undo too.
+  - Skipping an alarm whose pre-alarms have started also cancels a snoozed pre-alarm of it.
+  - A skipped day of a plain repeating reminder never shows up as "Not done"; a skipped day of
+    "Remind every day" still counts (the other days keep reminding until it is done).
+  - Logic in `src/lib/skip.ts`, tested in `tests/skip.test.ts`.

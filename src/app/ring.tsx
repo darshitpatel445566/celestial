@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -35,11 +36,10 @@ import { currentOccurrence, tasksOf, titleOf, tracksDone } from '../lib/schedule
 import { useStore, useUi } from '../lib/store';
 import type { Item, Line } from '../lib/types';
 import { MissionRunner } from '../missions/Missions';
-import { Checkbox } from '../ui/controls';
-import { Icon, MISSION_ICONS, PartIcon } from '../ui/Icon';
+import { Icon, MISSION_ICONS, type IconName } from '../ui/Icon';
 import { SlideToConfirm } from '../ui/SlideToConfirm';
 import { T } from '../ui/Text';
-import { color, font, SIDE, type Accent } from '../ui/theme';
+import { color, font } from '../ui/theme';
 
 type Stage = 'ring' | 'mission' | 'snoozed';
 
@@ -81,27 +81,57 @@ function webDemoState(param?: string): RingState | null {
   };
 }
 
-const DIM = 'rgba(255,255,255,0.66)';
-const SOFT = 'rgba(255,255,255,0.86)';
 /** Quiet while solving a mission; the full ring returns after this long without a touch. */
 const MISSION_IDLE_MS = 10_000;
 /** Quiet while reading the tasks; the full ring returns after a minute without a touch. */
 const TASKS_IDLE_MS = 60_000;
 const move = LinearTransition.duration(240);
+/** Snooze, Mark done and Slide to stop: 1.25 times the old 64. */
+const BUTTON = 80;
 
-type Look = { bg: string; accent: Accent };
+/** Alarms ring on near-black night with yellow; reminders on royal blue with white. */
+type Look = {
+  bg: string;
+  /** Tag, time line, slide handle, Mark done */
+  accent: string;
+  /** Text and ticks on the accent colour */
+  on: string;
+  /** Snooze and the slide bar */
+  button: string;
+  /** Description */
+  text: string;
+  /** Tasks pill outline */
+  outline: string;
+  icon: IconName;
+};
 
-const ALARM_LOOK: Look = { bg: color.navy, accent: { main: color.yellow, soft: color.yellowSoft, on: color.ink } };
+const ALARM_LOOK: Look = {
+  bg: color.night,
+  accent: color.yellow,
+  on: color.ink,
+  button: 'rgba(255,255,255,0.10)',
+  text: 'rgba(255,255,255,0.78)',
+  outline: 'rgba(255,255,255,0.28)',
+  icon: 'clock-outline',
+};
 const REMINDER_LOOK: Look = {
   bg: color.blueNight,
-  accent: { main: color.white, soft: 'rgba(255,255,255,0.2)', on: color.blueNight },
+  accent: color.white,
+  on: color.blueNight,
+  button: 'rgba(255,255,255,0.14)',
+  text: 'rgba(255,255,255,0.8)',
+  outline: 'rgba(255,255,255,0.4)',
+  icon: 'bell-outline',
 };
+const DIM = 'rgba(255,255,255,0.66)';
+const OVERDUE = '#FFB3B5';
 
 /** Opens over the lock screen while an alarm, reminder or pre-alarm rings. */
 export default function RingScreen() {
   const params = useLocalSearchParams<{ demo?: string }>();
   const insets = useSafeAreaInsets();
-  const { height: screenH } = useWindowDimensions();
+  // Short screens get smaller titles so the words under them still fit.
+  const short = useWindowDimensions().height < 720;
   const items = useStore((s) => s.items);
   const toggleTask = useStore((s) => s.toggleTask);
   const setDone = useStore((s) => s.setDone);
@@ -131,8 +161,6 @@ export default function RingScreen() {
   const notes = item ? item.lines.filter((l) => l.type === 'text' && l.text.trim()) : [];
   const hasMission = !isPre && !!item && item.mission.type !== 'none';
   const canMarkDone = !!item && !!occurrence && tracksDone(item);
-  // Exactly double the old 64; very short screens get a little less so the words above still fit.
-  const big = screenH >= 720 ? 128 : 96;
 
   const refresh = useCallback((st: RingState | null) => {
     setState(st);
@@ -320,11 +348,12 @@ export default function RingScreen() {
   const canSnooze = isPre || snoozesLeft > 0;
   const snoozeMin = trigger?.snoozeMinutes || 10;
   const preSnoozed = isPre && !!trigger?.id.includes(':presnooze:');
+  const tagLabel = isPre ? (isReminder ? 'Pre-reminder' : 'Pre-alarm') : isReminder ? 'Reminder' : 'Alarm';
 
-  const label = [
-    isPre ? (isReminder ? 'Pre-reminder' : 'Pre-alarm') : isReminder ? 'Reminder' : 'Alarm',
-    preSnoozed ? 'snoozed' : !isPre && state && state.snoozeCount > 0 ? `snoozed ${state.snoozeCount}×` : '',
-    open && ringing ? (loud ? 'ringing again' : 'quiet while you read') : '',
+  // A small line under the tag: snoozes so far, and whether it is quiet while the tasks are open.
+  const status = [
+    preSnoozed ? 'Snoozed' : !isPre && state && state.snoozeCount > 0 ? `Snoozed ${state.snoozeCount}×` : '',
+    open && ringing ? (loud ? 'Ringing again' : 'Quiet while you read') : '',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -336,10 +365,9 @@ export default function RingScreen() {
           {canSnooze ? (
             <Pressable
               onPress={onSnooze}
-              style={({ pressed }) => [s.big, { height: big }, s.snooze, pressed && s.pressed]}
+              style={({ pressed }) => [s.capsule, { backgroundColor: look.button }, pressed && s.pressed]}
               accessibilityRole="button"
               accessibilityLabel={`Snooze ${snoozeMin} minutes`}>
-              <Icon name="alarm-snooze" size={26} c={color.white} />
               <T v="headline" c={color.white}>
                 Snooze {snoozeMin} min
               </T>
@@ -353,10 +381,10 @@ export default function RingScreen() {
           {canMarkDone ? (
             <Pressable
               onPress={onMarkDone}
-              style={({ pressed }) => [s.big, { height: big, backgroundColor: look.accent.main }, pressed && s.pressed]}
+              style={({ pressed }) => [s.capsule, s.capsuleRow, { backgroundColor: look.accent }, pressed && s.pressed]}
               accessibilityRole="button">
-              <Icon name="check" size={26} c={look.accent.on} />
-              <T v="headline" c={look.accent.on}>
+              <Icon name="check" size={22} c={look.on} />
+              <T v="headline" c={look.on}>
                 Mark done
               </T>
             </Pressable>
@@ -366,63 +394,74 @@ export default function RingScreen() {
       <SlideToConfirm
         label={isPre ? 'Slide to dismiss' : 'Slide to stop'}
         onConfirm={onSlide}
-        knob={look.accent.main}
-        iconColor={look.accent.on}
-        height={big}
-        knobIcon={hasMission && item ? MISSION_ICONS[item.mission.type as 'maths' | 'tiles' | 'typing'] : 'chevron-double-right'}
+        knob={look.accent}
+        iconColor={look.on}
+        track={look.button}
+        height={BUTTON}
+        centerLabel
+        knobIcon={
+          hasMission && item ? MISSION_ICONS[item.mission.type as 'maths' | 'tiles' | 'typing'] : 'chevron-double-right'
+        }
       />
     </View>
   );
 
   return (
     <View
-      style={[s.root, { backgroundColor: look.bg, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 16 }]}>
+      style={[s.root, { backgroundColor: look.bg, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 }]}>
       <StatusBar style="light" />
       {stage === 'ring' ? (
         <View style={s.flex} onTouchStart={open ? interact : undefined}>
           <View style={s.top}>
-            <T v="footMedium" c={DIM}>
-              {label}
-            </T>
+            <Image source={require('../../assets/images/mark-on-dark.png')} style={s.logo} contentFit="contain" />
+            <Tag label={tagLabel} icon={look.icon} look={look} outline={isPre} />
+            {status ? (
+              <T v="foot" c={DIM}>
+                {status}
+              </T>
+            ) : null}
           </View>
           <View style={s.middle}>
             <Animated.View layout={move} style={s.group}>
-              <PartIcon minutes={nowMin} size={28} c={look.accent.main} />
+              <TimeLine trigger={trigger} item={item} now={now} nowMin={nowMin} look={look} />
               <T
                 v="title"
                 c={color.white}
-                style={[s.title, titleSize(title)]}
-                numberOfLines={4}
+                style={[s.title, titleSize(title, short)]}
+                // With the tasks open the title gives them room.
+                numberOfLines={open ? 2 : 4}
                 adjustsFontSizeToFit
-                minimumFontScale={0.6}>
+                minimumFontScale={0.7}>
                 {title}
               </T>
-              <ScrollView
-                ref={scroll}
-                style={s.scroll}
-                contentContainerStyle={s.scrollIn}>
-                {notes.map((l) => (
-                  <T key={l.id} v="body" c={SOFT} style={s.note}>
-                    {l.text}
-                  </T>
-                ))}
-                <InfoLine trigger={trigger} item={item} now={now} nowMin={nowMin} accent={look.accent.main} />
+              <ScrollView ref={scroll} style={s.scroll} contentContainerStyle={s.scrollIn}>
+                {notes.length > 0 ? (
+                  <View style={s.notes}>
+                    {notes.map((l) => (
+                      <T key={l.id} v="body" c={look.text} style={s.note}>
+                        {l.text}
+                      </T>
+                    ))}
+                  </View>
+                ) : null}
                 {tasks.length > 0 ? (
                   <View style={s.tasksArea} onLayout={(e) => (tasksY.current = e.nativeEvent.layout.y)}>
                     <Pressable
                       onPress={toggleTasks}
-                      style={({ pressed }) => [s.viewTasks, pressed && s.pressed]}
+                      style={({ pressed }) => [s.pill, { borderColor: look.outline }, pressed && s.pressed]}
                       accessibilityRole="button"
                       accessibilityState={{ expanded: open }}
                       accessibilityHint={open ? undefined : 'Quiets the alarm while you read'}>
-                      <Icon name={open ? 'chevron-up' : 'format-list-checks'} size={18} c={color.white} />
                       <T v="subMedium" c={color.white}>
-                        {open ? 'Hide tasks' : `View ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`}
+                        {open ? 'Hide tasks' : `${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`}
                       </T>
+                      <Icon name={open ? 'chevron-up' : 'chevron-down'} size={18} c={color.white} />
                     </Pressable>
                     {open ? (
                       <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(140)} style={s.list}>
-                        <TaskList tasks={tasks} accent={look.accent} onToggle={onToggleTask} />
+                        {tasks.map((l) => (
+                          <TaskRow key={l.id} line={l} look={look} onToggle={() => onToggleTask(l.id)} />
+                        ))}
                       </Animated.View>
                     ) : null}
                   </View>
@@ -442,7 +481,7 @@ export default function RingScreen() {
             </T>
             {snoozesLeft > 0 ? (
               <Pressable onPress={onSnooze} hitSlop={10} accessibilityRole="button">
-                <T v="subMedium" c={look.accent.main}>
+                <T v="subMedium" c={look.accent}>
                   Snooze
                 </T>
               </Pressable>
@@ -450,7 +489,7 @@ export default function RingScreen() {
           </View>
           <MissionRunner
             mission={item.mission}
-            accent={look.accent.main}
+            accent={look.accent}
             onInteract={interact}
             onDone={doneAfterMission ? markDone : finish}
           />
@@ -459,7 +498,7 @@ export default function RingScreen() {
 
       {stage === 'snoozed' ? (
         <View style={[s.flex, s.center]}>
-          <Icon name="sleep" size={40} c={look.accent.main} />
+          <Icon name="sleep" size={40} c={look.accent} />
           <T v="title" c={color.white} style={s.snoozedTitle}>
             Snoozed
           </T>
@@ -472,134 +511,158 @@ export default function RingScreen() {
   );
 }
 
-/** Short titles very big; long ones smaller so they still fit in a few lines. */
-function titleSize(title: string) {
-  const n = title.trim().length;
-  if (n <= 14) return s.titleL;
-  if (n <= 28) return s.titleM;
-  return s.titleS;
+/** "Alarm" with a clock, "Reminder" with a bell; pre-alarms get the same tag as an outline only. */
+function Tag({ label, icon, look, outline }: { label: string; icon: IconName; look: Look; outline: boolean }) {
+  const ink = outline ? look.accent : look.on;
+  return (
+    <View style={[s.tag, outline ? [s.tagOutline, { borderColor: look.accent }] : { backgroundColor: look.accent }]}>
+      <Icon name={icon} size={15} c={ink} />
+      <T v="footMedium" c={ink} style={s.tagText}>
+        {label}
+      </T>
+    </View>
+  );
 }
 
-/** The one small time line: now (alarm), time to the alarm (pre-alarm), or the due date (reminder). */
-function InfoLine({
+/** Short titles biggest (48), long ones 40, very long ones smaller still; a step down on short screens. */
+function titleSize(title: string, short: boolean) {
+  const n = title.trim().length;
+  const step = (n <= 18 ? 0 : n <= 60 ? 1 : 2) + (short ? 1 : 0);
+  return [s.titleL, s.titleM, s.titleS, s.titleXS][step];
+}
+
+/**
+ * The time of the alarm or reminder, small and bold above the title: "7:00 AM"; pre-alarms
+ * "7:00 AM, in 15 min"; reminder days "Due Fri 11 Dec, in 3 days" or "Was due Mon 7 Dec".
+ */
+function TimeLine({
   trigger,
   item,
   now,
   nowMin,
-  accent,
+  look,
 }: {
   trigger: NativeTrigger | null;
   item?: Item;
   now: number;
   nowMin: number;
-  accent: string;
+  look: Look;
 }) {
-  if (!trigger || !item) {
-    return (
-      <T v="callout" c={DIM} style={s.info}>
-        {fmtTime(nowMin)}
-      </T>
-    );
-  }
-  const what = item.kind === 'alarm' ? 'Alarm' : 'Due';
+  const line = (bold: string, rest = '', tint = look.accent) => (
+    <T v="headline" c={tint} style={s.timeLine}>
+      {bold}
+      {rest ? (
+        <T v="body" c={look.text}>
+          {rest}
+        </T>
+      ) : null}
+    </T>
+  );
+  if (!trigger || !item) return line(fmtTime(nowMin));
+  const time = fmtTime(item.time);
   if (trigger.kind === 'pre') {
     const left = atTime(trigger.occurrence, item.time).getTime() - now;
-    return (
-      <T v="callout" c={DIM} style={s.info}>
-        {left < -60_000
-          ? `${item.kind === 'alarm' ? 'Alarm was' : 'Was due'} at ${fmtTime(item.time)}`
-          : left < 60_000
-            ? `${what} at ${fmtTime(item.time)} · now`
-            : `${what} at ${fmtTime(item.time)} · in ${fmtLeft(left)}`}
-      </T>
-    );
+    if (left < -60_000) return line(time, item.kind === 'alarm' ? ', alarm has rung' : ', was due');
+    return line(time, left < 60_000 ? ', now' : `, in ${fmtLeft(left)}`);
   }
   if (trigger.kind === 'window') {
     const today = todayYmd(new Date(now));
-    const past = trigger.occurrence < today;
     const days = diffDays(today, trigger.occurrence);
-    return (
-      <View style={s.infoCol}>
-        <T v="callout" c={past ? '#FF9EA1' : DIM} style={s.info}>
-          {past
-            ? `Was due ${fmtDate(trigger.occurrence)}`
-            : days === 0
-              ? `Due today · ${fmtTime(item.time)}`
-              : `Due ${fmtDate(trigger.occurrence)} · in ${days} ${days === 1 ? 'day' : 'days'}`}
-        </T>
-        {trigger.last ? (
-          <T v="footMedium" c={accent}>
-            Last reminder
-          </T>
-        ) : null}
-      </View>
-    );
+    const last = trigger.last ? ', last reminder' : '';
+    if (trigger.occurrence < today) return line(`Was due ${fmtDate(trigger.occurrence)}`, last, OVERDUE);
+    if (days === 0) return line(time, ', due today');
+    return line(`Due ${fmtDate(trigger.occurrence)}`, `, in ${days} ${days === 1 ? 'day' : 'days'}`);
   }
-  return (
-    <T v="callout" c={DIM} style={s.info}>
-      {fmtTime(nowMin)}
-    </T>
-  );
+  return line(time);
 }
 
-function TaskList({ tasks, accent, onToggle }: { tasks: Line[]; accent: Accent; onToggle: (id: string) => void }) {
+/** A task with a round tick: filled white with a tick once done, and the words struck through. */
+function TaskRow({ line, look, onToggle }: { line: Line; look: Look; onToggle: () => void }) {
   return (
-    <>
-      {tasks.map((l) => (
-        <Pressable
-          key={l.id}
-          onPress={() => onToggle(l.id)}
-          style={[s.task, l.level === 1 && s.subtask]}
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: l.done }}>
-          <Checkbox checked={l.done} onPress={() => onToggle(l.id)} round accent={accent} />
-          <T v="body" c={l.done ? DIM : color.white} style={[s.taskText, l.done && s.strike]}>
-            {l.text}
-          </T>
-        </Pressable>
-      ))}
-    </>
+    <Pressable
+      onPress={onToggle}
+      style={[s.task, line.level === 1 && s.subtask]}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: line.done }}>
+      <View style={[s.circle, line.done && s.circleDone]}>
+        {line.done ? <Icon name="check-bold" size={14} c={look.bg} /> : null}
+      </View>
+      <T v="body" c={color.white} style={[s.taskText, line.done && s.taskDone]}>
+        {line.text}
+      </T>
+    </Pressable>
   );
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, paddingHorizontal: SIDE },
+  root: { flex: 1, paddingHorizontal: 20 },
   flex: { flex: 1 },
   pressed: { opacity: 0.7 },
-  top: { alignItems: 'center', minHeight: 24 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6 },
-  middle: { flex: 1, justifyContent: 'center', paddingVertical: 12 },
-  // Title stays put; what is under it scrolls when it no longer fits.
-  group: { flexShrink: 1, alignItems: 'center', gap: 10 },
-  title: { textAlign: 'center', fontFamily: font.semibold },
-  titleL: { fontSize: 52, lineHeight: 58, letterSpacing: -1 },
-  titleM: { fontSize: 42, lineHeight: 48, letterSpacing: -0.8 },
-  titleS: { fontSize: 34, lineHeight: 40, letterSpacing: -0.5 },
-  scroll: { flexGrow: 0, flexShrink: 1, alignSelf: 'stretch' },
-  scrollIn: { alignItems: 'center', gap: 8, paddingBottom: 4 },
-  note: { textAlign: 'center' },
-  info: { textAlign: 'center' },
-  infoCol: { alignItems: 'center', gap: 4 },
-  tasksArea: { alignItems: 'center', alignSelf: 'stretch', marginTop: 10 },
-  viewTasks: {
+  top: { alignItems: 'center', gap: 12 },
+  logo: { width: 48, height: 36 },
+  tag: {
+    height: 28,
+    borderRadius: 14,
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
+    gap: 6,
+  },
+  tagOutline: { borderWidth: 1.5, paddingHorizontal: 10.5 },
+  tagText: { fontFamily: font.semibold },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6 },
+  // Left-aligned block in the middle of the screen.
+  middle: { flex: 1, justifyContent: 'center', paddingVertical: 16 },
+  // Time line and title stay put; what is under them scrolls when it no longer fits.
+  group: { flexShrink: 1, alignItems: 'stretch', gap: 6 },
+  timeLine: { fontSize: 17, lineHeight: 22 },
+  title: { fontFamily: font.semibold, color: color.white },
+  titleL: { fontSize: 48, lineHeight: 54, letterSpacing: -1 },
+  titleM: { fontSize: 40, lineHeight: 46, letterSpacing: -0.8 },
+  titleS: { fontSize: 34, lineHeight: 40, letterSpacing: -0.5 },
+  titleXS: { fontSize: 28, lineHeight: 34, letterSpacing: -0.4 },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  scrollIn: { paddingTop: 8, paddingBottom: 4, gap: 16 },
+  notes: { gap: 6 },
+  note: { fontSize: 17, lineHeight: 25 },
+  tasksArea: { alignItems: 'flex-start' },
+  pill: {
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1,
+    paddingLeft: 16,
+    paddingRight: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
-  // A centred block; the rows inside line up on the left so the boxes form a neat column.
-  list: { alignSelf: 'center', maxWidth: '100%', marginTop: 10 },
+  list: { alignSelf: 'stretch', marginTop: 8 },
+  task: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 40, paddingVertical: 6 },
+  subtask: { paddingLeft: 34 },
+  circle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.7)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  circleDone: { backgroundColor: color.white, borderColor: color.white },
+  taskText: { flexShrink: 1 },
+  taskDone: { textDecorationLine: 'line-through', opacity: 0.7 },
   actions: { gap: 12 },
   row: { flexDirection: 'row', gap: 12 },
-  big: { flex: 1, borderRadius: 32, alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 8 },
-  snooze: { backgroundColor: 'rgba(255,255,255,0.14)' },
+  capsule: {
+    flex: 1,
+    height: BUTTON,
+    borderRadius: BUTTON / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    paddingHorizontal: 8,
+  },
+  capsuleRow: { flexDirection: 'row', gap: 8 },
   missionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 4 },
   snoozedTitle: { textAlign: 'center', marginTop: 8 },
-  task: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
-  subtask: { paddingLeft: 30 },
-  taskText: { flexShrink: 1 },
-  strike: { textDecorationLine: 'line-through' },
 });

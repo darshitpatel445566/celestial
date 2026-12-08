@@ -34,7 +34,7 @@ import { Calendar, EnergyPicker, TagPicker } from '../editor/pickers';
 import { TimelineSlider } from '../editor/TimelineSlider';
 import { TimeWheel } from '../editor/TimeWheel';
 import { addDays, atTime, diffDays, minutesOf, today as todayYmd, ymd } from '../lib/dates';
-import { newItem } from '../lib/defaults';
+import { duplicateOf, newItem } from '../lib/defaults';
 import { cancelSnooze, hasEngine, loadSounds, requestNotifications, soundTitle, updateShownTasks } from '../lib/engine';
 import { fmtDate, fmtDay, fmtLeft, fmtMinutes, fmtRange, fromLabel, untilLabel, windowIsOff } from '../lib/format';
 import { success, tick } from '../lib/haptics';
@@ -84,7 +84,8 @@ function dayValue(day: string): string {
 }
 
 export default function EditScreen() {
-  const params = useLocalSearchParams<{ id?: string; kind?: string }>();
+  // id: edit that item; copy: start a new item from that one ("Duplicate" on Home); kind: a new alarm or reminder.
+  const params = useLocalSearchParams<{ id?: string; kind?: string; copy?: string }>();
   const insets = useSafeAreaInsets();
   const existing = useStore((s) => (params.id ? s.items.find((i) => i.id === params.id) : undefined));
   const upsert = useStore((s) => s.upsert);
@@ -188,9 +189,13 @@ export default function EditScreen() {
     };
   }, []);
 
-  const [draft, setDraft] = useState<Item>(() =>
-    existing ? rollForwardIfPast(existing) : newItem(params.kind === 'reminder' ? 'reminder' : 'alarm'),
-  );
+  const [draft, setDraft] = useState<Item>(() => {
+    if (existing) return rollForwardIfPast(existing);
+    const source = params.copy ? useStore.getState().items.find((i) => i.id === params.copy) : undefined;
+    // A copy is only saved when Save is pressed; Cancel leaves nothing behind.
+    if (source) return rollForwardIfPast(duplicateOf(source));
+    return newItem(params.kind === 'reminder' ? 'reminder' : 'alarm');
+  });
   const [open, setOpen] = useState<OpenKey | null>(null);
   const [descriptionFocus, setDescriptionFocus] = useState(0);
   const [kindMenu, setKindMenu] = useState(false);
@@ -285,7 +290,7 @@ export default function EditScreen() {
     ]);
   };
 
-  const title = `${isNew ? 'New' : 'Edit'} ${draft.kind}`;
+  const title = `${isNew ? (params.copy ? 'Copy of' : 'New') : 'Edit'} ${draft.kind}`;
   const hint = !sliderHint.alarm || !sliderHint.pre;
 
   return (
@@ -615,7 +620,7 @@ const s = StyleSheet.create({
     shadowOffset: { width: 0, height: 6 },
   },
   menuItem: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 12 },
-  tryRoot: { flex: 1, backgroundColor: color.navy, paddingHorizontal: SIDE },
+  tryRoot: { flex: 1, backgroundColor: color.night, paddingHorizontal: SIDE },
   tryReminder: { backgroundColor: color.blueNight },
   tryHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 8 },
 });

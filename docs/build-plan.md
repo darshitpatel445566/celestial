@@ -23,9 +23,12 @@ tested on Darshit's Nothing CMF Phone 2 Pro (Android 16). iPhone and web come la
 | 1a | Ringing screens (all of `next-build.md` → Ringing screens), pre-alarm snooze, reminder notification opens the editor; keyboard library installed for 1c | APK (native alarm changes) |
 | 1b | Wheels, timeline taps, bottom bar (Alarms, Tasks; more tabs once they have content) | Quick update |
 | 1c | Keyboard, Enter = next point, Date refresh, custom repeat wheel | Quick update |
-| 1d | ⋯ menu (skip, duplicate, delete), swipe left to delete | Quick update |
+| 1d | ⋯ menu (skip, duplicate, delete), swipe left to delete; ringing screens v2 (agreed 6 Dec) | Quick update |
 
 Everything 1b–1d needs natively is already in the 1a APK, so those stay quick updates.
+Status 8 Dec: 1a–1c shipped and checked; description editor fixes in quick updates 7–11; 1d and
+ringing screens v2 in quick update 12. Left for the Stage 2 APK: the hanging indent for wrapped
+point lines in the description (needs native text code).
 
 Later, not designed yet: home-screen widgets, energy check-ins and zones, revision cards,
 Google Calendar, iPhone and web.

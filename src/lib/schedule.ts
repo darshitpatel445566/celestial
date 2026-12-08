@@ -58,6 +58,8 @@ export type Planned = {
   phase: 'before' | 'event' | 'after';
   occurrence: string;
   last: boolean;
+  /** Names this ring within its occurrence, for "Skip next…" (see Item.skip) */
+  key: string;
 };
 
 /** Every ring of one occurrence: window days before, pre-alarms, the alarm, window days after. */
@@ -71,12 +73,20 @@ export function plannedFor(item: Item, occurrence: string): Planned[] {
       phase: 'before',
       occurrence,
       last: false,
+      key: `${occurrence} -${k}d`,
     });
   }
   for (const off of preOffsets(item)) {
-    out.push({ at: atTime(occurrence, item.time - off), kind: 'pre', phase: 'event', occurrence, last: false });
+    out.push({
+      at: atTime(occurrence, item.time - off),
+      kind: 'pre',
+      phase: 'event',
+      occurrence,
+      last: false,
+      key: `${occurrence} -${off}m`,
+    });
   }
-  out.push({ at: atTime(occurrence, item.time), kind: 'main', phase: 'event', occurrence, last: false });
+  out.push({ at: atTime(occurrence, item.time), kind: 'main', phase: 'event', occurrence, last: false, key: occurrence });
   const after = Math.min(diffDays(occurrence, untilDay(item, occurrence)), 400);
   for (let k = 1; k <= after; k++) {
     out.push({
@@ -85,9 +95,15 @@ export function plannedFor(item: Item, occurrence: string): Planned[] {
       phase: 'after',
       occurrence,
       last: k === after,
+      key: `${occurrence} +${k}d`,
     });
   }
   return out;
+}
+
+/** Left out with "Skip next…". */
+export function isSkipped(item: Pick<Item, 'skip'>, p: Pick<Planned, 'key'>): boolean {
+  return !!item.skip && item.skip.includes(p.key);
 }
 
 export function ringsLikeAlarm(item: Pick<Item, 'kind' | 'ringLikeAlarm'>): boolean {
@@ -181,7 +197,21 @@ function toNative(item: Item, p: Planned, now: Date): NativeTrigger {
   };
 }
 
-/** Upcoming rings of one item within [now, horizonEnd]; at least the next occurrence is always included. */
+/** One ring per minute per item: the alarm beats a reminder day, which beats a pre-alarm. Soonest first. */
+function onePerMinute(rings: Planned[]): Planned[] {
+  const byMinute = new Map<number, Planned>();
+  for (const p of rings) {
+    const key = p.at.getTime();
+    const prev = byMinute.get(key);
+    if (!prev || PRIORITY[p.kind] > PRIORITY[prev.kind]) byMinute.set(key, p);
+  }
+  return [...byMinute.values()].sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+/**
+ * Upcoming rings of one item within [now, horizonEnd], as they will really ring (skipped ones left out);
+ * at least the next occurrence is always included.
+ */
 export function itemTriggers(item: Item, now: Date, horizonDays = HORIZON_DAYS): Planned[] {
   if (!item.enabled) return [];
   const today = todayYmd(now);
@@ -194,33 +224,22 @@ export function itemTriggers(item: Item, now: Date, horizonDays = HORIZON_DAYS):
     if (item.done.includes(occ)) continue;
     for (const p of plannedFor(item, occ)) {
       const t = p.at.getTime();
-      if (t > nowMs && t <= horizonEnd.getTime()) out.push(p);
+      if (t > nowMs && t <= horizonEnd.getTime() && !isSkipped(item, p)) out.push(p);
     }
   }
-  if (out.length === 0) {
-    // Far-away occurrence (e.g. yearly): still arm it so nothing depends on opening the app.
-    let from = addDays(today, horizonDays + 1);
-    for (let guard = 0; guard < 24; guard++) {
-      const occ = nextOccurrence(item, from);
-      if (!occ) break;
-      if (!item.done.includes(occ)) {
-        const future = plannedFor(item, occ).filter((p) => p.at.getTime() > nowMs);
-        if (future.length) {
-          out.push(...future);
-          break;
-        }
-      }
-      from = addDays(occ, 1);
+  if (out.length > 0) return onePerMinute(out);
+  // Far-away occurrence (e.g. yearly): still arm it so nothing depends on opening the app.
+  let from = addDays(today, horizonDays + 1);
+  for (let guard = 0; guard < 24; guard++) {
+    const occ = nextOccurrence(item, from);
+    if (!occ) break;
+    if (!item.done.includes(occ)) {
+      const future = plannedFor(item, occ).filter((p) => p.at.getTime() > nowMs && !isSkipped(item, p));
+      if (future.length) return onePerMinute(future);
     }
+    from = addDays(occ, 1);
   }
-  // Keep one ring per minute per item: the alarm beats a reminder day, which beats a pre-alarm.
-  const byMinute = new Map<number, Planned>();
-  for (const p of out) {
-    const key = p.at.getTime();
-    const prev = byMinute.get(key);
-    if (!prev || PRIORITY[p.kind] > PRIORITY[prev.kind]) byMinute.set(key, p);
-  }
-  return [...byMinute.values()].sort((a, b) => a.at.getTime() - b.at.getTime());
+  return [];
 }
 
 export function buildTriggers(items: Item[], now: Date = new Date()): NativeTrigger[] {
@@ -234,7 +253,7 @@ export function buildTriggers(items: Item[], now: Date = new Date()): NativeTrig
 
 export type NextRing = Planned;
 
-/** The next time this item really rings (pre-alarms excluded). */
+/** The next time this item really rings (pre-alarms and skipped rings excluded). */
 export function nextRing(item: Item, now: Date = new Date()): NextRing | null {
   if (!item.enabled) return null;
   const nowMs = now.getTime();
@@ -243,7 +262,9 @@ export function nextRing(item: Item, now: Date = new Date()): NextRing | null {
     const occ = nextOccurrence(item, from);
     if (!occ) return null;
     if (!item.done.includes(occ)) {
-      const next = plannedFor(item, occ).find((p) => p.kind !== 'pre' && p.at.getTime() > nowMs);
+      const next = plannedFor(item, occ).find(
+        (p) => p.kind !== 'pre' && p.at.getTime() > nowMs && !isSkipped(item, p),
+      );
       if (next) return next;
     }
     from = addDays(occ, 1);
@@ -256,6 +277,15 @@ export function tracksDone(item: Pick<Item, 'kind' | 'until'>): boolean {
   return item.kind === 'reminder' || item.until.kind !== 'event';
 }
 
+/**
+ * Nothing left to do for this occurrence: ticked done, or its only ring was skipped. (A skipped day of
+ * "Remind every day" still counts: the other days keep reminding until it is done.)
+ */
+function settled(item: Item, occ: string): boolean {
+  if (item.done.includes(occ)) return true;
+  return item.from.kind === 'none' && item.until.kind === 'event' && !!item.skip?.includes(occ);
+}
+
 /** The most recent occurrence whose time has passed without being ticked done, if any. */
 export function overdueOccurrence(item: Item, now: Date = new Date()): string | null {
   if (!tracksDone(item)) return null;
@@ -265,10 +295,10 @@ export function overdueOccurrence(item: Item, now: Date = new Date()): string | 
   if (atTime(occ, item.time).getTime() > now.getTime()) {
     // Today's occurrence hasn't happened yet; look at the one before.
     const prev = previousOccurrence(item, addDays(occ, -1));
-    if (!prev || item.done.includes(prev)) return null;
+    if (!prev || settled(item, prev)) return null;
     return prev;
   }
-  return item.done.includes(occ) ? null : occ;
+  return settled(item, occ) ? null : occ;
 }
 
 /** The occurrence the user is dealing with now (for ticking done): overdue first, else the next one. */

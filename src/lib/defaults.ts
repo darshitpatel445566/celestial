@@ -56,4 +56,25 @@ export function newItem(kind: Kind, now: Date = new Date()): Item {
   };
 }
 
+/** "Duplicate": the same settings and words as a new item, switched on, nothing done or skipped yet. */
+export function duplicateOf(item: Item): Item {
+  const t = Date.now();
+  return {
+    ...item,
+    id: uid('i'),
+    enabled: true,
+    lines: item.lines.map((l) => ({ ...l, done: false })),
+    pins: [...item.pins],
+    custom: { ...item.custom },
+    mission: { ...item.mission, sentences: [...item.mission.sentences] },
+    snooze: { ...item.snooze },
+    sound: { ...item.sound },
+    done: [],
+    tasksFor: undefined,
+    skip: undefined,
+    createdAt: t,
+    updatedAt: t,
+  };
+}
+
 export const LEVEL_NAMES = ['Very easy', 'Easy', 'Normal', 'Hard', 'Very hard'];

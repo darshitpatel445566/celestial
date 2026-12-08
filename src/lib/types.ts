@@ -102,6 +102,12 @@ export type Item = {
   done: string[];
   /** Occurrence the task ticks belong to (repeating items start each occurrence fresh) */
   tasksFor?: string;
+  /**
+   * Rings left out with "Skip next…", by ring key: "2026-12-09" (the alarm or reminder that day),
+   * "2026-12-09 -15m" (its pre-alarm 15 min before), "2026-12-09 -3d" / "+2d" (a reminder day before / after).
+   * Keyed to the occurrence, so moving the time keeps the skip.
+   */
+  skip?: string[];
   createdAt: number;
   updatedAt: number;
 };
