@@ -225,28 +225,42 @@ export function TimelineSlider({
     latest.current.onUsed(which);
   }, []);
 
-  const centerOn = useCallback(
+  // Where the view starts: just left of the first thing worth seeing (the ◀ handle, the earliest
+  // added pre-alarm, or the diamond), so most of the screen shows the time after it.
+  const shape = useRef({ lead, pins });
+  useLayoutEffect(() => {
+    shape.current = { lead, pins };
+  });
+  const firstX = useCallback((m: number) => {
+    const { lead: l, pins: p } = shape.current;
+    const furthestPin = p.length ? Math.max(...p) : 0;
+    return Math.min(m * PX - 42, (m - l) * PX - 18, (m - furthestPin) * PX - 24);
+  }, []);
+  const anchorOn = useCallback(
     (m: number, animated: boolean) => {
       const w = viewW.get();
       if (!w) return;
-      const target = Math.min(Math.max(0, m * PX - w * 0.62), Math.max(0, width - w));
+      // A very long lead: the diamond itself still stays on screen.
+      const start = Math.max(firstX(m) - 12, m * PX - w * 0.85);
+      const target = Math.min(Math.max(0, start), Math.max(0, width - w));
       if (animated) scroll.set(withTiming(target, { duration: 260 }));
       else scroll.set(target);
     },
-    [scroll, viewW, width],
+    [firstX, scroll, viewW, width],
   );
 
-  // Keep the diamond in view when the time changes elsewhere (time wheel, calendar).
+  // Keep the diamond and its pre-alarms in view when the time changes elsewhere (time wheel, calendar).
   const firstLayout = useRef(true);
   useEffect(() => {
     if (drag.get() !== 0) return;
     const w = viewW.get();
     if (!w) return;
+    const left = firstX(alarmM) - scroll.get();
     const x = alarmM * PX - scroll.get();
-    if (x < w * 0.15 || x > w * 0.9) centerOn(alarmM, true);
-  }, [alarmM, centerOn, drag, scroll, viewW]);
+    if (left < 0 || x > w * 0.9) anchorOn(alarmM, true);
+  }, [alarmM, anchorOn, drag, firstX, scroll, viewW]);
   useEffect(() => {
-    centerOn(alarmM, false);
+    anchorOn(alarmM, false);
     // Only when the window itself changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [origin]);
@@ -256,8 +270,7 @@ export function TimelineSlider({
     viewW.set(w);
     if (firstLayout.current) {
       firstLayout.current = false;
-      const target = Math.min(Math.max(0, alarmM * PX - w * 0.62), Math.max(0, width - w));
-      scroll.set(target);
+      anchorOn(alarmM, false);
     }
   };
 
@@ -563,11 +576,7 @@ export function TimelineSlider({
             <Animated.View pointerEvents="none" style={[styles.ring, ringStyle]}>
               <View style={[styles.ringEdge, { borderColor: ringRemove ? color.navy : accent }]} />
               <Animated.View
-                style={[
-                  styles.ringFill,
-                  { backgroundColor: ringRemove ? 'rgba(38,36,94,0.22)' : accent },
-                  fillStyle,
-                ]}
+                style={[styles.ringFill, { backgroundColor: ringRemove ? 'rgba(38,36,94,0.22)' : accent }, fillStyle]}
               />
             </Animated.View>
 
@@ -688,7 +697,15 @@ const styles = StyleSheet.create({
     borderRightColor: color.navy,
   },
   ring: { position: 'absolute', left: 0, top: TRACK_Y - RING / 2, width: RING, height: RING },
-  ringEdge: { position: 'absolute', left: 0, top: 0, width: RING, height: RING, borderRadius: RING / 2, borderWidth: 2 },
+  ringEdge: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: RING,
+    height: RING,
+    borderRadius: RING / 2,
+    borderWidth: 2,
+  },
   ringFill: {
     position: 'absolute',
     left: 4,

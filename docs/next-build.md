@@ -20,6 +20,11 @@ Agreed in chat; not built yet. Ships in one APK together with the next phase (na
 - Built details: tapping ◆ or ◀ themselves does nothing (they are dragged); holding a spot that is
   already a pre-alarm does nothing; the hint under the timeline explains tap, drag, pull and hold.
 - Wheels: a finger on a wheel never scrolls the editor page (the page's scroll waits for the wheel).
+- Changed after testing (8 Dec, quick update 13): the timeline opens with ◆ near the left edge (or
+  ◀ and the pre-alarms, when there are any), so most of the strip shows the time after it and a new
+  alarm can be set later without scrolling. It was centred at 62%, which mostly showed the grey past
+  for a new alarm. When the time changes on the wheel or calendar and ◆ leaves the view, it slides
+  back to the same place.
 
 ## Keyboard and description — built in 1c (6 Dec)
 - react-native-keyboard-controller (KeyboardAwareScrollView): focused field scrolls above the
