@@ -176,6 +176,19 @@ export function applyEdit(
   return { ...tidy(after, d.endAfter), typedEnd: d.endAfter };
 }
 
+/**
+ * The Enter key, handled by the editor itself (the keyboard reports the key and adds nothing):
+ * replaces any selected text, then makes a new line, or the next point when in a point.
+ */
+export function pressEnter(text: string, start: number, end = start): { text: string; caret: number } {
+  const from = Math.max(0, Math.min(start, end, text.length));
+  const to = Math.max(0, Math.min(Math.max(start, end), text.length));
+  const base = text.slice(0, from) + text.slice(to);
+  const enter = enterAt(base, from);
+  if (enter) return tidy(enter.text, enter.caret);
+  return tidy(base.slice(0, from) + '\n' + base.slice(from), from + 1);
+}
+
 function enterAt(text: string, at: number): { text: string; caret: number } | null {
   const l = lineInfo(text, lineAt(text, at));
   if (!l || !l.kind.task) return null;

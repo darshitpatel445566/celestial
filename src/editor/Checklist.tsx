@@ -25,8 +25,10 @@ import {
   decode,
   encode,
   INDENT_EM,
+  lineAt,
   lineStarts,
   MARKER_EM,
+  pressEnter,
   readLine,
   setLevel,
   toggleLine,
@@ -183,22 +185,37 @@ export function Checklist({
 
   const putCursor = (at: number) => {
     forcing.current = true;
+    selection.current = { start: at, end: at };
     setCursor({ start: at, end: at });
   };
 
   const changeText = (e: TextInputChangeEvent) => {
     const raw = e.nativeEvent.text;
+    // (Android reports where the cursor is after the change.)
     const after = (e.nativeEvent as { selection?: { start: number; end: number } }).selection;
     const sel = selection.current;
     const r = applyEdit(latest.current.text, raw, {
       after: after && after.start === after.end ? after.start : undefined,
       before: sel.start === sel.end ? sel.start : undefined,
     });
+    if (after) selection.current = after;
     if (r.text !== raw) {
-      // The editor changed more than what was typed (a point made or ended).
+      // The editor changed more than what was typed (a point made, or a pasted list).
       tick();
       putCursor(r.caret);
     }
+    commit(r.text);
+  };
+
+  // The Enter key comes here instead of adding a line break itself, so the editor makes the new
+  // line or the next point in one step (the keyboard's own line break and the editor's point
+  // marker arriving one after the other didn't make a point on the phone).
+  const enter = () => {
+    const now = latest.current.text;
+    const sel = selection.current;
+    const r = pressEnter(now, sel.start, sel.end);
+    if (readLine(now.split('\n')[lineAt(now, Math.min(sel.start, sel.end))] ?? '').kind.task) tick();
+    putCursor(r.caret);
     commit(r.text);
   };
 
@@ -321,12 +338,17 @@ export function Checklist({
         placeholderTextColor={color.ink3}
         multiline
         scrollEnabled={false}
+        submitBehavior="submit"
+        returnKeyType="next"
+        onSubmitEditing={enter}
+        textBreakStrategy="simple"
         style={s.input}
         accessibilityLabel="Description"
       />
       {Platform.OS !== 'web' ? (
         <Text
           style={[s.input, s.copy]}
+          textBreakStrategy="simple"
           pointerEvents="none"
           importantForAccessibility="no-hide-descendants"
           accessibilityElementsHidden

@@ -45,6 +45,13 @@ Agreed in chat; not built yet. Ships in one APK together with the next phase (na
   Swipe on the tick circle (a swipe that starts on the text can't work on Android: the text box
   claims every touch that starts on it). All lines 24 px apart (one plain text box has one line
   height); ticks 18 px. Indent left by a removed tick isn't saved.
+- Changed after testing (8 Dec, quick update 10): Enter after a point didn't make the next point
+  on the phone (typing "- " did). The keyboard's own line break followed by the editor adding the
+  point's marker in front of the cursor didn't stick. Now the Enter key doesn't add a line break
+  itself: the description uses the "submit" Enter (like the name field), and the editor makes the
+  new line or next point in one step, cursor included. Side effect: the keyboard's Enter key shows
+  an arrow (→) in the description. Line breaking set to "simple" on both the text box and its
+  hidden copy (text set from the app switches Android to it anyway).
 - (Quick update 8, replaced by 9:) the whole description, text and points, is ONE text box,
   so a held Backspace runs through paragraphs and points without stopping and the keyboard never
   closes (it closed for a moment whenever the cursor moved to another box). A point is a line

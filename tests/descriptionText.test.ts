@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   applyEdit,
   caretOutOfMarker,
+  pressEnter,
   decode,
   encode,
   markerOf,
@@ -87,6 +88,26 @@ test('Enter at the end of a point with an empty point under it adds a point in b
   }
   // Without knowing the cursor it is ambiguous (Enter on the empty point would end the list).
   assert.equal(show(applyEdit(text, raw).text), '[ ]milk\n');
+});
+
+test('the Enter key handled by the editor: next point, end of list, plain new line', () => {
+  let text = `Shop\n${P}milk`;
+  let r = pressEnter(text, text.length);
+  assert.equal(show(r.text), 'Shop\n[ ]milk\n[ ]');
+  assert.equal(r.caret, r.text.length);
+  r = pressEnter(r.text, r.caret);
+  assert.equal(show(r.text), 'Shop\n[ ]milk\n', 'Enter on the empty point ends the list');
+  assert.equal(r.caret, r.text.length);
+  r = pressEnter('Shop', 2);
+  assert.equal(r.text, 'Sh\nop');
+  assert.equal(r.caret, 3);
+  text = `${P}milk and eggs`;
+  r = pressEnter(text, P.length + 4, P.length + 8); // " and" selected
+  assert.equal(show(r.text), '[ ]milk\n[ ]eggs');
+  assert.equal(r.caret, P.length + 4 + 1 + P.length);
+  r = pressEnter(`${P}milk\n${P}eggs`, P.length + 4);
+  assert.equal(show(r.text), '[ ]milk\n[ ]\n[ ]eggs', 'a point between two points');
+  assert.equal(r.caret, P.length + 4 + 1 + P.length);
 });
 
 test('Enter in the middle of a point splits it; the new point starts with the next word', () => {
