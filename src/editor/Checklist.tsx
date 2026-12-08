@@ -6,12 +6,14 @@ import {
   Text,
   TextInput,
   View,
+  type GestureResponderEvent,
+  type HostInstance,
   type TextInputChangeEvent,
   type TextInputInstance,
   type TextInputSelectionChangeEvent,
   type TextLayoutEvent,
 } from 'react-native';
-import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from 'react-native-gesture-handler';
+import { GestureDetector, useTapGesture } from 'react-native-gesture-handler';
 
 import { uid } from '../lib/defaults';
 import { tick } from '../lib/haptics';
@@ -76,7 +78,7 @@ function estimateRows(text: string): Row[] {
   });
 }
 
-/** A tick on top of the text box: tap to tick, swipe right or left for subpoint / point. */
+/** A tick on top of the text box: tap to tick. (Swipes are read on the whole point's line.) */
 function Tick({
   left,
   top,
@@ -84,7 +86,6 @@ function Tick({
   done,
   accent,
   onToggle,
-  onSwipe,
 }: {
   left: number;
   top: number;
@@ -92,33 +93,19 @@ function Tick({
   done: boolean;
   accent: Accent;
   onToggle: () => void;
-  onSwipe: (level: 0 | 1) => void;
 }) {
-  const actions = useRef({ onToggle, onSwipe });
+  const actions = useRef({ onToggle });
   useEffect(() => {
-    actions.current = { onToggle, onSwipe };
+    actions.current = { onToggle };
   });
+  // A finger that moves is a swipe (read by the description), not a tap.
   const tapConfig = useMemo(
-    () => ({ runOnJS: true, maxDuration: 500, onActivate: () => actions.current.onToggle() }),
-    [],
-  );
-  const swipeConfig = useMemo(
-    () => ({
-      runOnJS: true,
-      activeOffsetX: [-12, 12] as [number, number],
-      failOffsetY: [-14, 14] as [number, number],
-      onDeactivate: (e: { translationX: number }) => {
-        if (e.translationX > 24) actions.current.onSwipe(1);
-        else if (e.translationX < -24) actions.current.onSwipe(0);
-      },
-    }),
+    () => ({ runOnJS: true, maxDuration: 500, maxDistance: 10, onActivate: () => actions.current.onToggle() }),
     [],
   );
   const tap = useTapGesture(tapConfig);
-  const swipe = usePanGesture(swipeConfig);
-  const gesture = useCompetingGestures(swipe, tap);
   return (
-    <GestureDetector gesture={gesture}>
+    <GestureDetector gesture={tap}>
       <View
         style={[s.tickArea, { left, top, height }]}
         accessible
@@ -138,8 +125,8 @@ function Tick({
  * The description: one writing area for text and checklist points together. Typing, Enter and a
  * held Backspace run through all of it. "- " at the start of a line starts a point, Enter makes
  * the next one, Enter on an empty point ends the list, Backspace at the start of a point takes the
- * tick (then the indent). Tap a tick to tick it; swipe a tick right or left to make it a subpoint
- * or a point again.
+ * tick (then the indent). Tap a tick to tick it; swipe a point right or left, anywhere on its
+ * line, to make it a subpoint or a point again.
  */
 export function Checklist({
   lines,
@@ -240,16 +227,119 @@ export function Checklist({
     commit(toggleLine(latest.current.text, index));
   };
 
-  const changeLevel = (index: number, level: 0 | 1) => {
+  /** `cursor`: where the cursor was before (a swipe over the words may have dragged it along). */
+  const changeLevel = (index: number, level: 0 | 1, cursor = selection.current) => {
     const now = latest.current.text;
     const r = setLevel(now, index, level);
     if (!r.shift) return;
     tick();
-    const sel = selection.current;
+    const sel = cursor;
     const lineStart = lineStarts(now)[index];
     commit(r.text);
     // Keep the cursor with its text.
     if (focused.current) putCursor(sel.start > lineStart ? sel.start + r.shift : sel.start);
+  };
+
+  // Swipe a point right or left, starting anywhere on its line (its words or its tick), so the
+  // swipe can start away from the screen edge, where Android's back gesture lives. The finger is
+  // only watched: the text box still gets the touch. Only a quick sideways swipe counts, so
+  // pressing and holding to select text, or scrolling the page, works as usual.
+  const box = useRef<HostInstance | null>(null);
+  const swipeStart = useRef<{
+    x: number;
+    y: number;
+    at: number;
+    index: number;
+    moving: boolean;
+    cursor: { start: number; end: number };
+  } | null>(null);
+  // While a swipe runs on a description that isn't being edited, the text box is switched off for
+  // a moment, so lifting the finger doesn't open the keyboard as a tap would.
+  const [locked, setLocked] = useState(false);
+  const lockedNow = useRef(false);
+  const unlockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lock = (on: boolean) => {
+    if (unlockTimer.current) {
+      clearTimeout(unlockTimer.current);
+      unlockTimer.current = null;
+    }
+    if (on) {
+      lockedNow.current = true;
+      setLocked(true);
+    } else if (lockedNow.current) {
+      unlockTimer.current = setTimeout(() => {
+        unlockTimer.current = null;
+        lockedNow.current = false;
+        setLocked(false);
+      }, 150);
+    }
+  };
+  useEffect(
+    () => () => {
+      if (unlockTimer.current) clearTimeout(unlockTimer.current);
+    },
+    [],
+  );
+  const pointAtY = (y: number): number | null => {
+    const row = rowsNow.current.find((r) => y - PAD >= r.y && y - PAD < r.y + r.height);
+    if (!row) return null;
+    return readLine(latest.current.text.split('\n')[row.line] ?? '').kind.task ? row.line : null;
+  };
+  /** Where and when a touch event happened (the web preview's touch events keep this per touch). */
+  const touchAt = (e: GestureResponderEvent) => {
+    const n = e.nativeEvent as unknown as {
+      pageX?: number;
+      pageY?: number;
+      timestamp?: number;
+      changedTouches?: { pageX: number; pageY: number }[];
+      touches?: unknown[];
+    };
+    const t = n.changedTouches?.[0];
+    return {
+      pageX: n.pageX ?? t?.pageX ?? 0,
+      pageY: n.pageY ?? t?.pageY ?? 0,
+      timestamp: n.timestamp ?? e.timeStamp,
+      fingers: n.touches?.length ?? 1,
+    };
+  };
+  const touchStart = (e: GestureResponderEvent) => {
+    swipeStart.current = null;
+    const { fingers, pageX, pageY, timestamp } = touchAt(e);
+    if (fingers > 1) return;
+    // (Measured now: the page may have scrolled since the last touch.)
+    box.current?.measure((_x, _y, _w, _h, _pageX, top) => {
+      const index = pointAtY(pageY - top);
+      if (index !== null) {
+        swipeStart.current = { x: pageX, y: pageY, at: timestamp, index, moving: false, cursor: selection.current };
+      }
+    });
+  };
+  const touchMove = (e: GestureResponderEvent) => {
+    const st = swipeStart.current;
+    if (!st) return;
+    const { pageX, pageY, timestamp } = touchAt(e);
+    if (Math.abs(pageY - st.y) > 16) {
+      swipeStart.current = null;
+      return;
+    }
+    if (!st.moving && Math.abs(pageX - st.x) > 10) {
+      // Held first, then dragged: that selects text.
+      if (timestamp - st.at > 350) swipeStart.current = null;
+      else {
+        st.moving = true;
+        if (!focused.current) lock(true);
+      }
+    }
+  };
+  const touchEnd = (e: GestureResponderEvent) => {
+    const st = swipeStart.current;
+    swipeStart.current = null;
+    lock(false);
+    const end = touchAt(e);
+    if (!st || !st.moving || Math.abs(end.pageY - st.y) > 16) return;
+    const dx = end.pageX - st.x;
+    if (dx > 40) changeLevel(st.index, 1, st.cursor);
+    else if (dx < -40) changeLevel(st.index, 0, st.cursor);
   };
 
   // Enter in the name: the cursor goes to the start of the description's text.
@@ -315,10 +405,19 @@ export function Checklist({
   });
 
   return (
-    <View>
+    <View
+      ref={box}
+      onTouchStart={touchStart}
+      onTouchMove={touchMove}
+      onTouchEnd={touchEnd}
+      onTouchCancel={() => {
+        swipeStart.current = null;
+        lock(false);
+      }}>
       <TextInput
         ref={input}
         value={text}
+        editable={!locked}
         selection={cursor}
         onChange={changeText}
         onSelectionChange={changeSelection}
@@ -388,7 +487,6 @@ export function Checklist({
           done={p.done}
           accent={accent}
           onToggle={() => toggle(p.index)}
-          onSwipe={(level) => changeLevel(p.index, level)}
         />
       ))}
     </View>

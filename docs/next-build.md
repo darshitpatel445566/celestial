@@ -45,6 +45,15 @@ Agreed in chat; not built yet. Ships in one APK together with the next phase (na
   Swipe on the tick circle (a swipe that starts on the text can't work on Android: the text box
   claims every touch that starts on it). All lines 24 px apart (one plain text box has one line
   height); ticks 18 px. Indent left by a removed tick isn't saved.
+- Changed after testing (8 Dec, quick update 11): swiping only on the tick put the finger at the
+  screen edge, where Android's back gesture wins. Now a quick sideways swipe anywhere on a point's
+  line (its words or its tick) makes it a subpoint / point. The swipe can't be a gesture-library
+  swipe over the words (on Android the text box claims every touch that starts on it, which
+  cancels those), so the description just watches the finger's touch events while the text box
+  keeps the touch. Only quick swipes count (moving sideways within 0.35 s); press-hold-drag still
+  selects text, up/down still scrolls. When the description isn't being edited, the text box is
+  switched off for the moment of the swipe, so lifting the finger doesn't open the keyboard; when
+  it is being edited, the cursor stays where it was.
 - Changed after testing (8 Dec, quick update 10): Enter after a point didn't make the next point
   on the phone (typing "- " did). The keyboard's own line break followed by the editor adding the
   point's marker in front of the cursor didn't stick. Now the Enter key doesn't add a line break
