@@ -1,0 +1,15 @@
+{
+  "name": "celestial-editor-web",
+  "private": true,
+  "version": "1.0.0",
+  "description": "The note editor page that runs inside the app's WebView. Built once; the output is committed as src/notes/editor/editorHtml.js.",
+  "type": "module",
+  "scripts": {
+    "build": "vite build && node scripts/wrap.mjs"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.0.0",
+    "vite": "^7.0.0",
+    "vite-plugin-singlefile": "^2.3.0"
+  }
+}

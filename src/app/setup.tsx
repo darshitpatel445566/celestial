@@ -234,7 +234,7 @@ export default function Setup() {
           Stage 2 tests
         </T>
         <T v="foot" c={color.ink2} style={s.pad}>
-          Try two note editors and voice to text, so Notes gets built on what feels right.
+          The two editors you compared (Notes now uses the web one), and voice to text for the voice notes to come.
         </T>
         <View style={[s.tests, s.rowGap]}>
           <Button
@@ -257,8 +257,9 @@ export default function Setup() {
           Your data
         </T>
         <T v="foot" c={color.ink2} style={s.pad}>
-          Back up sends all your alarms, reminders and tags as one message. Send it to yourself on WhatsApp or save it
-          to Google Drive. Restore brings them back from that message.
+          Back up sends all your alarms, reminders, tags and notes as one message. Send it to yourself on WhatsApp or
+          save it to Google Drive. Restore brings them back from that message. Notes live only on this phone for now, so
+          back up after writing ones you want to keep.
         </T>
         <View style={[s.tests, s.rowGap]}>
           <Button label="Back up" icon="export-variant" onPress={backUp} style={s.flex} />

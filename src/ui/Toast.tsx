@@ -20,7 +20,7 @@ export function Toast() {
   }, [toast, hide]);
   if (!toast) return null;
   return (
-    <View pointerEvents="box-none" style={[styles.wrap, { bottom: insets.bottom + 96 }]}>
+    <View pointerEvents="box-none" style={[styles.wrap, { bottom: insets.bottom + 150 }]}>
       <Animated.View
         key={toast.id}
         entering={FadeInDown.duration(220)}

@@ -1,0 +1,289 @@
+import { Pressable, StyleSheet, View, type TextStyle } from 'react-native';
+
+import { tick } from '../lib/haptics';
+import { Icon, type IconName } from '../ui/Icon';
+import { T } from '../ui/Text';
+import { color, font } from '../ui/theme';
+import type { BlockStyle, CelState, ListKind, MarkName, NoteFont } from './editor/protocol';
+
+export const BAR_H = 52;
+
+/** The bar under every note: Format, checklist, undo, redo, and + (more buttons join in later stages). */
+export function EditorBar({
+  formatOpen,
+  canUndo,
+  canRedo,
+  checklistOn,
+  onFormat,
+  onChecklist,
+  onUndo,
+  onRedo,
+  onPlus,
+}: {
+  formatOpen: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  checklistOn: boolean;
+  onFormat: () => void;
+  onChecklist: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onPlus: () => void;
+}) {
+  return (
+    <View style={s.bar} accessibilityRole="toolbar" accessibilityLabel="Edit this note">
+      <BarButton label="Text format" on={formatOpen} onPress={onFormat}>
+        <T v="headline" style={s.aa}>
+          Aa
+        </T>
+      </BarButton>
+      <BarButton label="Checklist" on={checklistOn} onPress={onChecklist}>
+        <Icon name="checkbox-marked-outline" size={22} c={color.ink} />
+      </BarButton>
+      <BarButton label="Undo" disabled={!canUndo} onPress={onUndo}>
+        <Icon name="undo-variant" size={22} c={color.ink} />
+      </BarButton>
+      <BarButton label="Redo" disabled={!canRedo} onPress={onRedo}>
+        <Icon name="redo-variant" size={22} c={color.ink} />
+      </BarButton>
+      <Pressable
+        onPress={() => {
+          tick();
+          onPlus();
+        }}
+        style={({ pressed }) => [s.plus, pressed && s.plusPressed]}
+        accessibilityRole="button"
+        accessibilityLabel="New note, reminder or alarm">
+        <Icon name="plus" size={24} c={color.ink} />
+      </Pressable>
+    </View>
+  );
+}
+
+function BarButton({
+  label,
+  on,
+  disabled,
+  onPress,
+  children,
+}: {
+  label: string;
+  on?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Pressable
+      onPress={() => {
+        tick();
+        onPress();
+      }}
+      disabled={disabled}
+      style={({ pressed }) => [s.btn, on && s.btnOn, pressed && s.btnPressed, disabled && s.off]}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: !!on, disabled: !!disabled }}>
+      {children}
+    </Pressable>
+  );
+}
+
+const STYLES: { key: BlockStyle; label: string; text: TextStyle }[] = [
+  { key: 'title', label: 'Title', text: { fontFamily: font.semibold, fontSize: 17 } },
+  { key: 'heading', label: 'Heading', text: { fontFamily: font.semibold, fontSize: 15 } },
+  { key: 'subheading', label: 'Subheading', text: { fontFamily: font.semibold, fontSize: 14 } },
+  { key: 'body', label: 'Body', text: { fontFamily: font.regular, fontSize: 14 } },
+];
+
+const MARKS: { key: MarkName; label: string; text: TextStyle }[] = [
+  { key: 'bold', label: 'Bold', text: { fontFamily: font.semibold } },
+  { key: 'italic', label: 'Italic', text: { fontStyle: 'italic' } },
+  { key: 'underline', label: 'Underline', text: { textDecorationLine: 'underline' } },
+  { key: 'strike', label: 'Strikethrough', text: { textDecorationLine: 'line-through' } },
+];
+
+const LISTS: { key: ListKind; label: string; mark?: string; icon?: IconName }[] = [
+  { key: 'bullet', label: 'Bulleted list', mark: '•' },
+  { key: 'ordered', label: 'Numbered list', mark: '1.' },
+  { key: 'dash', label: 'Dashed list', mark: '–' },
+  { key: 'task', label: 'Checklist', icon: 'checkbox-marked-outline' },
+];
+
+const FONTS: { key: NoteFont; label: string; family: string }[] = [
+  { key: 'sans', label: 'Inter', family: font.regular },
+  { key: 'serif', label: 'Serif', family: 'serif' },
+  { key: 'mono', label: 'Mono', family: 'monospace' },
+];
+
+/**
+ * Where the keyboard was: line style, bold/italic/underline/strike, the four kinds of list, and
+ * the note's font. The highlighted words stay highlighted in the note while this is open.
+ */
+export function FormatPanel({
+  height,
+  state,
+  onStyle,
+  onMark,
+  onList,
+  onFont,
+  onClose,
+}: {
+  height: number;
+  state: Partial<CelState>;
+  onStyle: (style: BlockStyle) => void;
+  onMark: (mark: MarkName) => void;
+  onList: (kind: ListKind) => void;
+  onFont: (font: NoteFont) => void;
+  onClose: () => void;
+}) {
+  // In the note's title only lists work (they start on the next line).
+  const inTitle = state.celStyle === null;
+  const marks = state.celMarks ?? [];
+  return (
+    <View style={[s.panel, { height }]}>
+      <View style={s.panelHead}>
+        <T v="subMedium" style={s.bold}>
+          Format
+        </T>
+        <Pressable onPress={onClose} style={s.close} hitSlop={6} accessibilityRole="button" accessibilityLabel="Close format">
+          <Icon name="close" size={18} c={color.ink} />
+        </Pressable>
+      </View>
+      <View style={s.styles}>
+        {STYLES.map((st) => (
+          <Pressable
+            key={st.key}
+            disabled={inTitle}
+            onPress={() => {
+              tick();
+              onStyle(st.key);
+            }}
+            style={({ pressed }) => [
+              s.styleBtn,
+              state.celStyle === st.key && s.gold,
+              pressed && s.pressed,
+              inTitle && s.off,
+            ]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: state.celStyle === st.key, disabled: inTitle }}>
+            <T v="body" style={st.text}>
+              {st.label}
+            </T>
+          </Pressable>
+        ))}
+      </View>
+      <View style={s.groups}>
+        <View style={[s.group, inTitle && s.off]}>
+          {MARKS.map((m) => (
+            <Pressable
+              key={m.key}
+              disabled={inTitle}
+              onPress={() => {
+                tick();
+                onMark(m.key);
+              }}
+              style={({ pressed }) => [s.groupBtn, marks.includes(m.key) && s.gold, pressed && s.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel={m.label}
+              accessibilityState={{ selected: marks.includes(m.key) }}>
+              <T v="body" style={[s.markText, m.text]}>
+                {m.label[0]}
+              </T>
+            </Pressable>
+          ))}
+        </View>
+        <View style={s.group}>
+          {LISTS.map((l) => (
+            <Pressable
+              key={l.key}
+              onPress={() => {
+                tick();
+                onList(l.key);
+              }}
+              style={({ pressed }) => [s.groupBtn, state.celList === l.key && s.gold, pressed && s.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel={l.label}
+              accessibilityState={{ selected: state.celList === l.key }}>
+              {l.icon ? (
+                <Icon name={l.icon} size={20} c={color.ink} />
+              ) : (
+                <T v="body" style={l.key === 'ordered' ? s.number : s.listMark}>
+                  {l.mark}
+                </T>
+              )}
+            </Pressable>
+          ))}
+        </View>
+      </View>
+      <View style={s.fonts}>
+        <T v="foot" c={color.ink2} style={s.fontLabel}>
+          Font
+        </T>
+        {FONTS.map((f) => (
+          <Pressable
+            key={f.key}
+            onPress={() => {
+              tick();
+              onFont(f.key);
+            }}
+            style={({ pressed }) => [s.fontBtn, (state.celFont ?? 'sans') === f.key && s.gold, pressed && s.pressed]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: (state.celFont ?? 'sans') === f.key }}>
+            <T v="sub" style={{ fontFamily: f.family }}>
+              {f.label}
+            </T>
+          </Pressable>
+        ))}
+      </View>
+      <T v="foot" c={color.ink2} style={s.tip}>
+        Swipe a point right to make it a sub-point, left to bring it back.
+      </T>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  bar: {
+    height: BAR_H,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: color.line,
+    backgroundColor: color.bg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+  },
+  aa: { fontSize: 17 },
+  btn: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  btnOn: { backgroundColor: color.yellowSoft },
+  btnPressed: { backgroundColor: color.fill },
+  off: { opacity: 0.35 },
+  plus: { width: 44, height: 44, borderRadius: 22, backgroundColor: color.yellow, alignItems: 'center', justifyContent: 'center' },
+  plusPressed: { backgroundColor: color.yellowDeep },
+  panel: { backgroundColor: color.fill, paddingTop: 6, paddingHorizontal: 16, paddingBottom: 12, gap: 12 },
+  panelHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  bold: { fontFamily: font.semibold },
+  close: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: color.fillStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  styles: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  styleBtn: { height: 40, paddingHorizontal: 12, borderRadius: 12, backgroundColor: color.bg, justifyContent: 'center' },
+  gold: { backgroundColor: color.yellow },
+  pressed: { opacity: 0.7 },
+  groups: { flexDirection: 'row', justifyContent: 'space-between' },
+  group: { flexDirection: 'row', backgroundColor: color.bg, borderRadius: 12, overflow: 'hidden' },
+  groupBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  markText: { fontSize: 16 },
+  listMark: { fontSize: 18 },
+  number: { fontSize: 14, fontFamily: font.semibold },
+  fonts: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  fontLabel: { width: 40 },
+  fontBtn: { height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: color.bg, justifyContent: 'center' },
+  tip: { marginTop: -2 },
+});

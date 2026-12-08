@@ -12,7 +12,7 @@ import { TasksView } from '../home/TasksView';
 import { minutesOf, ymd } from '../lib/dates';
 import { cancelSnooze, getMissed, getPermissions, getRingState, hasEngine } from '../lib/engine';
 import { amPm, fmtClock, fmtDate, fmtDay, fmtLeft, fmtTime, repeatLabel } from '../lib/format';
-import { bump, success, tick } from '../lib/haptics';
+import { success, tick } from '../lib/haptics';
 import {
   currentOccurrence,
   listEntries,
@@ -24,10 +24,13 @@ import {
   type ListEntry,
 } from '../lib/schedule';
 import { preWord, ringWord, skipMenu, skippingLabel, skipToast, upcomingSkipsUndone, withSkips } from '../lib/skip';
+import { HOME_PAGES } from '../lib/pages';
 import { useStore, useUi } from '../lib/store';
 import { taskEntries } from '../lib/tasks';
 import type { Item, Kind } from '../lib/types';
-import { BAR_HEIGHT, BottomBar, type Tab } from '../ui/BottomBar';
+import { NotesHome } from '../notes/NotesHome';
+import { AddButton } from '../ui/AddMenu';
+import { BAR_HEIGHT, BottomBar } from '../ui/BottomBar';
 import { Button, Chip, Switch } from '../ui/controls';
 import { Icon, MISSION_ICONS, PartIcon } from '../ui/Icon';
 import { PopupMenu, useAnchor, type MenuOption } from '../ui/popups';
@@ -44,7 +47,8 @@ const GROUP_TITLES: Record<Group, string> = {
 };
 
 type Filter = 'all' | 'alarm' | 'reminder' | `tag:${string}`;
-type Page = 'alarms' | 'tasks';
+
+const PAGE_NAMES = { alarms: 'Alarms', tasks: 'Tasks', notes: 'Notes' } as const;
 type RowAction = 'next' | 'nextPre' | 'allPre' | 'undoSkip' | 'duplicate' | 'delete';
 
 /** Rows slide into place when one is deleted or the order changes. */
@@ -72,11 +76,6 @@ function rowMenuOptions(item: Item, now: Date): MenuOption<RowAction>[] {
   return out;
 }
 
-// More pages (Notes, then Claude's) join once they have something to show.
-const PAGES: Tab<Page>[] = [
-  { key: 'alarms', label: 'Alarms', icon: 'alarm', iconOn: 'alarm' },
-  { key: 'tasks', label: 'Tasks', icon: 'checkbox-marked-circle-outline', iconOn: 'checkbox-marked-circle' },
-];
 
 export default function Home() {
   const insets = useSafeAreaInsets();
@@ -91,12 +90,12 @@ export default function Home() {
   const updateReady = useUi((s) => s.updateReady);
   const alarmError = useUi((s) => s.alarmError);
   const [filter, setFilter] = useState<Filter>('all');
-  const [page, setPage] = useState<Page>('alarms');
+  const page = useUi((s) => s.homePage);
+  const setPage = useUi((s) => s.setHomePage);
   const pageRef = useRef(page);
   useEffect(() => {
     pageRef.current = page;
   }, [page]);
-  const addMenu = useAnchor<'add'>();
   const rowMenu = useAnchor<string>();
   const menuItem = rowMenu.openKey ? items.find((i) => i.id === rowMenu.openKey) : undefined;
   const [now, setNow] = useState(() => Date.now());
@@ -136,7 +135,7 @@ export default function Home() {
         return true;
       });
       return () => sub.remove();
-    }, []),
+    }, [setPage]),
   );
 
   const filtered = useMemo(
@@ -213,163 +212,154 @@ export default function Home() {
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
-      <View style={s.header}>
-        <View style={s.brand}>
-          <Image source={require('../../assets/images/mark.png')} style={s.mark} contentFit="contain" />
-          <T v="title">Celestial</T>
+      {page === 'notes' ? (
+        <NotesHome bottomSpace={insets.bottom + BAR_HEIGHT + 96} />
+      ) : (
+        <>
+        <View style={s.header}>
+          <View style={s.brand}>
+            <Image source={require('../../assets/images/mark.png')} style={s.mark} contentFit="contain" />
+            <T v="title">Celestial</T>
+          </View>
+          <Pressable
+            onPress={() => router.push('/setup')}
+            hitSlop={10}
+            accessibilityLabel="Settings and test"
+            style={s.iconBtn}>
+            <Icon name="cog-outline" size={24} c={color.ink2} />
+          </Pressable>
         </View>
-        <Pressable
-          onPress={() => router.push('/setup')}
-          hitSlop={10}
-          accessibilityLabel="Settings and test"
-          style={s.iconBtn}>
-          <Icon name="cog-outline" size={24} c={color.ink2} />
-        </Pressable>
-      </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={s.filtersScroll}
-        contentContainerStyle={s.filters}>
-        <Chip small label="All" selected={filter === 'all'} onPress={() => setFilter('all')} />
-        <Chip small label="Alarms" icon="alarm" selected={filter === 'alarm'} onPress={() => setFilter('alarm')} />
-        <Chip
-          small
-          label="Reminders"
-          icon="bell-outline"
-          selected={filter === 'reminder'}
-          onPress={() => setFilter('reminder')}
-        />
-        {tags.map((t) => (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={s.filtersScroll}
+          contentContainerStyle={s.filters}>
+          <Chip small label="All" selected={filter === 'all'} onPress={() => setFilter('all')} />
+          <Chip small label="Alarms" icon="alarm" selected={filter === 'alarm'} onPress={() => setFilter('alarm')} />
           <Chip
-            key={t.id}
             small
-            label={t.name}
-            dot={t.color}
-            selected={filter === `tag:${t.id}`}
-            onPress={() => setFilter(filter === `tag:${t.id}` ? 'all' : `tag:${t.id}`)}
+            label="Reminders"
+            icon="bell-outline"
+            selected={filter === 'reminder'}
+            onPress={() => setFilter('reminder')}
           />
-        ))}
-      </ScrollView>
-
-      <GestureScrollView contentContainerStyle={{ paddingBottom: insets.bottom + BAR_HEIGHT + 96 }}>
-        {alarmError ? (
-          <Pressable style={[s.notice, s.noticeBad]} onPress={() => router.push('/setup')} accessibilityRole="button">
-            <Icon name="alert-circle-outline" size={22} c={color.red} />
-            <View style={s.noticeText}>
-              <T v="subMedium">Alarms could not be set on this phone</T>
-              <T v="foot" c={color.ink2}>
-                Tap to see what went wrong
-              </T>
-            </View>
-            <Icon name="chevron-right" size={22} c={color.ink2} />
-          </Pressable>
-        ) : null}
-
-        {hasEngine && missing > 0 ? (
-          <Pressable style={s.notice} onPress={() => router.push('/setup')} accessibilityRole="button">
-            <Icon name="alarm-check" size={22} c={color.ink} />
-            <View style={s.noticeText}>
-              <T v="subMedium">
-                {missing === 1 ? '1 setting is' : `${missing} settings are`} needed so alarms can ring
-              </T>
-              <T v="foot" c={color.ink2}>
-                Tap to fix it in a few seconds
-              </T>
-            </View>
-            <Icon name="chevron-right" size={22} c={color.ink2} />
-          </Pressable>
-        ) : null}
-
-        {updateReady ? (
-          <View style={s.notice}>
-            <Icon name="star-four-points-outline" size={22} c={color.ink} />
-            <View style={s.noticeText}>
-              <T v="subMedium">A new version is ready</T>
-              <T v="foot" c={color.ink2}>
-                Restart to use it
-              </T>
-            </View>
-            <Button
-              label="Restart"
-              kind="secondary"
-              style={s.restart}
-              onPress={() => Updates.reloadAsync().catch(() => {})}
+          {tags.map((t) => (
+            <Chip
+              key={t.id}
+              small
+              label={t.name}
+              dot={t.color}
+              selected={filter === `tag:${t.id}`}
+              onPress={() => setFilter(filter === `tag:${t.id}` ? 'all' : `tag:${t.id}`)}
             />
-          </View>
-        ) : null}
+          ))}
+        </ScrollView>
 
-        {page === 'tasks' ? <TasksView entries={tasks} /> : null}
+        <GestureScrollView contentContainerStyle={{ paddingBottom: insets.bottom + BAR_HEIGHT + 96 }}>
+          {alarmError ? (
+            <Pressable style={[s.notice, s.noticeBad]} onPress={() => router.push('/setup')} accessibilityRole="button">
+              <Icon name="alert-circle-outline" size={22} c={color.red} />
+              <View style={s.noticeText}>
+                <T v="subMedium">Alarms could not be set on this phone</T>
+                <T v="foot" c={color.ink2}>
+                  Tap to see what went wrong
+                </T>
+              </View>
+              <Icon name="chevron-right" size={22} c={color.ink2} />
+            </Pressable>
+          ) : null}
 
-        {page === 'alarms' && items.length === 0 ? (
-          <View style={s.empty}>
-            <Image source={require('../../assets/images/mark.png')} style={s.emptyMark} contentFit="contain" />
-            <T v="headline">No alarms yet</T>
-            <T v="sub" c={color.ink2} style={s.emptyText}>
-              Set one with pre-alarms, or a reminder with daily nudges before it’s due.
-            </T>
-            <Button label="New alarm" icon="plus" onPress={() => create('alarm')} style={s.emptyBtn} />
-          </View>
-        ) : null}
+          {hasEngine && missing > 0 ? (
+            <Pressable style={s.notice} onPress={() => router.push('/setup')} accessibilityRole="button">
+              <Icon name="alarm-check" size={22} c={color.ink} />
+              <View style={s.noticeText}>
+                <T v="subMedium">
+                  {missing === 1 ? '1 setting is' : `${missing} settings are`} needed so alarms can ring
+                </T>
+                <T v="foot" c={color.ink2}>
+                  Tap to fix it in a few seconds
+                </T>
+              </View>
+              <Icon name="chevron-right" size={22} c={color.ink2} />
+            </Pressable>
+          ) : null}
 
-        {(page === 'alarms' ? groups : []).map(({ group, list }) => (
-          <View key={group}>
-            <T v="footMedium" c={group === 'notdone' ? color.red : color.ink2} style={s.groupTitle}>
-              {GROUP_TITLES[group]}
-            </T>
-            {list.map((e) => (
-              <AlarmRow
-                key={e.item.id}
-                entry={e}
-                now={now}
-                skipping={skippingLabel(e.item, new Date(now))}
-                menuRef={rowMenu.ref(e.item.id)}
-                onMenu={() => {
-                  tick();
-                  rowMenu.show(e.item.id);
-                }}
-                onDelete={() => deleteItem(e.item)}
-                tagColor={tags.find((t) => t.id === e.item.tagId)?.color}
-                snoozedUntil={
-                  ring?.snoozed && ring.trigger?.alarmId === e.item.id
-                    ? ring.snoozedUntil
-                    : ring?.ringing && ring.trigger?.alarmId === e.item.id
-                      ? -1
-                      : 0
-                }
-                missedAt={missed[e.item.id]}
-                onToggle={(on) => toggle(e.item.id, on)}
-                onDone={() => markDone(e)}
+          {updateReady ? (
+            <View style={s.notice}>
+              <Icon name="star-four-points-outline" size={22} c={color.ink} />
+              <View style={s.noticeText}>
+                <T v="subMedium">A new version is ready</T>
+                <T v="foot" c={color.ink2}>
+                  Restart to use it
+                </T>
+              </View>
+              <Button
+                label="Restart"
+                kind="secondary"
+                style={s.restart}
+                onPress={() => Updates.reloadAsync().catch(() => {})}
               />
-            ))}
-          </View>
-        ))}
-      </GestureScrollView>
+            </View>
+          ) : null}
 
-      <Pressable
-        ref={addMenu.ref('add')}
-        onPress={() => {
-          bump();
-          addMenu.show('add');
+          {page === 'tasks' ? <TasksView entries={tasks} /> : null}
+
+          {page === 'alarms' && items.length === 0 ? (
+            <View style={s.empty}>
+              <Image source={require('../../assets/images/mark.png')} style={s.emptyMark} contentFit="contain" />
+              <T v="headline">No alarms yet</T>
+              <T v="sub" c={color.ink2} style={s.emptyText}>
+                Set one with pre-alarms, or a reminder with daily nudges before it’s due.
+              </T>
+              <Button label="New alarm" icon="plus" onPress={() => create('alarm')} style={s.emptyBtn} />
+            </View>
+          ) : null}
+
+          {(page === 'alarms' ? groups : []).map(({ group, list }) => (
+            <View key={group}>
+              <T v="footMedium" c={group === 'notdone' ? color.red : color.ink2} style={s.groupTitle}>
+                {GROUP_TITLES[group]}
+              </T>
+              {list.map((e) => (
+                <AlarmRow
+                  key={e.item.id}
+                  entry={e}
+                  now={now}
+                  skipping={skippingLabel(e.item, new Date(now))}
+                  menuRef={rowMenu.ref(e.item.id)}
+                  onMenu={() => {
+                    tick();
+                    rowMenu.show(e.item.id);
+                  }}
+                  onDelete={() => deleteItem(e.item)}
+                  tagColor={tags.find((t) => t.id === e.item.tagId)?.color}
+                  snoozedUntil={
+                    ring?.snoozed && ring.trigger?.alarmId === e.item.id
+                      ? ring.snoozedUntil
+                      : ring?.ringing && ring.trigger?.alarmId === e.item.id
+                        ? -1
+                        : 0
+                  }
+                  missedAt={missed[e.item.id]}
+                  onToggle={(on) => toggle(e.item.id, on)}
+                  onDone={() => markDone(e)}
+                />
+              ))}
+            </View>
+          ))}
+        </GestureScrollView>
+        </>
+      )}
+
+      <AddButton
+        bottom={insets.bottom + BAR_HEIGHT + 16}
+        onPick={(choice) => {
+          if (choice === 'note') router.push({ pathname: '/note', params: { from: PAGE_NAMES[page] } });
+          else create(choice);
         }}
-        accessibilityLabel="New alarm or reminder"
-        accessibilityRole="button"
-        style={({ pressed }) => [s.fab, { bottom: insets.bottom + BAR_HEIGHT + 16 }, pressed && s.fabPressed]}>
-        <Icon name="plus" size={30} c={color.ink} />
-      </Pressable>
-      <BottomBar tabs={PAGES} value={page} onChange={setPage} />
-      <PopupMenu
-        anchor={addMenu.rectFor('add')}
-        plain
-        width={210}
-        options={[
-          { key: 'alarm', label: 'Alarm', icon: 'alarm' },
-          { key: 'reminder', label: 'Reminder', icon: 'bell-outline', iconColor: color.blue },
-        ]}
-        onSelect={(k) => create(k as Kind)}
-        onClose={addMenu.close}
       />
+      <BottomBar tabs={HOME_PAGES} value={page} onChange={setPage} />
       <PopupMenu
         anchor={menuItem ? rowMenu.rectFor(menuItem.id) : null}
         plain
@@ -590,22 +580,6 @@ const s = StyleSheet.create({
   brand: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   mark: { width: 34, height: 34 },
   iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  fab: {
-    position: 'absolute',
-    right: SIDE,
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: color.yellow,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 6,
-    shadowColor: '#1D1B3A',
-    shadowOpacity: 0.22,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-  },
-  fabPressed: { transform: [{ scale: 0.94 }] },
   filtersScroll: { flexGrow: 0 },
   filters: { paddingHorizontal: SIDE, gap: 8, paddingBottom: 10 },
   notice: {

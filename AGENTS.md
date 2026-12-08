@@ -40,6 +40,14 @@ anything that affects the fingerprint (dependencies, package.json scripts, app.j
 config assets, `modules/*/android`). Run EAS CLI as `npx eas-cli@latest <command>`.
 Docs: https://docs.expo.dev/eas/index.md
 
+## The note editor page (this project)
+
+Notes are edited in a web page inside a WebView (TenTap + TipTap). Its source is `editor-web/`
+(own package.json, not part of the app's dependencies); the built page is committed as
+`src/notes/editor/editorHtml.js`. After changing `editor-web/src` or the shared
+`src/notes/editor/protocol.ts`, run `npm --prefix editor-web install` (once) and
+`npm --prefix editor-web run build`, and type-check it with `npx tsc -p editor-web`.
+
 ## Rules
 
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.

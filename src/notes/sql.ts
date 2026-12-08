@@ -1,0 +1,534 @@
+/**
+ * Notes and folders in a database on the phone (expo-sqlite; tests use Node's own SQLite).
+ *
+ * Ready for sync later (Stage 6): every row has a random id and timestamps, deletes are marked
+ * (deleted_at), and notes erased for good leave a tombstone.
+ */
+import type { NoteFont } from './editor/protocol';
+
+export type SqlParam = string | number | null;
+
+/** The few calls the notes code needs, so the phone and the tests can each plug in their SQLite. */
+export interface SqlDb {
+  exec(sql: string): Promise<void>;
+  run(sql: string, params?: SqlParam[]): Promise<void>;
+  all<T>(sql: string, params?: SqlParam[]): Promise<T[]>;
+  get<T>(sql: string, params?: SqlParam[]): Promise<T | null>;
+  tx<T>(fn: () => Promise<T>): Promise<T>;
+}
+
+export const INBOX_ID = 'inbox';
+/** Notes stay in Recently deleted this long. */
+export const KEEP_DELETED_DAYS = 30;
+const DAY_MS = 86_400_000;
+
+export type FolderKind = 'inbox' | 'folder';
+
+export type Folder = {
+  id: string;
+  parentId: string | null;
+  name: string;
+  kind: FolderKind;
+  color: string;
+  favourite: boolean;
+  favOrder: number;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type NoteRow = {
+  id: string;
+  folderId: string;
+  title: string;
+  html: string;
+  text: string;
+  font: NoteFont;
+  tags: string;
+  checks: number;
+  checked: number;
+  pinFolder: boolean;
+  pinHome: boolean;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+};
+
+/** A note in a list: everything but its HTML. */
+export type NoteItem = Omit<NoteRow, 'html'>;
+
+export type NoteDraft = Pick<NoteRow, 'title' | 'html' | 'text' | 'checks' | 'checked'>;
+
+// ── Schema ──────────────────────────────────────────────────────────────────
+
+const SCHEMA_V1 = `
+CREATE TABLE IF NOT EXISTS folders (
+  id TEXT PRIMARY KEY NOT NULL,
+  parent_id TEXT,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'folder',
+  color TEXT NOT NULL DEFAULT '',
+  favourite INTEGER NOT NULL DEFAULT 0,
+  fav_order REAL NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS notes (
+  seq INTEGER PRIMARY KEY,
+  id TEXT NOT NULL UNIQUE,
+  folder_id TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  html TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL DEFAULT '',
+  font TEXT NOT NULL DEFAULT 'sans',
+  tags TEXT NOT NULL DEFAULT '',
+  checks INTEGER NOT NULL DEFAULT 0,
+  checked INTEGER NOT NULL DEFAULT 0,
+  pin_folder INTEGER NOT NULL DEFAULT 0,
+  pin_home INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS notes_by_folder ON notes (folder_id, deleted_at, updated_at);
+CREATE TABLE IF NOT EXISTS tombstones (
+  id TEXT PRIMARY KEY NOT NULL,
+  kind TEXT NOT NULL,
+  deleted_at INTEGER NOT NULL
+);
+`;
+
+/** The search index. Kept apart: an SQLite built without FTS5 still keeps notes (search then scans). */
+const SEARCH_INDEX = `
+CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
+  title, text, tags,
+  content='notes', content_rowid='seq',
+  tokenize='unicode61 remove_diacritics 2', prefix='2 3'
+);
+CREATE TRIGGER IF NOT EXISTS notes_fts_insert AFTER INSERT ON notes BEGIN
+  INSERT INTO notes_fts (rowid, title, text, tags) VALUES (new.seq, new.title, new.text, new.tags);
+END;
+CREATE TRIGGER IF NOT EXISTS notes_fts_delete AFTER DELETE ON notes BEGIN
+  INSERT INTO notes_fts (notes_fts, rowid, title, text, tags) VALUES ('delete', old.seq, old.title, old.text, old.tags);
+END;
+CREATE TRIGGER IF NOT EXISTS notes_fts_update AFTER UPDATE OF title, text, tags ON notes BEGIN
+  INSERT INTO notes_fts (notes_fts, rowid, title, text, tags) VALUES ('delete', old.seq, old.title, old.text, old.tags);
+  INSERT INTO notes_fts (rowid, title, text, tags) VALUES (new.seq, new.title, new.text, new.tags);
+END;
+`;
+
+/** Brings an empty or older database up to date, and makes sure Inbox exists. */
+export async function migrate(db: SqlDb, now: number = Date.now()): Promise<void> {
+  const row = await db.get<{ user_version: number }>('PRAGMA user_version');
+  const version = row?.user_version ?? 0;
+  if (version < 1) {
+    await db.tx(async () => {
+      await db.exec(SCHEMA_V1);
+      await db.exec('PRAGMA user_version = 1');
+    });
+  }
+  if (!(await hasSearchIndex(db))) {
+    try {
+      await db.exec(SEARCH_INDEX);
+      await db.run("INSERT INTO notes_fts (notes_fts) VALUES ('rebuild')");
+    } catch {
+      // No FTS5 in this SQLite: search falls back to scanning.
+    }
+  }
+  await db.run(
+    `INSERT OR IGNORE INTO folders (id, parent_id, name, kind, color, favourite, fav_order, created_at, updated_at)
+     VALUES (?, NULL, 'Inbox', 'inbox', '#FFC93D', 1, 0, ?, ?)`,
+    [INBOX_ID, now, now]
+  );
+}
+
+export async function hasSearchIndex(db: SqlDb): Promise<boolean> {
+  const row = await db.get<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'notes_fts'");
+  return !!row;
+}
+
+// ── Rows to objects ─────────────────────────────────────────────────────────
+
+type FolderSql = {
+  id: string;
+  parent_id: string | null;
+  name: string;
+  kind: string;
+  color: string;
+  favourite: number;
+  fav_order: number;
+  created_at: number;
+  updated_at: number;
+};
+
+type NoteSql = {
+  id: string;
+  folder_id: string;
+  title: string;
+  html?: string;
+  text: string;
+  font: string;
+  tags: string;
+  checks: number;
+  checked: number;
+  pin_folder: number;
+  pin_home: number;
+  created_at: number;
+  updated_at: number;
+  deleted_at: number | null;
+};
+
+const FONTS: readonly NoteFont[] = ['sans', 'serif', 'mono'];
+
+function toFolder(r: FolderSql): Folder {
+  return {
+    id: r.id,
+    parentId: r.parent_id,
+    name: r.name,
+    kind: r.kind === 'inbox' ? 'inbox' : 'folder',
+    color: r.color,
+    favourite: !!r.favourite,
+    favOrder: r.fav_order,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+function toItem(r: NoteSql): NoteItem {
+  return {
+    id: r.id,
+    folderId: r.folder_id,
+    title: r.title,
+    text: r.text,
+    font: FONTS.includes(r.font as NoteFont) ? (r.font as NoteFont) : 'sans',
+    tags: r.tags,
+    checks: r.checks,
+    checked: r.checked,
+    pinFolder: !!r.pin_folder,
+    pinHome: !!r.pin_home,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    deletedAt: r.deleted_at,
+  };
+}
+
+function toNote(r: NoteSql): NoteRow {
+  return { ...toItem(r), html: r.html ?? '' };
+}
+
+const ITEM_COLUMNS =
+  'id, folder_id, title, text, font, tags, checks, checked, pin_folder, pin_home, created_at, updated_at, deleted_at';
+
+// ── Folders ─────────────────────────────────────────────────────────────────
+
+/** Colours new folders take in turn. */
+export const FOLDER_COLORS = ['#3F80FF', '#E0784A', '#27A567', '#8E6BD8', '#E5484D', '#14A3A3', '#26245E', '#E8A800'];
+
+export async function listFolders(db: SqlDb): Promise<Folder[]> {
+  const rows = await db.all<FolderSql>('SELECT * FROM folders WHERE deleted_at IS NULL');
+  return rows.map(toFolder);
+}
+
+export async function createFolder(
+  db: SqlDb,
+  name: string,
+  parentId: string | null,
+  id: string,
+  now: number = Date.now()
+): Promise<Folder> {
+  const clean = name.trim().slice(0, 80) || 'New folder';
+  const count = await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM folders');
+  const color = FOLDER_COLORS[(count?.n ?? 0) % FOLDER_COLORS.length];
+  await db.run(
+    `INSERT INTO folders (id, parent_id, name, kind, color, favourite, fav_order, created_at, updated_at)
+     VALUES (?, ?, ?, 'folder', ?, 0, 0, ?, ?)`,
+    [id, parentId, clean, color, now, now]
+  );
+  return { id, parentId, name: clean, kind: 'folder', color, favourite: false, favOrder: 0, createdAt: now, updatedAt: now };
+}
+
+export async function renameFolder(db: SqlDb, id: string, name: string, now: number = Date.now()): Promise<void> {
+  const clean = name.trim().slice(0, 80);
+  if (!clean || id === INBOX_ID) return;
+  await db.run('UPDATE folders SET name = ?, updated_at = ? WHERE id = ?', [clean, now, id]);
+}
+
+/** Every folder ever made, deleted ones included (to name where a deleted note came from). */
+export async function listAllFolders(db: SqlDb): Promise<(Folder & { deleted: boolean })[]> {
+  const rows = await db.all<FolderSql & { deleted_at: number | null }>('SELECT * FROM folders');
+  return rows.map((r) => ({ ...toFolder(r), deleted: r.deleted_at !== null }));
+}
+
+export type FolderDeletion = { folders: string[]; notes: string[]; at: number };
+
+/**
+ * Deletes a folder with the folders inside it. Their notes go to Recently deleted (30 days);
+ * the returned record undoes it all.
+ */
+export async function deleteFolder(db: SqlDb, id: string, now: number = Date.now()): Promise<FolderDeletion> {
+  const none = { folders: [], notes: [], at: now };
+  if (id === INBOX_ID) return none;
+  const all = await listFolders(db);
+  if (!all.some((f) => f.id === id)) return none;
+  const ids = [id];
+  for (let i = 0; i < ids.length; i++) {
+    for (const f of all) if (f.parentId === ids[i] && !ids.includes(f.id)) ids.push(f.id);
+  }
+  const marks = ids.map(() => '?').join(', ');
+  const notes = (
+    await db.all<{ id: string }>(`SELECT id FROM notes WHERE deleted_at IS NULL AND folder_id IN (${marks})`, ids)
+  ).map((r) => r.id);
+  await db.tx(async () => {
+    await db.run(`UPDATE folders SET deleted_at = ?, updated_at = ? WHERE id IN (${marks})`, [now, now, ...ids]);
+    await trashNotes(db, notes, now);
+  });
+  return { folders: ids, notes, at: now };
+}
+
+export async function undoDeleteFolder(db: SqlDb, done: FolderDeletion): Promise<void> {
+  if (done.folders.length === 0) return;
+  const fm = done.folders.map(() => '?').join(', ');
+  await db.tx(async () => {
+    await db.run(`UPDATE folders SET deleted_at = NULL WHERE id IN (${fm})`, done.folders);
+    if (done.notes.length) {
+      const nm = done.notes.map(() => '?').join(', ');
+      await db.run(`UPDATE notes SET deleted_at = NULL WHERE deleted_at = ? AND id IN (${nm})`, [done.at, ...done.notes]);
+    }
+  });
+}
+
+/** Notes in each folder, not counting Recently deleted. */
+export async function folderCounts(db: SqlDb): Promise<Record<string, number>> {
+  const rows = await db.all<{ folder_id: string; n: number }>(
+    'SELECT folder_id, COUNT(*) AS n FROM notes WHERE deleted_at IS NULL GROUP BY folder_id'
+  );
+  const out: Record<string, number> = {};
+  for (const r of rows) out[r.folder_id] = r.n;
+  return out;
+}
+
+// ── Notes ───────────────────────────────────────────────────────────────────
+
+/** Every #word with a letter in it, lowercased, once each: "#Habits #habits #1" → "habits". */
+export function tagsOf(text: string): string {
+  const found = new Set<string>();
+  for (const m of text.matchAll(/(^|[^\p{L}\p{M}\p{N}_&])#([\p{L}\p{M}\p{N}_-]*\p{L}[\p{L}\p{M}\p{N}_-]*)/gu)) {
+    found.add(m[2].toLowerCase());
+  }
+  return [...found].join(' ');
+}
+
+export function isEmptyDraft(d: Pick<NoteDraft, 'title' | 'text' | 'checks'>): boolean {
+  return !d.title.trim() && !d.text.trim() && d.checks === 0;
+}
+
+/** Notes in these folders, newest edit first, not counting Recently deleted. */
+export async function listNotes(db: SqlDb, folderIds: string[]): Promise<NoteItem[]> {
+  if (folderIds.length === 0) return [];
+  const marks = folderIds.map(() => '?').join(', ');
+  const rows = await db.all<NoteSql>(
+    `SELECT ${ITEM_COLUMNS} FROM notes WHERE deleted_at IS NULL AND folder_id IN (${marks}) ORDER BY updated_at DESC`,
+    folderIds
+  );
+  return rows.map(toItem);
+}
+
+export async function listPinnedHome(db: SqlDb): Promise<NoteItem[]> {
+  const rows = await db.all<NoteSql>(
+    `SELECT ${ITEM_COLUMNS} FROM notes WHERE deleted_at IS NULL AND pin_home = 1 ORDER BY updated_at DESC`
+  );
+  return rows.map(toItem);
+}
+
+export async function getNote(db: SqlDb, id: string): Promise<NoteRow | null> {
+  const row = await db.get<NoteSql>('SELECT * FROM notes WHERE id = ?', [id]);
+  return row ? toNote(row) : null;
+}
+
+export async function createNote(
+  db: SqlDb,
+  note: NoteDraft & { id: string; folderId: string; font: NoteFont },
+  now: number = Date.now()
+): Promise<void> {
+  await db.run(
+    `INSERT INTO notes (id, folder_id, title, html, text, font, tags, checks, checked, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      note.id,
+      note.folderId,
+      note.title,
+      note.html,
+      note.text,
+      note.font,
+      tagsOf(`${note.title}\n${note.text}`),
+      note.checks,
+      note.checked,
+      now,
+      now,
+    ]
+  );
+}
+
+/** New text for a note. The edit time only moves when something actually changed. */
+export async function saveNote(db: SqlDb, id: string, draft: NoteDraft, now: number = Date.now()): Promise<boolean> {
+  const old = await db.get<NoteSql>('SELECT title, html, text, checks, checked FROM notes WHERE id = ?', [id]);
+  if (!old) return false;
+  if (
+    old.title === draft.title &&
+    old.html === draft.html &&
+    old.text === draft.text &&
+    old.checks === draft.checks &&
+    old.checked === draft.checked
+  ) {
+    return false;
+  }
+  await db.run(
+    'UPDATE notes SET title = ?, html = ?, text = ?, tags = ?, checks = ?, checked = ?, updated_at = ? WHERE id = ?',
+    [draft.title, draft.html, draft.text, tagsOf(`${draft.title}\n${draft.text}`), draft.checks, draft.checked, now, id]
+  );
+  return true;
+}
+
+export async function setNoteFont(db: SqlDb, id: string, font: NoteFont): Promise<void> {
+  await db.run('UPDATE notes SET font = ? WHERE id = ?', [font, id]);
+}
+
+export async function moveNotes(db: SqlDb, ids: string[], folderId: string): Promise<void> {
+  if (ids.length === 0) return;
+  const marks = ids.map(() => '?').join(', ');
+  await db.run(`UPDATE notes SET folder_id = ? WHERE id IN (${marks})`, [folderId, ...ids]);
+}
+
+export async function setPins(db: SqlDb, id: string, pins: { folder?: boolean; home?: boolean }): Promise<void> {
+  if (pins.folder !== undefined) await db.run('UPDATE notes SET pin_folder = ? WHERE id = ?', [pins.folder ? 1 : 0, id]);
+  if (pins.home !== undefined) await db.run('UPDATE notes SET pin_home = ? WHERE id = ?', [pins.home ? 1 : 0, id]);
+}
+
+// ── Recently deleted ────────────────────────────────────────────────────────
+
+export async function trashNotes(db: SqlDb, ids: string[], now: number = Date.now()): Promise<void> {
+  if (ids.length === 0) return;
+  const marks = ids.map(() => '?').join(', ');
+  await db.run(`UPDATE notes SET deleted_at = ? WHERE id IN (${marks}) AND deleted_at IS NULL`, [now, ...ids]);
+}
+
+/** Back to their folders; a note whose folder is gone goes to Inbox. Returns where each went. */
+export async function recoverNotes(db: SqlDb, ids: string[]): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  if (ids.length === 0) return out;
+  const live = new Set((await listFolders(db)).map((f) => f.id));
+  await db.tx(async () => {
+    for (const id of ids) {
+      const row = await db.get<{ folder_id: string }>('SELECT folder_id FROM notes WHERE id = ?', [id]);
+      if (!row) continue;
+      const folder = live.has(row.folder_id) ? row.folder_id : INBOX_ID;
+      await db.run('UPDATE notes SET deleted_at = NULL, folder_id = ? WHERE id = ?', [folder, id]);
+      out[id] = folder;
+    }
+  });
+  return out;
+}
+
+/** Erased for good. A tombstone remembers it, so sync can erase it elsewhere too. */
+export async function purgeNotes(db: SqlDb, ids: string[], now: number = Date.now()): Promise<void> {
+  if (ids.length === 0) return;
+  await db.tx(async () => {
+    for (const id of ids) {
+      await db.run('DELETE FROM notes WHERE id = ?', [id]);
+      await db.run("INSERT OR REPLACE INTO tombstones (id, kind, deleted_at) VALUES (?, 'note', ?)", [id, now]);
+    }
+  });
+}
+
+/** Erases notes that waited in Recently deleted for 30 days. Returns how many. */
+export async function purgeExpired(db: SqlDb, now: number = Date.now()): Promise<number> {
+  const rows = await db.all<{ id: string }>('SELECT id FROM notes WHERE deleted_at IS NOT NULL AND deleted_at <= ?', [
+    now - KEEP_DELETED_DAYS * DAY_MS,
+  ]);
+  await purgeNotes(
+    db,
+    rows.map((r) => r.id),
+    now
+  );
+  return rows.length;
+}
+
+export async function listDeleted(db: SqlDb): Promise<NoteItem[]> {
+  const rows = await db.all<NoteSql>(
+    `SELECT ${ITEM_COLUMNS} FROM notes WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC`
+  );
+  return rows.map(toItem);
+}
+
+/** Whole days left before a deleted note is erased (at least 1 while it is still there). */
+export function daysLeft(deletedAt: number, now: number = Date.now()): number {
+  const left = KEEP_DELETED_DAYS - Math.floor((now - deletedAt) / DAY_MS);
+  return Math.max(1, Math.min(KEEP_DELETED_DAYS, left));
+}
+
+// ── Backups ─────────────────────────────────────────────────────────────────
+
+export type NotesBackup = { folders: Folder[]; notes: NoteRow[] };
+
+/** Everything, Recently deleted included. */
+export async function exportAll(db: SqlDb): Promise<NotesBackup> {
+  const folders = (await db.all<FolderSql>('SELECT * FROM folders WHERE deleted_at IS NULL')).map(toFolder);
+  const notes = (await db.all<NoteSql>('SELECT * FROM notes')).map(toNote);
+  return { folders, notes };
+}
+
+/**
+ * Adds a backup's folders and notes. Nothing made since is lost: a note that exists here and
+ * was edited later than the backup's copy is kept as it is. Returns how many notes came in.
+ */
+export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number> {
+  let added = 0;
+  await db.tx(async () => {
+    for (const f of backup.folders) {
+      if (f.id === INBOX_ID) continue;
+      await db.run(
+        `INSERT INTO folders (id, parent_id, name, kind, color, favourite, fav_order, created_at, updated_at)
+         VALUES (?, ?, ?, 'folder', ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           parent_id = excluded.parent_id, name = excluded.name, color = excluded.color,
+           favourite = excluded.favourite, fav_order = excluded.fav_order,
+           updated_at = excluded.updated_at, deleted_at = NULL
+         WHERE excluded.updated_at > folders.updated_at OR folders.deleted_at IS NOT NULL`,
+        [f.id, f.parentId, f.name, f.color, f.favourite ? 1 : 0, f.favOrder, f.createdAt, f.updatedAt]
+      );
+    }
+    const folders = new Set((await listFolders(db)).map((f) => f.id));
+    for (const n of backup.notes) {
+      const here = await db.get<{ updated_at: number }>('SELECT updated_at FROM notes WHERE id = ?', [n.id]);
+      if (here && here.updated_at >= n.updatedAt) continue;
+      const folderId = folders.has(n.folderId) ? n.folderId : INBOX_ID;
+      await db.run(
+        `INSERT INTO notes (id, folder_id, title, html, text, font, tags, checks, checked, pin_folder, pin_home, created_at, updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           folder_id = excluded.folder_id, title = excluded.title, html = excluded.html, text = excluded.text,
+           font = excluded.font, tags = excluded.tags, checks = excluded.checks, checked = excluded.checked,
+           pin_folder = excluded.pin_folder, pin_home = excluded.pin_home,
+           updated_at = excluded.updated_at, deleted_at = excluded.deleted_at`,
+        [
+          n.id,
+          folderId,
+          n.title,
+          n.html,
+          n.text,
+          n.font,
+          tagsOf(`${n.title}\n${n.text}`),
+          n.checks,
+          n.checked,
+          n.pinFolder ? 1 : 0,
+          n.pinHome ? 1 : 0,
+          n.createdAt,
+          n.updatedAt,
+          n.deletedAt,
+        ]
+      );
+      added += 1;
+    }
+  });
+  return added;
+}

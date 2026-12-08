@@ -29,7 +29,18 @@ Everything 1b–1d needs natively is already in the 1a APK, so those stay quick 
 Status 8 Dec: 1a–1c shipped and checked; description editor fixes in quick updates 7–11; 1d and
 ringing screens v2 in quick update 12, timeline change in quick update 13, all checked by Darshit.
 Stage 2 APK built 8 Dec (see `next-build.md` → Stage 2 tests); it also carries the hanging indent for
-wrapped point lines in the description.
+wrapped point lines in the description. Darshit picked the web editor; voice is fine in English.
+
+### Stage 3 in three quick updates (agreed 8 Dec; everything native is already in the Stage 2 APK)
+
+| Part | What |
+|---|---|
+| 3a Write | Notes tab, + card on every page, Notes home, folders, Inbox, new and full note with our own editor page, Format panel, Recently deleted, notes in backups |
+| 3b Organise | Swipe to move, hold for a menu, select several, pin (folder / Notes home), favourite tiles, side panel |
+| 3c Find | Search (words, word starts) with Folder, Date, Has and Tags filters |
+
+Status 8 Dec: 3a built, quick update pending Darshit's check. The note editor page is built from
+`editor-web/` (`npm --prefix editor-web run build`); its output is committed, CI does not build it.
 
 Later, not designed yet: home-screen widgets, energy check-ins and zones, revision cards,
 Google Calendar, iPhone and web.

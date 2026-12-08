@@ -183,4 +183,46 @@ test('counts line reads naturally', () => {
   assert.equal(countsLine({ items: [], tags: [], sliderHint: { alarm: true, pre: true } }), '0 alarms · 0 reminders · 0 tags');
 });
 
+test('notes and folders travel in the backup; broken ones are left out; old backups have none', () => {
+  const data: BackupData = {
+    ...sample(),
+    notes: {
+      folders: [
+        { id: 'inbox', parentId: null, name: 'Inbox', kind: 'inbox', color: '#FFC93D', favourite: true, favOrder: 0, createdAt: 1, updatedAt: 1 },
+        { id: 'p', parentId: null, name: 'Philosophy', kind: 'folder', color: '#3F80FF', favourite: false, favOrder: 0, createdAt: 2, updatedAt: 2 },
+      ],
+      notes: [
+        {
+          id: 'n1',
+          folderId: 'p',
+          title: 'Is discipline a skill?',
+          html: '<p>Mostly a habit</p>',
+          text: 'Mostly a habit',
+          font: 'serif',
+          tags: '',
+          checks: 0,
+          checked: 0,
+          pinFolder: true,
+          pinHome: false,
+          createdAt: 5,
+          updatedAt: 6,
+          deletedAt: null,
+        },
+      ],
+    },
+  };
+  const text = makeBackup(data, NOW);
+  const broken = text.replace('"notes":[{', '"notes":[{"id":""},{');
+  const parsed = parseBackup(broken);
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.deepEqual(parsed.data.notes, data.notes);
+  assert.equal(parsed.skipped, 1);
+  assert.equal(countsLine(parsed.data), '1 alarm · 1 reminder · 1 tag · 1 note · 1 folder');
+  const old = JSON.parse(makeBackup(sample(), NOW));
+  old.version = 1;
+  const parsedOld = parseBackup(JSON.stringify(old));
+  assert.equal(parsedOld.ok && parsedOld.data.notes, undefined);
+});
+
 console.log(`backup tests: ${passed} passed`);

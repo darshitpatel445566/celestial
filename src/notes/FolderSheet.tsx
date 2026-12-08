@@ -1,0 +1,324 @@
+import { useMemo, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { tick } from '../lib/haptics';
+import { appStorage } from '../lib/storage';
+import { Icon } from '../ui/Icon';
+import { T } from '../ui/Text';
+import { color, font, SIDE } from '../ui/theme';
+import { depthOf, folderPath, folderTree, MAX_FOLDER_DEPTH } from './model';
+import { folderIcon, GOLD_TEXT } from './rows';
+import type { Folder } from './sql';
+
+const RECENT_KEY = 'notes.recentFolders';
+
+function recentIds(): string[] {
+  try {
+    const raw = appStorage.getItem(RECENT_KEY);
+    const list = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Remembers the last folders notes went to, for the Recent list. */
+export function rememberFolder(id: string) {
+  const next = [id, ...recentIds().filter((x) => x !== id)].slice(0, 3);
+  appStorage.setItem(RECENT_KEY, JSON.stringify(next));
+}
+
+/**
+ * Pick a folder (moving a note, or where a new note saves): find by name, recent ones, then all
+ * of them with subfolders under their parents, and "New folder" at the bottom.
+ */
+export function FolderSheet({
+  visible,
+  title,
+  folders,
+  current,
+  onPick,
+  onNewFolder,
+  onClose,
+}: {
+  visible: boolean;
+  title: string;
+  folders: Folder[];
+  /** Shown with a tick */
+  current?: string;
+  onPick: (folderId: string) => void;
+  /** Opens the New folder sheet; the new folder is picked once made */
+  onNewFolder: () => void;
+  onClose: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const [query, setQuery] = useState('');
+  const tree = useMemo(() => folderTree(folders), [folders]);
+  const q = query.trim().toLowerCase();
+  const found = q ? tree.filter((l) => l.folder.name.toLowerCase().includes(q)) : tree;
+  const recent = q
+    ? []
+    : recentIds()
+        .map((id) => folders.find((f) => f.id === id))
+        .filter((f): f is Folder => !!f)
+        .slice(0, 2);
+
+  const pick = (id: string) => {
+    tick();
+    rememberFolder(id);
+    setQuery('');
+    onPick(id);
+  };
+
+  const row = (key: string, f: Folder, label: string, depth: number) => (
+    <Pressable
+      key={key}
+      onPress={() => pick(f.id)}
+      style={({ pressed }) => [s.row, { paddingLeft: SIDE + depth * 32 }, pressed && s.pressed]}
+      accessibilityRole="button"
+      accessibilityState={{ selected: f.id === current }}>
+      <Icon name={folderIcon(f)} size={21} c={color.yellowDeep} />
+      <T v="body" style={s.flex} numberOfLines={1}>
+        {label}
+      </T>
+      {f.id === current ? <Icon name="check" size={20} c={GOLD_TEXT} /> : null}
+    </Pressable>
+  );
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Close" />
+      <View style={[s.sheet, { paddingBottom: insets.bottom + 8 }]}>
+        <View style={s.head}>
+          <T v="headline" numberOfLines={1} style={s.flex}>
+            {title}
+          </T>
+          <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button">
+            <T v="body" c={GOLD_TEXT}>
+              Cancel
+            </T>
+          </Pressable>
+        </View>
+        <View style={s.search}>
+          <Icon name="magnify" size={20} c={color.ink2} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Find a folder"
+            placeholderTextColor={color.ink2}
+            style={s.input}
+            autoCorrect={false}
+            returnKeyType="search"
+          />
+        </View>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.list}>
+          {recent.length ? (
+            <>
+              <T v="footMedium" c={color.ink2} style={s.label}>
+                Recent
+              </T>
+              {recent.map((f) => row(`r-${f.id}`, f, folderPath(folders, f.id), 0))}
+              <T v="footMedium" c={color.ink2} style={s.label}>
+                All folders
+              </T>
+            </>
+          ) : null}
+          {found.map((l) => row(l.folder.id, l.folder, l.folder.name, q ? 0 : l.depth))}
+          {q && found.length === 0 ? (
+            <T v="sub" c={color.ink2} style={s.none}>
+              No folder called “{query.trim()}”.
+            </T>
+          ) : null}
+          <Pressable
+            onPress={() => {
+              tick();
+              onNewFolder();
+            }}
+            style={({ pressed }) => [s.row, pressed && s.pressed]}
+            accessibilityRole="button">
+            <Icon name="folder-plus-outline" size={21} c={GOLD_TEXT} />
+            <T v="body" c={GOLD_TEXT} style={s.flex}>
+              New folder
+            </T>
+          </Pressable>
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+/**
+ * Name a folder: a new one (inside `parent` when given, three levels at most), or a new name for
+ * one (`initial`; leave that folder out of `folders` so its own name isn't "taken").
+ */
+export function NewFolderSheet({
+  visible,
+  folders,
+  parent,
+  title = 'New folder',
+  button = 'Make folder',
+  initial = '',
+  onCreate,
+  onClose,
+}: {
+  visible: boolean;
+  folders: Folder[];
+  parent?: string | null;
+  title?: string;
+  button?: string;
+  initial?: string;
+  onCreate: (name: string, parentId: string | null) => void;
+  onClose: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const [name, setName] = useState(initial);
+  // Fresh each time it opens.
+  const [shown, setShown] = useState(visible);
+  if (visible !== shown) {
+    setShown(visible);
+    if (visible) setName(initial);
+  }
+  const inside = parent && parent !== 'inbox' && depthOf(folders, parent) < MAX_FOLDER_DEPTH ? parent : null;
+  const clean = name.trim();
+  const taken = folders.some(
+    (f) => (f.parentId ?? null) === inside && f.name.trim().toLowerCase() === clean.toLowerCase()
+  );
+  const create = () => {
+    if (!clean || taken) return;
+    if (clean === initial.trim()) {
+      onClose();
+      return;
+    }
+    tick();
+    onCreate(clean, inside);
+    setName('');
+  };
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Close" />
+      {/* Near the top, so the keyboard never covers it. */}
+      <View style={[s.dialog, { top: insets.top + 72 }]}>
+        <View style={s.head}>
+          <T v="headline">{title}</T>
+          <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button">
+            <T v="body" c={GOLD_TEXT}>
+              Cancel
+            </T>
+          </Pressable>
+        </View>
+        {inside ? (
+          <T v="foot" c={color.ink2} style={s.where}>
+            Inside {folderPath(folders, inside)}
+          </T>
+        ) : null}
+        <TextInput
+          value={name}
+          onChangeText={setName}
+          placeholder="Name"
+          placeholderTextColor={color.ink3}
+          style={s.nameInput}
+          autoFocus
+          maxLength={80}
+          returnKeyType="done"
+          onSubmitEditing={create}
+        />
+        {taken ? (
+          <T v="foot" c={color.red} style={s.where}>
+            There is already a folder called “{clean}” here.
+          </T>
+        ) : null}
+        <Pressable
+          onPress={create}
+          disabled={!clean || taken}
+          style={({ pressed }) => [s.make, (!clean || taken) && s.off, pressed && s.makePressed]}
+          accessibilityRole="button">
+          <T v="headline">{button}</T>
+        </Pressable>
+      </View>
+    </Modal>
+  );
+}
+
+const s = StyleSheet.create({
+  flex: { flex: 1 },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(29,27,58,0.32)' },
+  sheet: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    maxHeight: '86%',
+    backgroundColor: color.bg,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    overflow: 'hidden',
+  },
+  dialog: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    paddingBottom: 16,
+    backgroundColor: color.bg,
+    borderRadius: 22,
+    overflow: 'hidden',
+    elevation: 8,
+  },
+  head: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: SIDE,
+    backgroundColor: color.fillStrong,
+  },
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 42,
+    marginHorizontal: SIDE,
+    marginTop: 12,
+    marginBottom: 4,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: color.fill,
+  },
+  input: { flex: 1, fontFamily: font.regular, fontSize: 16, color: color.ink, paddingVertical: 0 },
+  list: { paddingBottom: 12 },
+  label: { paddingHorizontal: SIDE, paddingTop: 14, paddingBottom: 4 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 50,
+    paddingHorizontal: SIDE,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: color.line,
+  },
+  pressed: { backgroundColor: color.fill },
+  none: { paddingHorizontal: SIDE, paddingVertical: 14 },
+  where: { paddingHorizontal: SIDE, paddingTop: 10 },
+  nameInput: {
+    marginHorizontal: SIDE,
+    marginTop: 14,
+    height: 50,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: color.fill,
+    fontFamily: font.regular,
+    fontSize: 17,
+    color: color.ink,
+  },
+  make: {
+    marginHorizontal: SIDE,
+    marginTop: 16,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: color.yellow,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  makePressed: { backgroundColor: color.yellowDeep },
+  off: { opacity: 0.4 },
+});

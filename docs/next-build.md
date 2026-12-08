@@ -191,3 +191,43 @@ editor feels right and whether the voice text is usable; Notes (Stage 3) is buil
   the text is only used until the first report, and in the browser preview). If the text box needs
   more height than React Native measured, it is kept tall enough. Off switch: `NATIVE_POINTS` in
   `src/editor/Checklist.tsx`.
+- Results (8 Dec): the web editor won ("much better", with fixes listed under Stage 3). Voice is good
+  in English (India); in Hindi + English mode, English words come out as Roman Hindi (the phone's
+  language switching doesn't seem to work on his phone). Parked for Stage 4 (voice notes).
+
+## Notes, Stage 3a "Write" — built 8 Dec (quick update, no new APK)
+Follows the finalized "Celestial Notes wireframe" (v2 UI page). Agreed 8 Dec: + → Note starts in
+the folder it was made in (Inbox elsewhere), changeable from the folder chip; undo and redo sit in
+the editor bar; the Format panel's font is for the whole note; three quick updates (Write,
+Organise, Find).
+- Bottom bar: Alarms | Tasks | Notes. The + on every page (and in a note's editor bar) opens the
+  designed card: Note ("Lands in Inbox" or the folder), Reminder, Alarm.
+- Notes home: Folders (Inbox, then A–Z; the arrow opens subfolders in place), New folder, Recently
+  deleted, counts include notes in subfolders.
+- Folder screen (Inbox too): subfolders, then notes grouped Pinned / Today / Yesterday / Previous 7
+  days (Inbox: weekday names) / Previous 30 days / months / years, newest edit first; notes in
+  subfolders show with their path. ⋯: New subfolder (3 levels at most), Rename, Delete folder (asks;
+  notes go to Recently deleted; Undo). The bottom bar stays.
+- Note screen: date of the last change, Title (the first line of the editor), the folder chip, the
+  text. Saves 0.4 s after typing stops and before leaving; an empty note is never kept; a new note
+  says "Saved in …" on the way out. ⋯: Move to folder, Share, Delete (Recently deleted, Undo).
+  Done appears while typing.
+- Editor (our own page for TenTap, built from `editor-web/`, output committed as
+  `src/notes/editor/editorHtml.js`; rebuild with `npm --prefix editor-web run build`):
+  fits the screen width; Title / Heading / Subheading / Body; B I U S; bullets, numbers, dashes,
+  checklists, nested (1. → a. → i., • → ◦ → ▪); swipe a point right / left to indent / outdent
+  (Tab / Shift+Tab on a keyboard); list lines spaced like normal lines; typing shortcuts ("- ", "* ",
+  "1. ", "[] ", "# ", "## ", "### "); ticking a box never opens the keyboard; links open when
+  tapped while not typing; Inter, Serif or Mono for the whole note.
+- Editor bar: Aa · checklist · undo · redo · +. Aa puts the Format panel where the keyboard was (same
+  height; the selected words stay highlighted); a tap in the text brings the keyboard back.
+- Recently deleted: days left (red from 3), from which folder; tap → Recover to its folder (Inbox if
+  the folder is gone) or Delete now (asks). Erased for good after 30 days.
+- Database: `notes.db` (expo-sqlite): folders, notes (HTML + plain text), a search index (FTS5),
+  tombstones for erased notes; random ids, timestamps and soft deletes for Stage 6 sync. Logic in
+  `src/notes/sql.ts` and `src/notes/model.ts`, tested with Node's SQLite in `tests/notes.test.ts`.
+- Backups (version 2) carry notes and folders. Restore replaces alarms and reminders (with undo) and
+  adds notes: none of yours is removed, and a note edited since the backup keeps your text.
+- Later: 3b Organise (swipe to move, hold menu, select several, pin, favourites, side panel), 3c Find
+  (search with filters and tags). Table, templates, attachments, voice, links and reminders from
+  notes come with Stages 4–5.

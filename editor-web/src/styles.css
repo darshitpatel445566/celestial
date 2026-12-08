@@ -1,0 +1,343 @@
+/* The note page: the app's colours and the sizes of the finalized Notes design. */
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: #ffffff;
+  color: #1d1b3a;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  overflow: hidden;
+}
+
+html.font-sans .page {
+  font-family: Inter, 'Noto Sans', 'Noto Sans Devanagari', sans-serif;
+}
+
+html.font-serif .page {
+  font-family: 'Noto Serif', Georgia, 'Noto Serif Devanagari', serif;
+}
+
+html.font-mono .page {
+  font-family: 'Roboto Mono', 'Droid Sans Mono', monospace;
+}
+
+#root {
+  position: absolute;
+  inset: 0;
+}
+
+/* One scroller for the whole note, never wider than the screen. */
+.page {
+  position: absolute;
+  inset: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 0 20px 48px;
+  display: flex;
+  flex-direction: column;
+}
+
+.date {
+  margin: 2px 0 0;
+  text-align: center;
+  font: 400 12px/16px Inter, sans-serif;
+  color: #6b6982;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ProseMirror {
+  flex: 1;
+  min-width: 0;
+  outline: none;
+  font-size: 17px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  caret-color: #1d1b3a;
+  padding-bottom: 24px;
+}
+
+.ProseMirror:focus {
+  outline: none;
+}
+
+.ProseMirror img,
+.ProseMirror table {
+  max-width: 100%;
+}
+
+/* The note's title, then the folder chip. */
+.ProseMirror .note-title {
+  margin: 10px 0 0;
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 600;
+  letter-spacing: -0.4px;
+}
+
+.chip-row {
+  margin: 8px 0 14px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.chip {
+  height: 30px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 15px;
+  background: #f4f4f7;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 13px/1 Inter, sans-serif;
+  color: #1d1b3a;
+  max-width: 100%;
+}
+
+.chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Text: lines sit close, the way they do in a notebook. */
+.ProseMirror p {
+  margin: 0;
+}
+
+.ProseMirror h1:not(.note-title) {
+  margin: 20px 0 4px;
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+}
+
+.ProseMirror h2 {
+  margin: 18px 0 2px;
+  font-size: 19px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.ProseMirror h3 {
+  margin: 14px 0 2px;
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.chip-row + h1,
+.chip-row + h2,
+.chip-row + h3 {
+  margin-top: 0 !important;
+}
+
+.ProseMirror strong {
+  font-weight: 600;
+}
+
+.ProseMirror a {
+  color: #8a6400;
+  text-decoration: underline;
+  text-decoration-color: rgba(138, 100, 0, 0.4);
+  text-underline-offset: 2px;
+}
+
+/* Lists: the same spacing as normal lines. */
+.ProseMirror ul,
+.ProseMirror ol {
+  margin: 0;
+  padding-left: 26px;
+}
+
+.ProseMirror li {
+  position: relative;
+  margin: 0;
+  transition: transform 160ms ease-out;
+}
+
+.ProseMirror li > p {
+  margin: 0;
+}
+
+.ProseMirror li + li {
+  margin-top: 2px;
+}
+
+.ProseMirror ol {
+  list-style-type: decimal;
+}
+
+.ProseMirror ol ol {
+  list-style-type: lower-alpha;
+}
+
+.ProseMirror ol ol ol {
+  list-style-type: lower-roman;
+}
+
+.ProseMirror ol ol ol ol {
+  list-style-type: decimal;
+}
+
+.ProseMirror ul {
+  list-style-type: disc;
+}
+
+.ProseMirror ul ul {
+  list-style-type: circle;
+}
+
+.ProseMirror ul ul ul {
+  list-style-type: square;
+}
+
+.ProseMirror ul[data-type='dashList'] {
+  list-style: none;
+}
+
+.ProseMirror ul[data-type='dashList'] > li::before {
+  content: '–';
+  position: absolute;
+  left: -18px;
+  top: 0;
+}
+
+/* Checklists: a 22 px box, gold when ticked; ticked lines go grey and get struck through. */
+.ProseMirror ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0;
+}
+
+.ProseMirror ul[data-type='taskList'] ul[data-type='taskList'] {
+  padding-left: 32px;
+}
+
+.ProseMirror li[data-type='taskItem'] {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.ProseMirror li[data-type='taskItem'] + li[data-type='taskItem'] {
+  margin-top: 6px;
+}
+
+.ProseMirror li[data-type='taskItem'] > .check {
+  position: relative;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  box-sizing: border-box;
+  border: 2px solid #8e8c9e;
+  border-radius: 6px;
+  background: #ffffff;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* A bigger area to tap than the box itself. */
+.ProseMirror li[data-type='taskItem'] > .check::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
+
+.ProseMirror li[data-type='taskItem'][data-checked='true'] > .check {
+  border: 0;
+  background: #ffc93d
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231D1B3A' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E")
+    center / 14px no-repeat;
+}
+
+.ProseMirror li[data-type='taskItem'] > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.ProseMirror li[data-type='taskItem'][data-checked='true'] > div > p {
+  color: #6b6982;
+  text-decoration: line-through;
+}
+
+/* Swiping a point: past the threshold it leans the way it will go and shows an arrow. */
+.ProseMirror li {
+  touch-action: pan-y;
+}
+
+.ProseMirror li.swipe-in {
+  transform: translateX(14px);
+}
+
+.ProseMirror li.swipe-out {
+  transform: translateX(-10px);
+}
+
+.ProseMirror li.swipe-in::after,
+.ProseMirror li.swipe-out::after {
+  position: absolute;
+  top: 0;
+  left: -46px;
+  font-weight: 600;
+  color: #e8a800;
+}
+
+.ProseMirror li.swipe-in::after {
+  content: '→';
+}
+
+.ProseMirror li.swipe-out::after {
+  content: '←';
+}
+
+.ProseMirror li.swipe-no {
+  animation: cel-shake 300ms ease-out;
+}
+
+@keyframes cel-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  30% {
+    transform: translateX(6px);
+  }
+  70% {
+    transform: translateX(-6px);
+  }
+}
+
+/* Hints in empty lines. */
+.ProseMirror .is-empty[data-placeholder]:not([data-placeholder=''])::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: #8e8c9e;
+}
+
+/* What the Format panel will change, while the keyboard is down. */
+.ProseMirror .kept-selection {
+  background: rgba(255, 201, 61, 0.45);
+  border-radius: 2px;
+}
+
+::selection {
+  background: rgba(255, 201, 61, 0.45);
+}

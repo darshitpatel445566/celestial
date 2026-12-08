@@ -1,0 +1,169 @@
+import { Pressable, StyleSheet, View } from 'react-native';
+
+import { tick } from '../lib/haptics';
+import { Icon, type IconName } from '../ui/Icon';
+import { T } from '../ui/Text';
+import { color, SIDE } from '../ui/theme';
+import type { Folder } from './sql';
+
+/** Grey label over a group of rows ("Folders", "Today", "Pinned"). */
+export function SectionLabel({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
+  return (
+    <View style={s.section}>
+      <T v="footMedium" c={color.ink2}>
+        {title}
+      </T>
+      {action ? (
+        <Pressable onPress={onAction} hitSlop={8} style={s.sectionAction} accessibilityRole="button">
+          <T v="subMedium" c={GOLD_TEXT}>
+            {action}
+          </T>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+/** Gold for text on white (the logo yellow is too light to read). */
+export const GOLD_TEXT = '#8A6400';
+
+export function folderIcon(f: Pick<Folder, 'kind'>): IconName {
+  return f.kind === 'inbox' ? 'inbox-outline' : 'folder-outline';
+}
+
+/** A folder in a list: icon, name, how many notes, and an arrow (which opens its subfolders here). */
+export function FolderRow({
+  icon,
+  name,
+  count,
+  depth = 0,
+  open,
+  onToggle,
+  onPress,
+}: {
+  icon: IconName;
+  name: string;
+  count?: number;
+  depth?: number;
+  /** Has subfolders: the arrow shows or hides them instead of opening the folder */
+  open?: boolean;
+  onToggle?: () => void;
+  onPress: () => void;
+}) {
+  return (
+    <View style={[s.folder, { paddingLeft: SIDE + depth * 32 }]}>
+      <Pressable
+        onPress={() => {
+          tick();
+          onPress();
+        }}
+        style={({ pressed }) => [s.folderMain, pressed && s.pressed]}
+        accessibilityRole="button"
+        accessibilityLabel={count === undefined ? name : `${name}, ${count} ${count === 1 ? 'note' : 'notes'}`}>
+        <Icon name={icon} size={21} c={color.yellowDeep} />
+        <T v="body" style={s.flex} numberOfLines={1}>
+          {name}
+        </T>
+        {count !== undefined ? (
+          <T v="sub" c={color.ink2} tabular>
+            {count}
+          </T>
+        ) : null}
+      </Pressable>
+      {onToggle ? (
+        <Pressable
+          onPress={onToggle}
+          style={s.arrow}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={open ? 'Hide folders inside' : 'Show folders inside'}>
+          <Icon name={open ? 'chevron-down' : 'chevron-right'} size={20} c={color.ink2} />
+        </Pressable>
+      ) : (
+        <View style={s.arrow}>
+          <Icon name="chevron-right" size={20} c={color.ink3} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** A note in a list: bold title, then its date and the first words, then (when useful) its folder. */
+export function NoteRow({
+  title,
+  date,
+  dateColor = color.ink,
+  preview,
+  path,
+  onPress,
+  onLongPress,
+}: {
+  title: string;
+  date: string;
+  dateColor?: string;
+  preview: string;
+  path?: string;
+  onPress: () => void;
+  onLongPress?: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      style={({ pressed }) => [s.note, pressed && s.pressed]}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${date}. ${preview}${path ? `. In ${path}` : ''}`}>
+      <T v="headline" numberOfLines={1}>
+        {title}
+      </T>
+      <T v="sub" c={color.ink2} numberOfLines={2}>
+        <T v="sub" c={dateColor}>
+          {date}
+        </T>
+        {preview ? `  ${preview}` : ''}
+      </T>
+      {path ? (
+        <View style={s.path}>
+          <Icon name="folder-outline" size={14} c={color.ink2} />
+          <T v="foot" c={color.ink2} numberOfLines={1} style={s.flex}>
+            {path}
+          </T>
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
+const s = StyleSheet.create({
+  flex: { flex: 1 },
+  pressed: { backgroundColor: color.fill },
+  section: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 18,
+    paddingBottom: 4,
+    paddingLeft: SIDE,
+    paddingRight: SIDE - 8,
+    minHeight: 44,
+  },
+  sectionAction: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 8 },
+  folder: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 50,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: color.line,
+    paddingRight: 8,
+  },
+  folderMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 50 },
+  arrow: { width: 40, height: 48, alignItems: 'center', justifyContent: 'center' },
+  note: {
+    paddingVertical: 11,
+    paddingHorizontal: SIDE,
+    gap: 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: color.line,
+  },
+  path: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 1 },
+});

@@ -112,9 +112,15 @@ export const useStore = create<State>()(
   ),
 );
 
+/** The pages along the bottom bar. */
+export type HomePage = 'alarms' | 'tasks' | 'notes';
+
 /** Short-lived UI state shared between screens (toast after saving, update banner, alarm errors). */
 type Ui = {
   toast: { text: string; undo?: () => void; icon?: IconName; id: number } | null;
+  /** The bottom bar's open page (a folder's own bar can switch it too) */
+  homePage: HomePage;
+  setHomePage: (page: HomePage) => void;
   updateReady: boolean;
   /** Set when the phone refused the alarm schedule; cleared by the next successful sync */
   alarmError: string | null;
@@ -126,6 +132,8 @@ type Ui = {
 
 export const useUi = create<Ui>()((set) => ({
   toast: null,
+  homePage: 'alarms',
+  setHomePage: (page) => set({ homePage: page }),
   updateReady: false,
   alarmError: null,
   showToast: (text, undo, icon) => set({ toast: { text, undo, icon, id: Date.now() } }),

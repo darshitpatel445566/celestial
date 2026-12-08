@@ -1,0 +1,302 @@
+// Run: npx tsx tests/notes.test.ts   (uses Node's own SQLite, the same SQL the phone runs)
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+
+import {
+  displayTitle,
+  depthOf,
+  folderAndInside,
+  folderPath,
+  folderTree,
+  headerDate,
+  previewOf,
+  rowDate,
+  sectionsOf,
+} from '../src/notes/model';
+import {
+  createFolder,
+  createNote,
+  daysLeft,
+  deleteFolder,
+  exportAll,
+  folderCounts,
+  getNote,
+  importAll,
+  INBOX_ID,
+  isEmptyDraft,
+  listDeleted,
+  listFolders,
+  listNotes,
+  listPinnedHome,
+  migrate,
+  moveNotes,
+  purgeExpired,
+  recoverNotes,
+  saveNote,
+  setPins,
+  tagsOf,
+  trashNotes,
+  undoDeleteFolder,
+  type NoteItem,
+  type SqlDb,
+  type SqlParam,
+} from '../src/notes/sql';
+
+function nodeDb(): SqlDb {
+  const db = new DatabaseSync(':memory:');
+  return {
+    exec: async (sql) => {
+      db.exec(sql);
+    },
+    run: async (sql, params: SqlParam[] = []) => {
+      db.prepare(sql).run(...params);
+    },
+    all: async <T>(sql: string, params: SqlParam[] = []) => db.prepare(sql).all(...params) as T[],
+    get: async <T>(sql: string, params: SqlParam[] = []) => (db.prepare(sql).get(...params) as T | undefined) ?? null,
+    tx: async (fn) => {
+      db.exec('BEGIN');
+      try {
+        const out = await fn();
+        db.exec('COMMIT');
+        return out;
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
+    },
+  };
+}
+
+let passed = 0;
+async function test(name: string, fn: () => Promise<void> | void) {
+  try {
+    await fn();
+    passed++;
+  } catch (e) {
+    console.error('FAIL', name);
+    throw e;
+  }
+}
+
+const DAY = 86_400_000;
+const NOW = new Date(2026, 11, 8, 13, 20).getTime(); // Tue 8 Dec 2026, 1:20 PM
+const draft = (title: string, text = '', extra: Partial<{ html: string; checks: number; checked: number }> = {}) => ({
+  title,
+  text,
+  html: extra.html ?? `<p>${text}</p>`,
+  checks: extra.checks ?? 0,
+  checked: extra.checked ?? 0,
+});
+
+async function main() {
+  await test('a new database has Inbox, and migrating twice is harmless', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    await migrate(db, NOW);
+    const folders = await listFolders(db);
+    assert.equal(folders.length, 1);
+    assert.equal(folders[0].id, INBOX_ID);
+    assert.equal(folders[0].kind, 'inbox');
+    assert.equal(folders[0].favourite, true);
+  });
+
+  await test('notes save, list newest edit first, and only change their edit time when text changed', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    await createNote(db, { id: 'a', folderId: INBOX_ID, font: 'sans', ...draft('First', 'one') }, NOW - 3000);
+    await createNote(db, { id: 'b', folderId: INBOX_ID, font: 'serif', ...draft('Second', 'two') }, NOW - 2000);
+    assert.deepEqual(
+      (await listNotes(db, [INBOX_ID])).map((n) => n.id),
+      ['b', 'a']
+    );
+    assert.equal(await saveNote(db, 'a', draft('First', 'one'), NOW), false, 'same text: no change');
+    assert.equal(await saveNote(db, 'a', draft('First', 'one more'), NOW), true);
+    assert.deepEqual(
+      (await listNotes(db, [INBOX_ID])).map((n) => n.id),
+      ['a', 'b']
+    );
+    const a = await getNote(db, 'a');
+    assert.equal(a?.text, 'one more');
+    assert.equal(a?.updatedAt, NOW);
+    assert.equal((await getNote(db, 'b'))?.font, 'serif');
+  });
+
+  await test('tags are the #words with a letter in them', () => {
+    assert.equal(tagsOf('Read #Habits and #habits, not #1 or a#b'), 'habits');
+    assert.equal(tagsOf('#gita-notes #law_2026\n#ध्यान'), 'gita-notes law_2026 ध्यान');
+    assert.equal(tagsOf('no tags here'), '');
+  });
+
+  await test('the search index follows edits (words, word starts, tags)', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    await createNote(db, { id: 'h', folderId: INBOX_ID, font: 'sans', ...draft('Discipline', 'Mostly a habit #philosophy') }, NOW);
+    const find = (q: string) =>
+      db.all<{ id: string }>('SELECT n.id FROM notes_fts f JOIN notes n ON n.seq = f.rowid WHERE notes_fts MATCH ?', [q]);
+    assert.deepEqual((await find('hab*')).map((r) => r.id), ['h']);
+    assert.deepEqual((await find('tags:philosophy')).map((r) => r.id), ['h']);
+    await saveNote(db, 'h', draft('Discipline', 'All about routines'), NOW + 1);
+    assert.deepEqual(await find('hab*'), []);
+    assert.deepEqual((await find('routine*')).map((r) => r.id), ['h']);
+  });
+
+  await test('folders: counts, moving notes, pins on home', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    const work = await createFolder(db, '  Work  ', null, 'f1', NOW);
+    assert.equal(work.name, 'Work');
+    await createNote(db, { id: 'n1', folderId: INBOX_ID, font: 'sans', ...draft('One') }, NOW);
+    await createNote(db, { id: 'n2', folderId: INBOX_ID, font: 'sans', ...draft('Two') }, NOW);
+    await moveNotes(db, ['n2'], 'f1');
+    assert.deepEqual(await folderCounts(db), { [INBOX_ID]: 1, f1: 1 });
+    await setPins(db, 'n2', { home: true });
+    assert.deepEqual((await listPinnedHome(db)).map((n) => n.id), ['n2']);
+  });
+
+  await test('Recently deleted: trash, recover (to Inbox if the folder is gone), erase after 30 days', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    await createFolder(db, 'Lists', null, 'lists', NOW);
+    await createNote(db, { id: 'x', folderId: 'lists', font: 'sans', ...draft('Groceries') }, NOW);
+    await createNote(db, { id: 'y', folderId: INBOX_ID, font: 'sans', ...draft('Old') }, NOW);
+    await trashNotes(db, ['x'], NOW);
+    await trashNotes(db, ['y'], NOW - 31 * DAY);
+    assert.deepEqual((await listNotes(db, ['lists'])).map((n) => n.id), []);
+    assert.deepEqual((await listDeleted(db)).map((n) => n.id), ['x', 'y']);
+    assert.equal(await purgeExpired(db, NOW), 1);
+    assert.deepEqual((await listDeleted(db)).map((n) => n.id), ['x']);
+    const tomb = await db.get<{ id: string }>('SELECT id FROM tombstones WHERE id = ?', ['y']);
+    assert.equal(tomb?.id, 'y');
+    await db.run('UPDATE folders SET deleted_at = ? WHERE id = ?', [NOW, 'lists']);
+    assert.deepEqual(await recoverNotes(db, ['x']), { x: INBOX_ID });
+    assert.deepEqual((await listNotes(db, [INBOX_ID])).map((n) => n.id), ['x']);
+    assert.equal(daysLeft(NOW, NOW), 30);
+    assert.equal(daysLeft(NOW - 27.5 * DAY, NOW), 3);
+    assert.equal(daysLeft(NOW - 40 * DAY, NOW), 1);
+  });
+
+  await test('backups: import keeps newer notes here and adds the rest', async () => {
+    const a = nodeDb();
+    await migrate(a, NOW);
+    await createFolder(a, 'Work', null, 'w', NOW);
+    await createNote(a, { id: 'k', folderId: 'w', font: 'mono', ...draft('Keep', 'from backup') }, NOW - 5000);
+    await createNote(a, { id: 'z', folderId: 'w', font: 'sans', ...draft('Only in backup') }, NOW - 5000);
+    const backup = await exportAll(a);
+    assert.equal(backup.notes.length, 2);
+
+    const b = nodeDb();
+    await migrate(b, NOW);
+    await createNote(b, { id: 'k', folderId: INBOX_ID, font: 'sans', ...draft('Keep', 'edited here later') }, NOW);
+    assert.equal(await importAll(b, backup), 1);
+    assert.equal((await getNote(b, 'k'))?.text, 'edited here later');
+    const z = await getNote(b, 'z');
+    assert.equal(z?.folderId, 'w');
+    assert.equal((await listFolders(b)).length, 2);
+  });
+
+  await test('deleting a folder takes its subfolders and sends their notes to Recently deleted; undo brings all back', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    await createFolder(db, 'Philosophy', null, 'p', NOW);
+    await createFolder(db, 'Stoicism', 'p', 's', NOW);
+    await createFolder(db, 'Work', null, 'w', NOW);
+    await createNote(db, { id: 'n1', folderId: 'p', font: 'sans', ...draft('A') }, NOW);
+    await createNote(db, { id: 'n2', folderId: 's', font: 'sans', ...draft('B') }, NOW);
+    await createNote(db, { id: 'n3', folderId: 'w', font: 'sans', ...draft('C') }, NOW);
+    await createNote(db, { id: 'old', folderId: 's', font: 'sans', ...draft('D') }, NOW);
+    await trashNotes(db, ['old'], NOW - DAY);
+    const done = await deleteFolder(db, 'p', NOW);
+    assert.deepEqual(done.folders.sort(), ['p', 's']);
+    assert.deepEqual(done.notes.sort(), ['n1', 'n2']);
+    assert.deepEqual((await listFolders(db)).map((f) => f.id).sort(), [INBOX_ID, 'w']);
+    assert.deepEqual((await listDeleted(db)).map((n) => n.id).sort(), ['n1', 'n2', 'old']);
+    assert.equal((await deleteFolder(db, INBOX_ID, NOW)).folders.length, 0, 'Inbox stays');
+    await undoDeleteFolder(db, done);
+    assert.deepEqual((await listFolders(db)).map((f) => f.id).sort(), [INBOX_ID, 'p', 's', 'w']);
+    assert.deepEqual((await listDeleted(db)).map((n) => n.id), ['old'], 'a note deleted before stays deleted');
+  });
+
+  await test('empty notes are recognised (they are never kept)', () => {
+    assert.equal(isEmptyDraft({ title: '  ', text: '\n', checks: 0 }), true);
+    assert.equal(isEmptyDraft({ title: '', text: '', checks: 1 }), false);
+    assert.equal(isEmptyDraft({ title: 'x', text: '', checks: 0 }), false);
+  });
+
+  await test('titles and previews fall back to the first lines of text', () => {
+    assert.equal(displayTitle({ title: 'Plan', text: 'a\nb' }), 'Plan');
+    assert.equal(displayTitle({ title: '', text: '\n  Call bank \nthen shop' }), 'Call bank');
+    assert.equal(previewOf({ title: '', text: 'Call bank\nthen shop\nand gym' }), 'then shop and gym');
+    assert.equal(previewOf({ title: 'Plan', text: 'Call bank' }), 'Call bank');
+    assert.equal(displayTitle({ title: '', text: '' }), 'New note');
+  });
+
+  await test('dates in rows, at the top of a note, and as section names', () => {
+    const now = new Date(NOW);
+    assert.equal(rowDate(new Date(2026, 11, 8, 9, 5).getTime(), now), '9:05 AM');
+    assert.equal(rowDate(new Date(2026, 11, 7, 23, 0).getTime(), now), 'Yesterday');
+    assert.equal(rowDate(new Date(2026, 11, 3, 10, 0).getTime(), now), 'Thursday');
+    assert.equal(rowDate(new Date(2026, 10, 30, 10, 0).getTime(), now), '30 Nov');
+    assert.equal(rowDate(new Date(2025, 10, 30, 10, 0).getTime(), now), '30 Nov 2025');
+    assert.equal(headerDate(new Date(2026, 11, 4, 17, 53).getTime()), '4 December 2026 at 5:53 PM');
+
+    const n = (id: string, at: Date, pin = false): NoteItem => ({
+      id,
+      folderId: INBOX_ID,
+      title: id,
+      text: '',
+      font: 'sans',
+      tags: '',
+      checks: 0,
+      checked: 0,
+      pinFolder: pin,
+      pinHome: false,
+      createdAt: at.getTime(),
+      updatedAt: at.getTime(),
+      deletedAt: null,
+    });
+    const notes = [
+      n('today', new Date(2026, 11, 8, 9)),
+      n('pinned', new Date(2026, 11, 8, 8), true),
+      n('yday', new Date(2026, 11, 7, 9)),
+      n('thu', new Date(2026, 11, 3, 9)),
+      n('nov20', new Date(2026, 10, 20, 9)),
+      n('oct', new Date(2026, 9, 2, 9)),
+      n('old', new Date(2025, 4, 2, 9)),
+    ];
+    const folder = sectionsOf(notes, { now, pinned: (x) => x.pinFolder });
+    assert.deepEqual(
+      folder.map((s) => `${s.title}:${s.notes.map((x) => x.id).join(',')}`),
+      ['Pinned:pinned', 'Today:today', 'Yesterday:yday', 'Previous 7 days:thu', 'Previous 30 days:nov20', 'October:oct', '2025:old']
+    );
+    const inbox = sectionsOf(notes, { now, byDay: true });
+    assert.deepEqual(
+      inbox.map((s) => s.title),
+      ['Today', 'Yesterday', 'Thursday', 'Previous 30 days', 'October', '2025']
+    );
+  });
+
+  await test('folder tree: Inbox first, then A–Z with subfolders under their parents', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    await createFolder(db, 'philosophy', null, 'p', NOW);
+    await createFolder(db, 'Stoicism', 'p', 's', NOW);
+    await createFolder(db, 'Indian philosophy', 'p', 'i', NOW);
+    await createFolder(db, 'Learning', null, 'l', NOW);
+    await createFolder(db, 'Letters', 's', 'deep', NOW);
+    const folders = await listFolders(db);
+    assert.deepEqual(
+      folderTree(folders).map((l) => `${'-'.repeat(l.depth)}${l.folder.name}`),
+      ['Inbox', 'Learning', 'philosophy', '-Indian philosophy', '-Stoicism', '--Letters']
+    );
+    assert.equal(folderPath(folders, 'deep'), 'philosophy › Stoicism › Letters');
+    assert.equal(depthOf(folders, 'deep'), 3);
+    assert.deepEqual(folderAndInside(folders, 'p').sort(), ['deep', 'i', 'p', 's']);
+  });
+
+  console.log(`notes: ${passed} passed`);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

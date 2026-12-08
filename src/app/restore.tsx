@@ -24,18 +24,23 @@ export default function Restore() {
     if (!parsed?.ok) return;
     const now = currentData().items.length;
     const next = parsed.data.items.length;
+    const hasNotes = !!parsed.data.notes?.notes.length;
     Alert.alert(
-      'Replace everything?',
-      `Your ${now} alarms and reminders will be replaced by the ${next} in this backup. You can undo this from Settings.`,
+      'Replace alarms and reminders?',
+      `Your ${now} alarms and reminders will be replaced by the ${next} in this backup. You can undo this from Settings.` +
+        (hasNotes ? '\n\nNotes in the backup are added to yours. None of your notes is removed.' : ''),
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Replace',
           style: 'destructive',
-          onPress: () => {
-            applyBackup(parsed.data);
+          onPress: async () => {
+            const notes = await applyBackup(parsed.data);
             success();
-            showToast(`Restored ${next} alarms and reminders`, () => undoRestore());
+            showToast(
+              `Restored ${next} alarms and reminders${notes ? ` and ${notes} ${notes === 1 ? 'note' : 'notes'}` : ''}`,
+              () => undoRestore()
+            );
             router.back();
           },
         },

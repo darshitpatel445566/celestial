@@ -1,5 +1,7 @@
 import { Share } from 'react-native';
 
+import { exportAll, importAll } from '../notes/sql';
+import { changeNotes, notesDb } from '../notes/store';
 import { makeBackup, type BackupData } from './backup';
 import { logProblem } from './problems';
 import { appStorage } from './storage';
@@ -15,9 +17,20 @@ export function currentData(): BackupData {
   return { items: s.items, tags: s.tags, sliderHint: s.sliderHint };
 }
 
+/** Alarms and reminders, plus every note and folder. */
+export async function currentDataWithNotes(): Promise<BackupData> {
+  const data = currentData();
+  try {
+    return { ...data, notes: await exportAll(await notesDb()) };
+  } catch (e) {
+    logProblem('Reading notes for the backup', e);
+    return data;
+  }
+}
+
 /** Opens the share sheet with the whole backup as a message. */
 export async function shareBackup(): Promise<void> {
-  const text = makeBackup(currentData());
+  const text = makeBackup(await currentDataWithNotes());
   await Share.share({ message: text, title: 'Celestial backup' }, { dialogTitle: 'Save your Celestial backup' });
   try {
     appStorage.setItem(LAST_SHARED_KEY, String(Date.now()));
@@ -36,14 +49,26 @@ export function lastSharedAt(): number | null {
   }
 }
 
-/** Replaces everything with the backup, keeping what was there so the restore can be undone. */
-export function applyBackup(data: BackupData): void {
+/**
+ * Replaces the alarms and reminders with the backup's, keeping what was there so that part can be
+ * undone. Notes are added instead: none you have now is removed, and one edited since the backup
+ * keeps your newer text. Resolves to how many notes came in.
+ */
+export async function applyBackup(data: BackupData): Promise<number> {
   try {
     appStorage.setItem(UNDO_KEY, JSON.stringify({ at: Date.now(), data: currentData() }));
   } catch (e) {
     logProblem('Keeping a copy before the restore', e);
   }
   useStore.setState({ items: data.items, tags: data.tags, sliderHint: data.sliderHint });
+  const notes = data.notes;
+  if (!notes || (notes.notes.length === 0 && notes.folders.length === 0)) return 0;
+  try {
+    return await changeNotes((db) => importAll(db, notes));
+  } catch (e) {
+    logProblem('Restoring notes', e);
+    return 0;
+  }
 }
 
 type Saved = { at: number; data: BackupData };

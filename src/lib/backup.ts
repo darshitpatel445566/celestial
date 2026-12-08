@@ -1,3 +1,4 @@
+import type { NotesBackup } from '../notes/sql';
 import { newItem } from './defaults';
 import type {
   CustomRepeat,
@@ -21,12 +22,15 @@ import type {
  * dropped, so a bad backup can never leave an alarm half-set.
  */
 
-export const BACKUP_VERSION = 1;
+/** 2 added notes and folders (8 Dec 2026). Version 1 backups still restore. */
+export const BACKUP_VERSION = 2;
 
 export type BackupData = {
   items: Item[];
   tags: Tag[];
   sliderHint: { alarm: boolean; pre: boolean };
+  /** Notes and their folders, Recently deleted included */
+  notes?: NotesBackup;
 };
 
 type BackupFile = {
@@ -187,6 +191,59 @@ function normalizeTag(v: unknown): Tag | null {
   return { id: v.id, name: v.name, color: v.color };
 }
 
+const FONTS = ['sans', 'serif', 'mono'] as const;
+
+/** A backup's notes and folders; broken ones are left out (counted in `skipped`). */
+export function normalizeNotes(v: unknown): { notes: NotesBackup; skipped: number } {
+  const out: NotesBackup = { folders: [], notes: [] };
+  let skipped = 0;
+  if (!isObj(v)) return { notes: out, skipped };
+  const seen = new Set<string>();
+  for (const f of Array.isArray(v.folders) ? v.folders : []) {
+    if (!isObj(f) || !isStr(f.id) || !f.id || !isStr(f.name) || seen.has(f.id)) {
+      skipped++;
+      continue;
+    }
+    seen.add(f.id);
+    out.folders.push({
+      id: f.id,
+      parentId: isStr(f.parentId) && f.parentId ? f.parentId : null,
+      name: f.name.slice(0, 80) || 'Folder',
+      kind: f.kind === 'inbox' ? 'inbox' : 'folder',
+      color: isStr(f.color) ? f.color : '',
+      favourite: f.favourite === true,
+      favOrder: isNum(f.favOrder) ? f.favOrder : 0,
+      createdAt: isNum(f.createdAt) ? f.createdAt : Date.now(),
+      updatedAt: isNum(f.updatedAt) ? f.updatedAt : Date.now(),
+    });
+  }
+  const notes = new Set<string>();
+  for (const n of Array.isArray(v.notes) ? v.notes : []) {
+    if (!isObj(n) || !isStr(n.id) || !n.id || !isStr(n.folderId) || !isNum(n.updatedAt) || notes.has(n.id)) {
+      skipped++;
+      continue;
+    }
+    notes.add(n.id);
+    out.notes.push({
+      id: n.id,
+      folderId: n.folderId,
+      title: isStr(n.title) ? n.title : '',
+      html: isStr(n.html) ? n.html : '',
+      text: isStr(n.text) ? n.text : '',
+      font: oneOf(FONTS, n.font) ? n.font : 'sans',
+      tags: isStr(n.tags) ? n.tags : '',
+      checks: isNum(n.checks) ? Math.max(0, Math.round(n.checks)) : 0,
+      checked: isNum(n.checked) ? Math.max(0, Math.round(n.checked)) : 0,
+      pinFolder: n.pinFolder === true,
+      pinHome: n.pinHome === true,
+      createdAt: isNum(n.createdAt) ? n.createdAt : n.updatedAt,
+      updatedAt: n.updatedAt,
+      deletedAt: isNum(n.deletedAt) ? n.deletedAt : null,
+    });
+  }
+  return { notes: out, skipped };
+}
+
 /** Finds the JSON in pasted text (messengers may add words around it) and parses it. */
 function parseJsonLoose(text: string): unknown {
   const start = text.indexOf('{');
@@ -237,15 +294,17 @@ export function parseBackup(text: string): ParsedBackup {
   const items = [...byId.values()].map((i) => (i.tagId && !seenTags.has(i.tagId) ? { ...i, tagId: null } : i));
   const hint = isObj(data.sliderHint) ? data.sliderHint : {};
   const madeAt = isStr(raw.madeAt) && !Number.isNaN(Date.parse(raw.madeAt)) ? new Date(raw.madeAt) : null;
+  const notes = 'notes' in data ? normalizeNotes(data.notes) : null;
   return {
     ok: true,
     data: {
       items,
       tags,
       sliderHint: { alarm: hint.alarm !== false, pre: hint.pre !== false },
+      ...(notes ? { notes: notes.notes } : {}),
     },
     madeAt,
-    skipped,
+    skipped: skipped + (notes?.skipped ?? 0),
   };
 }
 
@@ -253,5 +312,11 @@ export function countsLine(data: BackupData): string {
   const alarms = data.items.filter((i) => i.kind === 'alarm').length;
   const reminders = data.items.length - alarms;
   const part = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-  return [part(alarms, 'alarm', 'alarms'), part(reminders, 'reminder', 'reminders'), part(data.tags.length, 'tag', 'tags')].join(' · ');
+  const parts = [part(alarms, 'alarm', 'alarms'), part(reminders, 'reminder', 'reminders'), part(data.tags.length, 'tag', 'tags')];
+  if (data.notes) {
+    const live = data.notes.notes.filter((n) => n.deletedAt === null).length;
+    const folders = data.notes.folders.filter((f) => f.kind !== 'inbox').length;
+    parts.push(part(live, 'note', 'notes'), part(folders, 'folder', 'folders'));
+  }
+  return parts.join(' · ');
 }

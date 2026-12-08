@@ -1,0 +1,681 @@
+/**
+ * The note editor's TipTap setup and its bridge to the app (see src/notes/editor/protocol.ts).
+ *
+ * The note's title is the first line of the document (a `noteTitle` node), so the title and the
+ * text scroll together and one keyboard serves both. Everything the app asks for runs without
+ * focusing the editor, so the Format panel can stay where the keyboard was.
+ */
+import { Extension, getHTMLFromFragment, Node, mergeAttributes, wrappingInputRule } from '@tiptap/core';
+import type { Editor } from '@tiptap/core';
+import Bold from '@tiptap/extension-bold';
+import HardBreak from '@tiptap/extension-hard-break';
+import Heading from '@tiptap/extension-heading';
+import Italic from '@tiptap/extension-italic';
+import Link from '@tiptap/extension-link';
+import { BulletList, ListItem, ListKeymap, OrderedList, TaskItem, TaskList } from '@tiptap/extension-list';
+import Strike from '@tiptap/extension-strike';
+import Underline from '@tiptap/extension-underline';
+import { Placeholder, UndoRedo } from '@tiptap/extensions';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import type { EditorState } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import type { EditorView } from '@tiptap/pm/view';
+import BridgeExtension from '@tentap/bridges/base';
+import { sendMessage } from '@tentap/webEditorUtils/useTenTap';
+
+import {
+  CEL_BRIDGE,
+  CEL_COMMAND,
+  type BlockStyle,
+  type CelCommand,
+  type CelMessage,
+  type CelState,
+  type ListKind,
+  type MarkName,
+  type NoteContent,
+  type NoteFont,
+  type NoteInit,
+} from '../../src/notes/editor/protocol';
+
+const post = (message: CelMessage) => sendMessage(message as never);
+
+// ── The title line ──────────────────────────────────────────────────────────
+
+/** The note's title: plain text, always the first line. Enter moves on to the text below. */
+const NoteTitle = Node.create({
+  name: 'noteTitle',
+  content: 'text*',
+  marks: '',
+  defining: true,
+  parseHTML() {
+    return [{ tag: 'h1[data-note-title]', priority: 100 }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['h1', mergeAttributes(HTMLAttributes, { 'data-note-title': '', class: 'note-title' }), 0];
+  },
+  addKeyboardShortcuts() {
+    return {
+      // Enter in the title goes to the first line of text, carrying any words after the caret.
+      // An empty first line is reused, so a new note never starts with a stray blank line.
+      Enter: ({ editor }) => {
+        if (!isInTitle(editor.state)) return false;
+        return editor.commands.command(({ tr, state }) => {
+          if (!tr.selection.empty) tr.deleteSelection();
+          const $pos = tr.selection.$from;
+          const end = $pos.end();
+          const rest = tr.doc.textBetween($pos.pos, end);
+          if (rest) tr.delete($pos.pos, end);
+          const after = tr.doc.firstChild?.nodeSize ?? 2;
+          const next = tr.doc.maybeChild(1);
+          if (next && next.type.name === 'paragraph' && next.content.size === 0) {
+            if (rest) tr.insertText(rest, after + 1);
+          } else {
+            tr.insert(after, state.schema.nodes.paragraph.create(null, rest ? state.schema.text(rest) : null));
+          }
+          tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView();
+          return true;
+        });
+      },
+    };
+  },
+});
+
+const isInTitle = (state: EditorState) => state.selection.$from.parent.type.name === 'noteTitle';
+
+// ── Lists ───────────────────────────────────────────────────────────────────
+
+/** "* " or "+ " starts bullets; "- " is kept for dash lists. */
+const NoteBulletList = BulletList.extend({
+  addInputRules() {
+    return [wrappingInputRule({ find: /^\s*([*+])\s$/, type: this.type })];
+  },
+});
+
+/** A list with dashes, like the ones typed by hand. Same items as bullets. */
+const DashList = BulletList.extend({
+  name: 'dashList',
+  parseHTML() {
+    return [{ tag: 'ul[data-type="dashList"]', priority: 60 }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['ul', mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, { 'data-type': 'dashList' }), 0];
+  },
+  addKeyboardShortcuts() {
+    return {};
+  },
+  addInputRules() {
+    return [wrappingInputRule({ find: /^\s*-\s$/, type: this.type })];
+  },
+});
+
+const LIST_NODES: Record<ListKind, { list: string; item: string }> = {
+  bullet: { list: 'bulletList', item: 'listItem' },
+  ordered: { list: 'orderedList', item: 'listItem' },
+  dash: { list: 'dashList', item: 'listItem' },
+  task: { list: 'taskList', item: 'taskItem' },
+};
+
+const KIND_OF: Record<string, ListKind> = {
+  bulletList: 'bullet',
+  orderedList: 'ordered',
+  dashList: 'dash',
+  taskList: 'task',
+};
+
+/** The innermost list around the caret, if any. */
+function listAt(state: EditorState): ListKind | null {
+  const { $from } = state.selection;
+  for (let d = $from.depth; d > 0; d--) {
+    const kind = KIND_OF[$from.node(d).type.name];
+    if (kind) return kind;
+  }
+  return null;
+}
+
+/**
+ * Checklist items with a box that is not a form field: ticking it never moves the caret or
+ * opens the keyboard, and works while reading.
+ */
+const NoteTaskItem = TaskItem.extend({
+  addNodeView() {
+    return ({ node, getPos, editor }) => {
+      let current = node;
+      const li = document.createElement('li');
+      li.dataset.type = 'taskItem';
+      li.dataset.checked = String(current.attrs.checked);
+      const box = document.createElement('span');
+      box.className = 'check';
+      box.contentEditable = 'false';
+      box.setAttribute('role', 'checkbox');
+      box.setAttribute('aria-checked', String(current.attrs.checked));
+      const content = document.createElement('div');
+      li.append(box, content);
+      const toggle = (event: Event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const pos = typeof getPos === 'function' ? getPos() : undefined;
+        if (typeof pos !== 'number') return;
+        const now = editor.state.doc.nodeAt(pos);
+        if (!now || now.type.name !== 'taskItem') return;
+        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...now.attrs, checked: !now.attrs.checked }));
+        post({ type: 'cel-haptic' });
+      };
+      // Keep focus (and the keyboard) exactly as it was.
+      box.addEventListener('mousedown', (event) => event.preventDefault());
+      box.addEventListener('click', toggle);
+      return {
+        dom: li,
+        contentDOM: content,
+        update(next: PMNode) {
+          if (next.type !== current.type) return false;
+          current = next;
+          li.dataset.checked = String(next.attrs.checked);
+          box.setAttribute('aria-checked', String(next.attrs.checked));
+          return true;
+        },
+        stopEvent: (event: Event) => box.contains(event.target as globalThis.Node),
+        ignoreMutation: (mutation: MutationRecord | { type: 'selection'; target: globalThis.Node }) =>
+          mutation.type !== 'selection' && box.contains(mutation.target),
+      };
+    };
+  },
+});
+
+// ── Swipe a point right or left ─────────────────────────────────────────────
+
+const SWIPE_DECIDE = 12;
+const SWIPE_DONE = 48;
+/** A finger held still this long is selecting text, not swiping. */
+const SWIPE_HOLD_MS = 350;
+
+type SwipeLook = { pos: number; dir: 'in' | 'out' | 'no' } | null;
+const swipeKey = new PluginKey<SwipeLook>('celSwipe');
+
+/** Position of the list item node whose DOM is `li`. */
+function itemPos(view: EditorView, li: HTMLElement): number | null {
+  try {
+    const inside = view.posAtDOM(li, 0);
+    const $inside = view.state.doc.resolve(inside);
+    for (let d = $inside.depth; d > 0; d--) {
+      const name = $inside.node(d).type.name;
+      if (name === 'listItem' || name === 'taskItem') return $inside.before(d);
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Swipe a point right to make it a sub-point of the one above, left to bring it back. Works
+ * while reading or typing; the caret moves to that point. The point only changes look through
+ * decorations: touching its DOM would make ProseMirror redraw it mid-swipe.
+ */
+function swipePlugin(editor: () => Editor) {
+  return new Plugin<SwipeLook>({
+    key: swipeKey,
+    state: {
+      init: () => null,
+      apply: (tr, look) => {
+        const meta = tr.getMeta(swipeKey) as SwipeLook | undefined;
+        if (meta !== undefined) return meta;
+        if (!look || !tr.docChanged) return look;
+        return { ...look, pos: tr.mapping.map(look.pos) };
+      },
+    },
+    props: {
+      decorations(state) {
+        const look = swipeKey.getState(state);
+        if (!look) return null;
+        const node = state.doc.nodeAt(look.pos);
+        if (!node) return null;
+        return DecorationSet.create(state.doc, [
+          Decoration.node(look.pos, look.pos + node.nodeSize, { class: `swipe-${look.dir}` }),
+        ]);
+      },
+    },
+    view(view) {
+      let start: { x: number; y: number; at: number; pos: number } | null = null;
+      let mode: 'wait' | 'swipe' | 'none' = 'none';
+      let shown: 'in' | 'out' | null = null;
+      const show = (dir: SwipeLook) => view.dispatch(view.state.tr.setMeta(swipeKey, dir));
+      const onStart = (event: TouchEvent) => {
+        start = null;
+        mode = 'none';
+        shown = null;
+        if (event.touches.length !== 1) return;
+        const target = event.target as HTMLElement | null;
+        const li = target?.closest?.('li') as HTMLElement | null;
+        if (!li || !view.dom.contains(li) || target?.closest('.check')) return;
+        const pos = itemPos(view, li);
+        if (pos === null) return;
+        const t = event.touches[0];
+        start = { x: t.clientX, y: t.clientY, at: Date.now(), pos };
+        mode = 'wait';
+      };
+      const onMove = (event: TouchEvent) => {
+        if (!start || mode === 'none') return;
+        const t = event.touches[0];
+        const dx = t.clientX - start.x;
+        const dy = t.clientY - start.y;
+        if (mode === 'wait') {
+          if (Date.now() - start.at > SWIPE_HOLD_MS) {
+            mode = 'none';
+            return;
+          }
+          if (Math.abs(dy) > SWIPE_DECIDE && Math.abs(dy) >= Math.abs(dx)) {
+            mode = 'none';
+            return;
+          }
+          if (Math.abs(dx) < SWIPE_DECIDE || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+          mode = 'swipe';
+        }
+        if (event.cancelable) event.preventDefault();
+        const next = dx >= SWIPE_DONE ? 'in' : dx <= -SWIPE_DONE ? 'out' : null;
+        if (next !== shown) {
+          shown = next;
+          show(next ? { pos: start.pos, dir: next } : null);
+        }
+      };
+      const onEnd = (event: TouchEvent) => {
+        const s = start;
+        const wasSwipe = mode === 'swipe';
+        start = null;
+        mode = 'none';
+        if (!s || !wasSwipe) return;
+        if (event.cancelable) event.preventDefault();
+        const t = event.changedTouches[0];
+        const dx = t ? t.clientX - s.x : 0;
+        if (shown) show(null);
+        shown = null;
+        if (Math.abs(dx) < SWIPE_DONE) return;
+        const node = view.state.doc.nodeAt(s.pos);
+        if (!node || (node.type.name !== 'listItem' && node.type.name !== 'taskItem')) return;
+        const ed = editor();
+        view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(s.pos + 2))));
+        const done = dx > 0 ? ed.commands.sinkListItem(node.type.name) : ed.commands.liftListItem(node.type.name);
+        if (done) {
+          post({ type: 'cel-haptic' });
+          return;
+        }
+        // The first point can't go in, and a top-level point can't come further out: a small shake.
+        const at = s.pos;
+        show({ pos: at, dir: 'no' });
+        setTimeout(() => {
+          if (swipeKey.getState(view.state)?.dir === 'no') show(null);
+        }, 320);
+      };
+      const onCancel = () => {
+        start = null;
+        mode = 'none';
+        if (shown) show(null);
+        shown = null;
+      };
+      const dom = view.dom as HTMLElement;
+      dom.addEventListener('touchstart', onStart, { passive: true });
+      dom.addEventListener('touchmove', onMove, { passive: false });
+      dom.addEventListener('touchend', onEnd, { passive: false });
+      dom.addEventListener('touchcancel', onCancel);
+      return {
+        destroy() {
+          dom.removeEventListener('touchstart', onStart);
+          dom.removeEventListener('touchmove', onMove);
+          dom.removeEventListener('touchend', onEnd);
+          dom.removeEventListener('touchcancel', onCancel);
+        },
+      };
+    },
+  });
+}
+
+// ── Links: tapping one while reading opens it ───────────────────────────────
+
+function linkTapPlugin() {
+  let start: { x: number; y: number; at: number } | null = null;
+  return new Plugin({
+    key: new PluginKey('celLinkTap'),
+    props: {
+      handleDOMEvents: {
+        touchstart(_view, event) {
+          const t = event.touches[0];
+          start = t ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+          return false;
+        },
+        touchend(view, event) {
+          const a = (event.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+          const s = start;
+          start = null;
+          if (!a || !s || view.hasFocus()) return false;
+          const t = event.changedTouches[0];
+          if (Math.abs(t.clientX - s.x) > 10 || Math.abs(t.clientY - s.y) > 10 || Date.now() - s.at > 500) return false;
+          event.preventDefault();
+          post({ type: 'cel-open', payload: a.href });
+          return true;
+        },
+        click(view, event) {
+          const a = (event.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+          if (!a) return false;
+          // Never let the page itself navigate away.
+          event.preventDefault();
+          if (!view.hasFocus()) post({ type: 'cel-open', payload: a.href });
+          return true;
+        },
+      },
+    },
+  });
+}
+
+// ── The selection stays visible while the Format panel is open ─────────────
+
+const keptKey = new PluginKey<boolean>('celKeptSelection');
+
+/** Only while the editor is blurred, so typing on Android is never disturbed. */
+function keptSelectionPlugin() {
+  return new Plugin<boolean>({
+    key: keptKey,
+    state: {
+      init: () => false,
+      apply: (tr, blurred) => {
+        const meta = tr.getMeta(keptKey) as boolean | undefined;
+        return meta === undefined ? blurred : meta;
+      },
+    },
+    props: {
+      decorations(state) {
+        if (!keptKey.getState(state) || state.selection.empty) return null;
+        const { from, to } = state.selection;
+        return DecorationSet.create(state.doc, [Decoration.inline(from, to, { class: 'kept-selection' })]);
+      },
+      handleDOMEvents: {
+        focus(view) {
+          if (keptKey.getState(view.state)) view.dispatch(view.state.tr.setMeta(keptKey, false));
+          return false;
+        },
+        blur(view) {
+          if (!keptKey.getState(view.state)) view.dispatch(view.state.tr.setMeta(keptKey, true));
+          return false;
+        },
+      },
+    },
+  });
+}
+
+// ── The folder chip under the title ─────────────────────────────────────────
+
+const chipKey = new PluginKey<string>('celChip');
+
+const FOLDER_ICON =
+  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#E8A800" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z"/></svg>';
+const CHEVRON =
+  '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6B6982" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+
+function chipDom(label: string): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'chip-row';
+  row.contentEditable = 'false';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'chip';
+  button.setAttribute('aria-label', `Folder: ${label}. Change folder`);
+  const text = document.createElement('span');
+  text.textContent = label;
+  button.innerHTML = FOLDER_ICON;
+  button.append(text);
+  button.insertAdjacentHTML('beforeend', CHEVRON);
+  button.addEventListener('mousedown', (event) => event.preventDefault());
+  button.addEventListener('click', (event) => {
+    event.preventDefault();
+    post({ type: 'cel-chip' });
+  });
+  row.append(button);
+  return row;
+}
+
+function chipPlugin(initial: string) {
+  return new Plugin<string>({
+    key: chipKey,
+    state: {
+      init: () => initial,
+      apply: (tr, label) => {
+        const meta = tr.getMeta(chipKey) as string | undefined;
+        return meta === undefined ? label : meta;
+      },
+    },
+    props: {
+      decorations(state) {
+        const label = chipKey.getState(state) ?? '';
+        const title = state.doc.firstChild;
+        if (!title || title.type.name !== 'noteTitle') return null;
+        return DecorationSet.create(state.doc, [
+          Decoration.widget(title.nodeSize, () => chipDom(label), {
+            side: -1,
+            key: `chip:${label}`,
+            ignoreSelection: true,
+            stopEvent: () => true,
+          }),
+        ]);
+      },
+    },
+  });
+}
+
+// ── Reading the note back ───────────────────────────────────────────────────
+
+export function contentOf(editor: Editor): NoteContent {
+  const { doc, schema } = editor.state;
+  const title = doc.firstChild?.type.name === 'noteTitle' ? doc.firstChild : null;
+  const start = title ? title.nodeSize : 0;
+  const body = doc.content.cut(start);
+  let checks = 0;
+  let checked = 0;
+  doc.descendants((node) => {
+    if (node.type.name === 'taskItem') {
+      checks += 1;
+      if (node.attrs.checked) checked += 1;
+    }
+    return true;
+  });
+  return {
+    title: (title?.textContent ?? '').trim(),
+    html: getHTMLFromFragment(body, schema),
+    text: doc.textBetween(start, doc.content.size, '\n', '\n').replace(/\n{3,}/g, '\n\n').trim(),
+    checks,
+    checked,
+  };
+}
+
+// ── The whole kit ───────────────────────────────────────────────────────────
+
+const HEADING_STYLE: Record<number, BlockStyle> = { 1: 'title', 2: 'heading', 3: 'subheading' };
+const MARKS: MarkName[] = ['bold', 'italic', 'underline', 'strike'];
+const SAVE_DELAY_MS = 400;
+
+type KitOptions = NoteInit;
+
+type KitStorage = { font: NoteFont; timer: ReturnType<typeof setTimeout> | null };
+
+export const NoteKit = Extension.create<KitOptions, KitStorage>({
+  name: CEL_BRIDGE,
+
+  addOptions() {
+    return { date: '', folder: 'Inbox', font: 'sans' };
+  },
+
+  addStorage() {
+    return { font: 'sans', timer: null };
+  },
+
+  addExtensions() {
+    return [
+      NoteTitle,
+      Heading.configure({ levels: [1, 2, 3] }),
+      Bold,
+      Italic,
+      Underline,
+      Strike,
+      HardBreak,
+      ListItem,
+      NoteBulletList,
+      OrderedList,
+      DashList,
+      TaskList,
+      NoteTaskItem.configure({ nested: true }),
+      ListKeymap,
+      Link.configure({
+        openOnClick: false,
+        autolink: true,
+        linkOnPaste: true,
+        defaultProtocol: 'https',
+        HTMLAttributes: { target: null, rel: 'noopener noreferrer nofollow' },
+      }),
+      UndoRedo.configure({ depth: 300, newGroupDelay: 600 }),
+      Placeholder.configure({
+        showOnlyCurrent: false,
+        includeChildren: false,
+        placeholder: ({ node, pos, editor }) => {
+          if (node.type.name === 'noteTitle') return 'Title';
+          const doc = editor.state.doc;
+          const first = doc.firstChild;
+          // The hint sits in the empty text under an empty or new note.
+          if (first && pos === first.nodeSize && doc.childCount === 2 && node.type.name === 'paragraph') {
+            return 'Start writing. It saves as you type.';
+          }
+          return '';
+        },
+      }),
+    ];
+  },
+
+  addProseMirrorPlugins() {
+    return [swipePlugin(() => this.editor), linkTapPlugin(), keptSelectionPlugin(), chipPlugin(this.options.folder)];
+  },
+
+  onCreate() {
+    this.storage.font = this.options.font;
+    applyFont(this.options.font);
+  },
+
+  onUpdate() {
+    if (this.storage.timer) clearTimeout(this.storage.timer);
+    this.storage.timer = setTimeout(() => {
+      this.storage.timer = null;
+      post({ type: 'cel-content', payload: contentOf(this.editor) });
+    }, SAVE_DELAY_MS);
+  },
+
+  onBlur() {
+    if (!this.storage.timer) return;
+    clearTimeout(this.storage.timer);
+    this.storage.timer = null;
+    post({ type: 'cel-content', payload: contentOf(this.editor) });
+  },
+
+  onDestroy() {
+    if (this.storage.timer) clearTimeout(this.storage.timer);
+  },
+});
+
+/** The whole-note font is a class on the page, so the title, text and lists all follow it. */
+function applyFont(font: NoteFont) {
+  const root = document.documentElement;
+  root.classList.remove('font-sans', 'font-serif', 'font-mono');
+  root.classList.add(`font-${font}`);
+}
+
+function kitStorage(editor: Editor): KitStorage {
+  return (editor.storage as unknown as Record<string, KitStorage>)[CEL_BRIDGE];
+}
+
+function styleAt(state: EditorState): BlockStyle | null {
+  if (isInTitle(state)) return null;
+  const parent = state.selection.$from.parent;
+  if (parent.type.name === 'heading') return HEADING_STYLE[parent.attrs.level as number] ?? 'body';
+  return 'body';
+}
+
+function run(editor: Editor, command: CelCommand) {
+  const chain = () => editor.chain();
+  switch (command.cmd) {
+    case 'style': {
+      if (isInTitle(editor.state)) return;
+      if (command.style === 'body') {
+        chain().setParagraph().run();
+        return;
+      }
+      const level = command.style === 'title' ? 1 : command.style === 'heading' ? 2 : 3;
+      // A heading can't live inside a list: lift the line out first.
+      chain().clearNodes().setNode('heading', { level }).run();
+      return;
+    }
+    case 'mark':
+      if (isInTitle(editor.state)) return;
+      chain().toggleMark(command.mark).run();
+      return;
+    case 'list': {
+      if (isInTitle(editor.state)) {
+        // From the title, a list starts on a new line below it.
+        const end = editor.state.doc.firstChild?.nodeSize ?? 1;
+        chain()
+          .insertContentAt(end, { type: 'paragraph' })
+          .setTextSelection(end + 1)
+          .run();
+      }
+      const { list, item } = LIST_NODES[command.kind];
+      chain().toggleList(list, item).run();
+      return;
+    }
+    case 'undo':
+      chain().undo().run();
+      return;
+    case 'redo':
+      chain().redo().run();
+      return;
+    case 'font':
+      kitStorage(editor).font = command.font;
+      applyFont(command.font);
+      // Tell the app so the Format panel shows the new choice.
+      editor.view.dispatch(editor.state.tr.setMeta('celFont', command.font));
+      return;
+    case 'folder':
+      editor.view.dispatch(editor.state.tr.setMeta(chipKey, command.label));
+      return;
+    case 'flush': {
+      const storage = kitStorage(editor);
+      if (storage.timer) {
+        clearTimeout(storage.timer);
+        storage.timer = null;
+      }
+      post({ type: 'cel-content', payload: { ...contentOf(editor), flushId: command.id } });
+      return;
+    }
+    case 'focus':
+      if (command.where === 'title') editor.commands.focus(1);
+      else editor.commands.focus();
+      return;
+  }
+}
+
+function stateOf(editor: Editor): CelState {
+  const state = editor.state;
+  const marks = isInTitle(state) ? [] : MARKS.filter((m) => editor.isActive(m));
+  return {
+    celStyle: styleAt(state),
+    celMarks: marks,
+    celList: isInTitle(state) ? null : listAt(state),
+    celCanUndo: editor.can().undo(),
+    celCanRedo: editor.can().redo(),
+    celFont: kitStorage(editor)?.font ?? 'sans',
+  };
+}
+
+/** The page side of the bridge: commands from the app in, state out. */
+export const CelBridge = new BridgeExtension<CelState, Record<string, never>, { type: string; payload?: unknown }>({
+  tiptapExtension: NoteKit,
+  onBridgeMessage: (editor, message) => {
+    if (message.type !== CEL_COMMAND) return false;
+    run(editor, message.payload as CelCommand);
+    return true;
+  },
+  extendEditorState: (editor) => stateOf(editor),
+});
