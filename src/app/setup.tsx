@@ -231,6 +231,29 @@ export default function Setup() {
         ) : null}
 
         <T v="footMedium" c={color.ink2} style={s.section}>
+          Stage 2 tests
+        </T>
+        <T v="foot" c={color.ink2} style={s.pad}>
+          Try two note editors and voice to text, so Notes gets built on what feels right.
+        </T>
+        <View style={[s.tests, s.rowGap]}>
+          <Button
+            label="Try editors"
+            icon="text-box-edit-outline"
+            kind="secondary"
+            onPress={() => router.push('/lab/editors')}
+            style={s.flex}
+          />
+          <Button
+            label="Try voice"
+            icon="microphone"
+            kind="secondary"
+            onPress={() => router.push('/lab/voice')}
+            style={s.flex}
+          />
+        </View>
+
+        <T v="footMedium" c={color.ink2} style={s.section}>
           Your data
         </T>
         <T v="foot" c={color.ink2} style={s.pad}>

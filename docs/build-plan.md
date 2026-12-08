@@ -27,8 +27,9 @@ tested on Darshit's Nothing CMF Phone 2 Pro (Android 16). iPhone and web come la
 
 Everything 1b–1d needs natively is already in the 1a APK, so those stay quick updates.
 Status 8 Dec: 1a–1c shipped and checked; description editor fixes in quick updates 7–11; 1d and
-ringing screens v2 in quick update 12. Left for the Stage 2 APK: the hanging indent for wrapped
-point lines in the description (needs native text code).
+ringing screens v2 in quick update 12, timeline change in quick update 13, all checked by Darshit.
+Stage 2 APK built 8 Dec (see `next-build.md` → Stage 2 tests); it also carries the hanging indent for
+wrapped point lines in the description.
 
 Later, not designed yet: home-screen widgets, energy check-ins and zones, revision cards,
 Google Calendar, iPhone and web.
@@ -78,7 +79,7 @@ app. Never ship while unsure an alarm still rings.
 
 **What changes the fingerprint (= needs a new APK):** package.json dependencies or `scripts`,
 `app.json`, `.gitignore`, assets referenced in app.json (icons, splash, fonts), anything in
-`modules/celestial-alarm/android`, config plugins. Plain app code in `src/` does not. Check
+`modules/celestial-alarm/android`, `modules/celestial-text/android`, config plugins. Plain app code in `src/` does not. Check
 before pushing: `npx expo-updates fingerprint:generate --platform android`.
 
 ## Build labels

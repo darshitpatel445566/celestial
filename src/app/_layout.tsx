@@ -104,6 +104,8 @@ export default function RootLayout() {
         <Stack.Screen name="edit" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="setup" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="restore" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="lab/editors" />
+        <Stack.Screen name="lab/voice" />
         <Stack.Screen name="ring" options={{ gestureEnabled: false, animation: 'fade' }} />
       </Stack>
       <Toast />

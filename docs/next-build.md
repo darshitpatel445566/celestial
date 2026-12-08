@@ -168,3 +168,26 @@ notes" beside it).
   - A skipped day of a plain repeating reminder never shows up as "Not done"; a skipped day of
     "Remind every day" still counts (the other days keep reminding until it is done).
   - Logic in `src/lib/skip.ts`, tested in `tests/skip.test.ts`.
+
+## Stage 2 tests — built 8 Dec (own APK)
+Settings → Stage 2 tests: Try editors and Try voice. Darshit tries both for ~15 minutes and says which
+editor feels right and whether the voice text is usable; Notes (Stage 3) is built on the answer.
+- Editors (assumed: the question was left unanswered, so the recommended pair): Software Mansion's
+  native editor (react-native-enriched-html 1.3: the phone's own text box, rich text, one list level,
+  no undo) and TipTap in a web view (@10play/tentap-editor 1.1: nested checklists, indent, undo; the
+  phone's default font for now). Same sample note (a plant visit: heading, checklist, numbered list,
+  quote, long paragraph) and the same toolbar under both; switching starts both fresh. Not in the
+  browser preview (placeholders there).
+- Voice (Darshit chose: phone only, no account): the phone's own recognizer (expo-speech-recognition),
+  live text while speaking, continuous (Android 13+). Hindi → Roman letters by the app's own rules
+  (`src/lib/roman.ts`, tested: drops the unsaid "a", common words spelled as in chats, English words
+  written in Hindi letters back in English), with what the phone wrote shown underneath for
+  comparison. "English words in English" switch (Android 14+: the phone switches language
+  mid-sentence) and an English (India) choice. The recording is kept (Android 13+) and can be played
+  back. Download buttons for using it without internet; a small line lists the phone's recognizers.
+- Description hanging indent: a small native module (`modules/celestial-text`) puts an indent on the
+  wrapped lines of every point (they start under the point's words) and reports where each line of
+  the text box is; ticks, the ticked look and swipes use those lines on the phone (the hidden copy of
+  the text is only used until the first report, and in the browser preview). If the text box needs
+  more height than React Native measured, it is kept tall enough. Off switch: `NATIVE_POINTS` in
+  `src/editor/Checklist.tsx`.

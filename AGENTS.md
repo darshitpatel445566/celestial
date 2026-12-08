@@ -37,7 +37,7 @@ GitHub (`eas build --local`) when it changed. **Do not start Expo cloud builds**
 without `--local`) or push to `eas-fallback` unless the user asks: the Expo Free plan has only
 15 Android builds and 60 workflow minutes a month. Read `docs/build-plan.md` before changing
 anything that affects the fingerprint (dependencies, package.json scripts, app.json, .gitignore,
-config assets, `modules/celestial-alarm/android`). Run EAS CLI as `npx eas-cli@latest <command>`.
+config assets, `modules/*/android`). Run EAS CLI as `npx eas-cli@latest <command>`.
 Docs: https://docs.expo.dev/eas/index.md
 
 ## Rules

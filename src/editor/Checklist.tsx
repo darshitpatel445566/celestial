@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  findNodeHandle,
   PixelRatio,
   Platform,
   StyleSheet,
@@ -15,6 +16,7 @@ import {
 } from 'react-native';
 import { GestureDetector, useTapGesture } from 'react-native-gesture-handler';
 
+import CelestialText, { type LinesEvent } from '../../modules/celestial-text';
 import { uid } from '../lib/defaults';
 import { tick } from '../lib/haptics';
 import type { Line } from '../lib/types';
@@ -43,6 +45,11 @@ const PAD = 6;
 const TICK = 18;
 /** Where a tick can be tapped or swiped: up to where the point's text starts. */
 const TICK_AREA = 32;
+/**
+ * On the phone, the text box itself lays out the points (wrapped lines start under the point's
+ * words) and reports where its lines are. Off: the hidden copy of the text places the ticks.
+ */
+const NATIVE_POINTS = Platform.OS === 'android' && !!CelestialText;
 
 /**
  * A line as laid out on screen (a long line of the text wraps onto more rows): which line of the
@@ -58,6 +65,28 @@ type Row = {
   ascender: number;
   xHeight: number;
 };
+
+/** The text box's own lines (from the phone), as rows of the text's lines. */
+function rowsFromNative(e: LinesEvent, text: string): Row[] {
+  let line = 0;
+  let scan = 0;
+  return e.from.map((from, i) => {
+    while (scan < from && scan < text.length) {
+      if (text[scan] === '\n') line++;
+      scan++;
+    }
+    return {
+      line,
+      from,
+      x: e.left[i],
+      y: e.top[i],
+      width: e.width[i],
+      height: e.height[i],
+      ascender: e.baseline[i] - e.top[i],
+      xHeight: e.xHeight,
+    };
+  });
+}
 
 /** Rows without wrapping, until the real layout arrives (the web preview never gets one). */
 function estimateRows(text: string): Row[] {
@@ -156,7 +185,12 @@ export function Checklist({
   const [cursor, setCursor] = useState<{ start: number; end: number } | undefined>(undefined);
   const forcing = useRef(false);
   const [measured, setMeasured] = useState<Row[] | null>(null);
-  const rows = useMemo(() => measured ?? estimateRows(text), [measured, text]);
+  // The text box's own lines (phone), its height when the indents need more than it was given.
+  const [nativeRows, setNativeRows] = useState<Row[] | null>(null);
+  const [minHeight, setMinHeight] = useState<number | undefined>(undefined);
+  const lastLines = useRef<LinesEvent | null>(null);
+  const boxHeight = useRef(0);
+  const rows = useMemo(() => nativeRows ?? measured ?? estimateRows(text), [nativeRows, measured, text]);
   const rowsNow = useRef(rows);
   useEffect(() => {
     rowsNow.current = rows;
@@ -342,6 +376,45 @@ export function Checklist({
     else if (dx < -40) changeLevel(st.index, 0, st.cursor);
   };
 
+  // The phone's lines belong to the text they were laid out for: used once the app's text matches.
+  // Points wrapping under their words can need a line more than React Native measured: the text box
+  // is then kept as tall as its text, and let go again once the text is shorter.
+  const fitHeight = useCallback(() => {
+    const e = lastLines.current;
+    if (!e) return;
+    setMinHeight((was) => {
+      if (e.contentHeight > boxHeight.current + 1) return Math.ceil(e.contentHeight);
+      if (was !== undefined && e.contentHeight < was - 1) return undefined;
+      return was;
+    });
+  }, []);
+  const applyLines = useCallback(() => {
+    const e = lastLines.current;
+    const t = latest.current.text;
+    if (!e || e.length !== t.length) return;
+    setNativeRows(rowsFromNative(e, t));
+    fitHeight();
+  }, [fitHeight]);
+  useEffect(() => {
+    if (!NATIVE_POINTS || !CelestialText) return;
+    const native = CelestialText;
+    const tag = findNodeHandle(input.current);
+    if (typeof tag !== 'number') return;
+    const sub = native.addListener('onLines', (e) => {
+      if (e.tag !== tag) return;
+      lastLines.current = e;
+      applyLines();
+    });
+    native.attachPoints(tag).catch(() => {});
+    return () => {
+      sub.remove();
+      native.detachPoints(tag).catch(() => {});
+    };
+  }, [applyLines]);
+  useEffect(() => {
+    if (NATIVE_POINTS) applyLines();
+  }, [text, applyLines]);
+
   // Enter in the name: the cursor goes to the start of the description's text.
   useEffect(() => {
     if (!focusRequest) return;
@@ -433,6 +506,10 @@ export function Checklist({
         onContentSizeChange={() => {
           if (focused.current) scroll?.showFocused();
         }}
+        onLayout={(e) => {
+          boxHeight.current = e.nativeEvent.layout.height;
+          if (NATIVE_POINTS) fitHeight();
+        }}
         placeholder={placeholder}
         placeholderTextColor={color.ink3}
         multiline
@@ -441,10 +518,10 @@ export function Checklist({
         returnKeyType="next"
         onSubmitEditing={enter}
         textBreakStrategy="simple"
-        style={s.input}
+        style={[s.input, minHeight !== undefined && { minHeight }]}
         accessibilityLabel="Description"
       />
-      {Platform.OS !== 'web' ? (
+      {Platform.OS !== 'web' && !nativeRows ? (
         <Text
           style={[s.input, s.copy]}
           textBreakStrategy="simple"

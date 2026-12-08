@@ -49,6 +49,26 @@
             "./assets/fonts/Inter-SemiBold.ttf"
           ]
         }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Celestial uses the microphone to turn what you say into text.",
+          "speechRecognitionPermission": "Celestial turns what you say into text.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.as",
+            "com.google.android.tts"
+          ]
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "enableBackgroundPlayback": false,
+          "recordAudioAndroid": false,
+          "microphonePermission": false
+        }
       ]
     ],
     "experiments": {
