@@ -39,7 +39,8 @@ wrapped point lines in the description. Darshit picked the web editor; voice is 
 | 3b Organise | Swipe to move, hold for a menu, select several, pin (folder / Notes home), favourite tiles, side panel |
 | 3c Find | Search (words, word starts) with Folder, Date, Has and Tags filters |
 
-Status 8 Dec: 3a built, quick update pending Darshit's check. The note editor page is built from
+Status 9 Dec: 3a shipped (Update 15) and checked; fixes and editor additions from that check (quotes,
+selection menu, folding, tags, quick write, reading bar, deleted-note view) shipped as Update 16. The note editor page is built from
 `editor-web/` (`npm --prefix editor-web run build`); its output is committed, CI does not build it.
 
 Later, not designed yet: home-screen widgets, energy check-ins and zones, revision cards,

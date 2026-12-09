@@ -90,8 +90,17 @@ html.font-mono .page {
 
 .chip-row {
   margin: 8px 0 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.tag-chip {
+  padding: 0 10px;
+  background: #fff5d9;
+  color: #8a6400;
 }
 
 .chip {
@@ -173,10 +182,8 @@ html.font-mono .page {
 
 .ProseMirror li > p {
   margin: 0;
-}
-
-.ProseMirror li + li {
-  margin-top: 2px;
+  /* Space belongs to each line, so a sub-point sits exactly like any other point. */
+  padding: 1px 0;
 }
 
 .ProseMirror ol {
@@ -225,7 +232,8 @@ html.font-mono .page {
 }
 
 .ProseMirror ul[data-type='taskList'] ul[data-type='taskList'] {
-  padding-left: 32px;
+  /* A sub-point's box starts under its parent's words: one box width in. */
+  padding-left: 0;
 }
 
 .ProseMirror li[data-type='taskItem'] {
@@ -234,16 +242,13 @@ html.font-mono .page {
   gap: 10px;
 }
 
-.ProseMirror li[data-type='taskItem'] + li[data-type='taskItem'] {
-  margin-top: 6px;
-}
 
 .ProseMirror li[data-type='taskItem'] > .check {
   position: relative;
   flex: none;
   width: 22px;
   height: 22px;
-  margin-top: 1px;
+  margin-top: 4px;
   box-sizing: border-box;
   border: 2px solid #8e8c9e;
   border-radius: 6px;
@@ -269,6 +274,10 @@ html.font-mono .page {
 .ProseMirror li[data-type='taskItem'] > div {
   flex: 1;
   min-width: 0;
+}
+
+.ProseMirror li[data-type='taskItem'] > div > p {
+  padding: 3px 0;
 }
 
 .ProseMirror li[data-type='taskItem'][data-checked='true'] > div > p {
@@ -340,4 +349,124 @@ html.font-mono .page {
 
 ::selection {
   background: rgba(255, 201, 61, 0.45);
+}
+
+/* Quotes: a gold line on the left. */
+.ProseMirror blockquote {
+  margin: 6px 0;
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid #ffc93d;
+}
+
+/* #tags in the text. */
+.ProseMirror .tag {
+  color: #8a6400;
+  font-weight: 500;
+}
+
+/* Folding under headings: a quiet arrow at the right end of the heading. */
+.ProseMirror h1:not(.note-title),
+.ProseMirror h2,
+.ProseMirror h3 {
+  position: relative;
+  padding-right: 34px;
+}
+
+.ProseMirror .fold {
+  position: absolute;
+  right: -8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #a6a4b5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ProseMirror .fold.folded-head {
+  color: #8a6400;
+}
+
+.ProseMirror .fold-hidden {
+  display: none !important;
+}
+
+/* The menu for selected words: under them, or at the bottom when there is no room. */
+.sel-menu {
+  position: absolute;
+  z-index: 20;
+  display: none;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: #1d1b3a;
+  border-radius: 14px;
+  box-shadow: 0 6px 20px rgba(29, 27, 58, 0.25);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.sel-menu.shown {
+  display: flex;
+}
+
+.sel-menu.docked {
+  position: fixed;
+  bottom: 10px;
+}
+
+.sel-btn {
+  width: 40px;
+  height: 36px;
+  border: 0;
+  padding: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 600 17px/1 Inter, sans-serif;
+}
+
+.sel-btn.on {
+  background: #ffc93d;
+  color: #1d1b3a;
+}
+
+.sel-btn:disabled {
+  opacity: 0.35;
+}
+
+.sel-sep {
+  width: 1px;
+  height: 22px;
+  margin: 0 4px;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.sel-btn .glyph {
+  font-style: normal;
+  text-decoration: none;
+}
+
+.sel-btn .glyph.serif {
+  font-family: Georgia, 'Noto Serif', serif;
+  font-style: italic;
+  font-weight: 600;
+}
+
+.sel-btn u.glyph {
+  text-decoration: underline;
+}
+
+.sel-btn s.glyph {
+  text-decoration: line-through;
 }

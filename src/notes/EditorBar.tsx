@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View, type TextStyle } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View, type TextStyle } from 'react-native';
 
 import { tick } from '../lib/haptics';
 import { Icon, type IconName } from '../ui/Icon';
@@ -89,6 +89,78 @@ function BarButton({
   );
 }
 
+/** Under a note while reading: Share (export joins it in Stage 4) and +. Tap the text to type again. */
+export function ReadBar({ onShare, onPlus }: { onShare: () => void; onPlus: () => void }) {
+  return (
+    <View style={s.bar} accessibilityRole="toolbar">
+      <Pressable
+        onPress={() => {
+          tick();
+          onShare();
+        }}
+        style={({ pressed }) => [s.share, pressed && s.btnPressed]}
+        accessibilityRole="button"
+        accessibilityLabel="Share this note">
+        <Icon name="share-variant-outline" size={22} c={color.ink} />
+        <T v="subMedium">Share</T>
+      </Pressable>
+      <Pressable
+        onPress={() => {
+          tick();
+          onPlus();
+        }}
+        style={({ pressed }) => [s.plus, pressed && s.plusPressed]}
+        accessibilityRole="button"
+        accessibilityLabel="New note, reminder or alarm">
+        <Icon name="plus" size={24} c={color.ink} />
+      </Pressable>
+    </View>
+  );
+}
+
+/** Under a note opened from Recently deleted: how long it stays, Recover, Delete now. */
+export function DeletedBar({
+  folder,
+  daysLeft,
+  onRecover,
+  onDelete,
+}: {
+  folder: string;
+  daysLeft: number;
+  onRecover: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <View style={s.deleted}>
+      <T v="foot" c={daysLeft <= 3 ? color.red : color.ink2} style={s.deletedLine}>
+        Gone for good in {daysLeft} {daysLeft === 1 ? 'day' : 'days'}. Recover puts it back in {folder}.
+      </T>
+      <View style={s.deletedRow}>
+        <Pressable
+          onPress={() => {
+            tick();
+            onRecover();
+          }}
+          style={({ pressed }) => [s.recover, pressed && s.plusPressed]}
+          accessibilityRole="button">
+          <Icon name="restore" size={20} c={color.ink} />
+          <T v="headline" numberOfLines={1} style={s.flexShrink}>
+            Recover
+          </T>
+        </Pressable>
+        <Pressable
+          onPress={onDelete}
+          style={({ pressed }) => [s.eraseBtn, pressed && s.btnPressed]}
+          accessibilityRole="button">
+          <T v="headline" c={color.red}>
+            Delete now
+          </T>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 const STYLES: { key: BlockStyle; label: string; text: TextStyle }[] = [
   { key: 'title', label: 'Title', text: { fontFamily: font.semibold, fontSize: 17 } },
   { key: 'heading', label: 'Heading', text: { fontFamily: font.semibold, fontSize: 15 } },
@@ -103,11 +175,12 @@ const MARKS: { key: MarkName; label: string; text: TextStyle }[] = [
   { key: 'strike', label: 'Strikethrough', text: { textDecorationLine: 'line-through' } },
 ];
 
-const LISTS: { key: ListKind; label: string; mark?: string; icon?: IconName }[] = [
+const LISTS: { key: ListKind | 'quote'; label: string; mark?: string; icon?: IconName }[] = [
   { key: 'bullet', label: 'Bulleted list', mark: '•' },
   { key: 'ordered', label: 'Numbered list', mark: '1.' },
   { key: 'dash', label: 'Dashed list', mark: '–' },
   { key: 'task', label: 'Checklist', icon: 'checkbox-marked-outline' },
+  { key: 'quote', label: 'Quote', icon: 'format-quote-open' },
 ];
 
 const FONTS: { key: NoteFont; label: string; family: string }[] = [
@@ -126,6 +199,7 @@ export function FormatPanel({
   onStyle,
   onMark,
   onList,
+  onQuote,
   onFont,
   onClose,
 }: {
@@ -134,12 +208,17 @@ export function FormatPanel({
   onStyle: (style: BlockStyle) => void;
   onMark: (mark: MarkName) => void;
   onList: (kind: ListKind) => void;
+  onQuote: () => void;
   onFont: (font: NoteFont) => void;
   onClose: () => void;
 }) {
   // In the note's title only lists work (they start on the next line).
   const inTitle = state.celStyle === null;
   const marks = state.celMarks ?? [];
+  // Nine buttons in one row: as big as the screen allows, 40 at most.
+  const { width } = useWindowDimensions();
+  const size = Math.max(32, Math.min(40, Math.floor((width - 32 - 12) / 9)));
+  const btn = { width: size, height: 40 };
   return (
     <View style={[s.panel, { height }]}>
       <View style={s.panelHead}>
@@ -183,7 +262,7 @@ export function FormatPanel({
                 tick();
                 onMark(m.key);
               }}
-              style={({ pressed }) => [s.groupBtn, marks.includes(m.key) && s.gold, pressed && s.pressed]}
+              style={({ pressed }) => [s.groupBtn, btn, marks.includes(m.key) && s.gold, pressed && s.pressed]}
               accessibilityRole="button"
               accessibilityLabel={m.label}
               accessibilityState={{ selected: marks.includes(m.key) }}>
@@ -194,17 +273,22 @@ export function FormatPanel({
           ))}
         </View>
         <View style={s.group}>
-          {LISTS.map((l) => (
+          {LISTS.map((l) => {
+            const on = l.key === 'quote' ? !!state.celQuote : state.celList === l.key;
+            const off = l.key === 'quote' && inTitle;
+            return (
             <Pressable
               key={l.key}
+              disabled={off}
               onPress={() => {
                 tick();
-                onList(l.key);
+                if (l.key === 'quote') onQuote();
+                else onList(l.key);
               }}
-              style={({ pressed }) => [s.groupBtn, state.celList === l.key && s.gold, pressed && s.pressed]}
+              style={({ pressed }) => [s.groupBtn, btn, on && s.gold, pressed && s.pressed, off && s.off]}
               accessibilityRole="button"
               accessibilityLabel={l.label}
-              accessibilityState={{ selected: state.celList === l.key }}>
+              accessibilityState={{ selected: on, disabled: off }}>
               {l.icon ? (
                 <Icon name={l.icon} size={20} c={color.ink} />
               ) : (
@@ -213,7 +297,8 @@ export function FormatPanel({
                 </T>
               )}
             </Pressable>
-          ))}
+            );
+          })}
         </View>
       </View>
       <View style={s.fonts}>
@@ -278,7 +363,7 @@ const s = StyleSheet.create({
   pressed: { opacity: 0.7 },
   groups: { flexDirection: 'row', justifyContent: 'space-between' },
   group: { flexDirection: 'row', backgroundColor: color.bg, borderRadius: 12, overflow: 'hidden' },
-  groupBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  groupBtn: { alignItems: 'center', justifyContent: 'center' },
   markText: { fontSize: 16 },
   listMark: { fontSize: 18 },
   number: { fontSize: 14, fontFamily: font.semibold },
@@ -286,4 +371,29 @@ const s = StyleSheet.create({
   fontLabel: { width: 40 },
   fontBtn: { height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: color.bg, justifyContent: 'center' },
   tip: { marginTop: -2 },
+  share: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingHorizontal: 12, borderRadius: 12 },
+  deleted: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: color.line,
+    backgroundColor: color.bg,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 10,
+    gap: 8,
+  },
+  deletedLine: { textAlign: 'center' },
+  deletedRow: { flexDirection: 'row', gap: 10 },
+  recover: {
+    flex: 1,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: color.yellow,
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  eraseBtn: { height: 48, borderRadius: 24, paddingHorizontal: 16, backgroundColor: color.fill, justifyContent: 'center' },
+  flexShrink: { flexShrink: 1 },
 });

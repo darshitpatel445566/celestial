@@ -118,6 +118,13 @@ async function main() {
     const a = await getNote(db, 'a');
     assert.equal(a?.text, 'one more');
     assert.equal(a?.updatedAt, NOW);
+    // Folding a heading is kept but is not an edit.
+    await saveNote(db, 'b', { ...draft('Second', 'two'), html: '<h2>H</h2><p>two</p>' }, NOW + 5);
+    const folded = '<h2 data-collapsed="true">H</h2><p>two</p>';
+    assert.equal(await saveNote(db, 'b', { ...draft('Second', 'two'), html: folded }, NOW + 9), false);
+    const b = await getNote(db, 'b');
+    assert.equal(b?.html, folded);
+    assert.equal(b?.updatedAt, NOW + 5);
     assert.equal((await getNote(db, 'b'))?.font, 'serif');
   });
 

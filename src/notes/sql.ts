@@ -369,17 +369,21 @@ export async function createNote(
   );
 }
 
-/** New text for a note. The edit time only moves when something actually changed. */
+/** Folding a heading changes only this attribute; it is kept, but it is not an edit. */
+const withoutFolds = (html: string) => html.replace(/ data-collapsed="true"/g, '');
+
+/**
+ * New text for a note. The edit time only moves when something actually changed (folding or
+ * unfolding a heading is saved without moving it). Returns whether it counted as an edit.
+ */
 export async function saveNote(db: SqlDb, id: string, draft: NoteDraft, now: number = Date.now()): Promise<boolean> {
   const old = await db.get<NoteSql>('SELECT title, html, text, checks, checked FROM notes WHERE id = ?', [id]);
   if (!old) return false;
-  if (
-    old.title === draft.title &&
-    old.html === draft.html &&
-    old.text === draft.text &&
-    old.checks === draft.checks &&
-    old.checked === draft.checked
-  ) {
+  const sameWords =
+    old.title === draft.title && old.text === draft.text && old.checks === draft.checks && old.checked === draft.checked;
+  if (sameWords && old.html === draft.html) return false;
+  if (sameWords && withoutFolds(old.html ?? '') === withoutFolds(draft.html)) {
+    await db.run('UPDATE notes SET html = ? WHERE id = ?', [draft.html, id]);
     return false;
   }
   await db.run(

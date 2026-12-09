@@ -29,6 +29,7 @@ import { useStore, useUi } from '../lib/store';
 import { taskEntries } from '../lib/tasks';
 import type { Item, Kind } from '../lib/types';
 import { NotesHome } from '../notes/NotesHome';
+import { QuickWrite } from '../notes/QuickWrite';
 import { AddButton } from '../ui/AddMenu';
 import { BAR_HEIGHT, BottomBar } from '../ui/BottomBar';
 import { Button, Chip, Switch } from '../ui/controls';
@@ -352,6 +353,7 @@ export default function Home() {
         </>
       )}
 
+      {page === 'notes' ? <QuickWrite bottom={insets.bottom + BAR_HEIGHT + 20} /> : null}
       <AddButton
         bottom={insets.bottom + BAR_HEIGHT + 16}
         onPick={(choice) => {

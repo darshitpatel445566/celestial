@@ -1,13 +1,13 @@
 import { CoreBridge, RichText, useBridgeState, useEditorBridge, type BridgeState, type EditorBridge } from '@10play/tentap-editor';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, BackHandler, Keyboard, Linking, Pressable, Share, StyleSheet, View } from 'react-native';
+import { Alert, AppState, BackHandler, Clipboard, Keyboard, Linking, Pressable, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { tick } from '../lib/haptics';
 import { logProblem } from '../lib/problems';
 import { useUi } from '../lib/store';
-import { BAR_H, EditorBar, FormatPanel } from '../notes/EditorBar';
+import { BAR_H, DeletedBar, EditorBar, FormatPanel, ReadBar } from '../notes/EditorBar';
 import { celBridge, listenToNote, type CelInstance } from '../notes/editor/bridge';
 import { editorHtml } from '../notes/editor/editorHtml';
 import { titleHtml, type CelMessage, type CelState, type NoteContent, type NoteFont, type NoteInit } from '../notes/editor/protocol';
@@ -18,6 +18,7 @@ import { GOLD_TEXT } from '../notes/rows';
 import {
   createFolder,
   createNote,
+  daysLeft,
   getNote,
   INBOX_ID,
   isEmptyDraft,
@@ -38,7 +39,7 @@ import { PopupMenu, useAnchor } from '../ui/popups';
 import { T } from '../ui/Text';
 import { color, font, SIDE } from '../ui/theme';
 
-type Params = { id?: string; folder?: string; from?: string };
+type Params = { id?: string; folder?: string; from?: string; deleted?: string };
 
 /** A note: new from + (lands in Inbox or the folder it was made in), or one from a list. */
 export default function NoteScreen() {
@@ -58,7 +59,7 @@ export default function NoteScreen() {
     let alive = true;
     notesDb()
       .then((db) => getNote(db, start.id))
-      .then((n) => alive && setNote(n && n.deletedAt === null ? n : 'missing'))
+      .then((n) => alive && setNote(n && (n.deletedAt === null) !== (params.deleted === '1') ? n : 'missing'))
       .catch((e) => {
         logProblem('Opening a note', e);
         if (alive) setNote('missing');
@@ -66,7 +67,7 @@ export default function NoteScreen() {
     return () => {
       alive = false;
     };
-  }, [start]);
+  }, [start, params.deleted]);
 
   const folders = useNotesQuery('folders', listFolders).data;
   const from = params.from || 'Notes';
@@ -85,7 +86,16 @@ export default function NoteScreen() {
   }
   if (note === 'missing') return <Missing from={from} />;
   if (!note) return <Loading />;
-  return <NoteEditing id={note.id} isNew={false} from={from} folders={folders} initial={note} />;
+  return (
+    <NoteEditing
+      id={note.id}
+      isNew={false}
+      from={from}
+      folders={folders}
+      initial={note}
+      deletedAt={params.deleted === '1' ? note.deletedAt : null}
+    />
+  );
 }
 
 type Initial = Pick<NoteRow, 'title' | 'html' | 'folderId' | 'font' | 'updatedAt'>;
@@ -111,13 +121,17 @@ function NoteEditing({
   from,
   folders,
   initial,
+  deletedAt = null,
 }: {
   id: string;
   isNew: boolean;
   from: string;
   folders: Folder[];
   initial: Initial;
+  /** Opened from Recently deleted: read only, with Recover and Delete now */
+  deletedAt?: number | null;
 }) {
+  const readOnly = deletedAt !== null;
   const insets = useSafeAreaInsets();
   const navigation = useNavigation() as unknown as Leaving;
   const showToast = useUi((s) => s.showToast);
@@ -131,7 +145,13 @@ function NoteEditing({
   const { box, overlap } = useKeyboardOverlap();
 
   // What the note is now, for saving and for leaving.
-  const live = useRef({ folderId: initial.folderId, font: initial.font as NoteFont, created: !isNew, leaving: false });
+  const live = useRef({
+    folderId: initial.folderId,
+    font: initial.font as NoteFont,
+    created: !isNew,
+    // A deleted note opened to look at is never saved.
+    leaving: readOnly,
+  });
   const latest = useRef<NoteContent | null>(null);
   const writes = useRef<Promise<void>>(Promise.resolve());
   const flushes = useRef({ seq: 0, waiting: new Map<number, (c: NoteContent) => void>() });
@@ -150,6 +170,7 @@ function NoteEditing({
     initialContent: titleHtml(initial.title) + (initial.html || '<p></p>'),
     autofocus: false,
     avoidIosKeyboard: true,
+    editable: !readOnly,
   }) as Editor;
   const state = useBridgeState(editor) as EditorState;
 
@@ -207,7 +228,7 @@ function NoteEditing({
     switch (m.type) {
       case 'cel-content': {
         const { flushId, ...content } = m.payload;
-        save(content);
+        if (!readOnly) save(content);
         if (flushId !== undefined) {
           flushes.current.waiting.get(flushId)?.(content);
           flushes.current.waiting.delete(flushId);
@@ -215,13 +236,25 @@ function NoteEditing({
         return;
       }
       case 'cel-chip':
-        openMove();
+        if (!readOnly) openMove();
         return;
       case 'cel-open':
         if (/^(https?:|mailto:|tel:)/i.test(m.payload)) Linking.openURL(m.payload).catch(() => {});
         return;
       case 'cel-haptic':
         tick();
+        return;
+      case 'cel-copy':
+        if (!m.payload.copied) Clipboard.setString(m.payload.text);
+        showToast('Copied', undefined, 'content-copy');
+        return;
+      case 'cel-paste':
+        Clipboard.getString()
+          .then((text) => {
+            if (text) editor.cel({ cmd: 'insertText', text });
+            else showToast('Nothing to paste', undefined, 'clipboard-outline');
+          })
+          .catch((e) => logProblem('Reading the clipboard', e));
         return;
     }
   };
@@ -356,6 +389,27 @@ function NoteEditing({
     router.back();
   };
 
+  const recover = async () => {
+    const where = await changeNotes((db) => recoverNotes(db, [id]));
+    showToast(`Recovered to ${label(where[id] ?? INBOX_ID)}`, undefined, 'restore');
+    router.back();
+  };
+
+  const eraseNow = () => {
+    Alert.alert('Delete this note for good?', 'This can’t be undone.', [
+      { text: 'Keep it', style: 'cancel' },
+      {
+        text: 'Delete for good',
+        style: 'destructive',
+        onPress: async () => {
+          await changeNotes((db) => purgeNotes(db, [id]));
+          showToast('Deleted for good', undefined, 'delete-outline');
+          router.back();
+        },
+      },
+    ]);
+  };
+
   const share = async () => {
     const c = await flush();
     if (!c || isEmptyDraft(c)) return;
@@ -371,7 +425,7 @@ function NoteEditing({
     }
   };
 
-  const typing = !!state.isFocused || panel;
+  const typing = !readOnly && (!!state.isFocused || panel);
   const keyboardUp = overlap > 0 && !panel;
   const panelHeight = Math.max(240, lastKeyboardHeight() - insets.bottom);
 
@@ -390,14 +444,16 @@ function NoteEditing({
           </T>
         </Pressable>
         <View style={s.headRight}>
-          <Pressable
-            ref={menu.ref('more')}
-            onPress={() => menu.show('more')}
-            style={s.iconBtn}
-            accessibilityRole="button"
-            accessibilityLabel="More">
-            <Icon name="dots-horizontal" size={24} c={color.ink} />
-          </Pressable>
+          {readOnly ? null : (
+            <Pressable
+              ref={menu.ref('more')}
+              onPress={() => menu.show('more')}
+              style={s.iconBtn}
+              accessibilityRole="button"
+              accessibilityLabel="More">
+              <Icon name="dots-horizontal" size={24} c={color.ink} />
+            </Pressable>
+          )}
           {typing ? (
             <Pressable onPress={done} style={s.done} hitSlop={6} accessibilityRole="button">
               <T v="headline" c={GOLD_TEXT}>
@@ -413,17 +469,28 @@ function NoteEditing({
         {!state.isReady ? <Preview initial={initial} folder={chip} /> : null}
       </View>
 
-      <EditorBar
-        formatOpen={panel}
-        canUndo={!!state.celCanUndo}
-        canRedo={!!state.celCanRedo}
-        checklistOn={state.celList === 'task'}
-        onFormat={openFormat}
-        onChecklist={() => editor.cel({ cmd: 'list', kind: 'task' })}
-        onUndo={() => editor.cel({ cmd: 'undo' })}
-        onRedo={() => editor.cel({ cmd: 'redo' })}
-        onPlus={() => setAdding(true)}
-      />
+      {readOnly ? (
+        <DeletedBar
+          folder={folders.some((f) => f.id === folderId) ? label(folderId) : 'Inbox'}
+          daysLeft={daysLeft(deletedAt ?? Date.now())}
+          onRecover={recover}
+          onDelete={eraseNow}
+        />
+      ) : typing ? (
+        <EditorBar
+          formatOpen={panel}
+          canUndo={!!state.celCanUndo}
+          canRedo={!!state.celCanRedo}
+          checklistOn={state.celList === 'task'}
+          onFormat={openFormat}
+          onChecklist={() => editor.cel({ cmd: 'list', kind: 'task' })}
+          onUndo={() => editor.cel({ cmd: 'undo' })}
+          onRedo={() => editor.cel({ cmd: 'redo' })}
+          onPlus={() => setAdding(true)}
+        />
+      ) : (
+        <ReadBar onShare={share} onPlus={() => setAdding(true)} />
+      )}
       {panel ? (
         <FormatPanel
           height={panelHeight}
@@ -431,6 +498,7 @@ function NoteEditing({
           onStyle={(st) => editor.cel({ cmd: 'style', style: st })}
           onMark={(mk) => editor.cel({ cmd: 'mark', mark: mk })}
           onList={(kind) => editor.cel({ cmd: 'list', kind })}
+          onQuote={() => editor.cel({ cmd: 'quote' })}
           onFont={setFont}
           onClose={openFormat}
         />

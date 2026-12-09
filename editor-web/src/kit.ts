@@ -7,9 +7,9 @@
  */
 import { Extension, getHTMLFromFragment, Node, mergeAttributes, wrappingInputRule } from '@tiptap/core';
 import type { Editor } from '@tiptap/core';
+import Blockquote from '@tiptap/extension-blockquote';
 import Bold from '@tiptap/extension-bold';
 import HardBreak from '@tiptap/extension-hard-break';
-import Heading from '@tiptap/extension-heading';
 import Italic from '@tiptap/extension-italic';
 import Link from '@tiptap/extension-link';
 import { BulletList, ListItem, ListKeymap, OrderedList, TaskItem, TaskList } from '@tiptap/extension-list';
@@ -23,6 +23,8 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { EditorView } from '@tiptap/pm/view';
 import BridgeExtension from '@tentap/bridges/base';
 import { sendMessage } from '@tentap/webEditorUtils/useTenTap';
+
+import { FoldHeading, foldPlugin, selectionMenuPlugin, tagPlugin, tagsIn } from './extras';
 
 import {
   CEL_BRIDGE,
@@ -154,6 +156,7 @@ const NoteTaskItem = TaskItem.extend({
       const toggle = (event: Event) => {
         event.preventDefault();
         event.stopPropagation();
+        if (!editor.isEditable) return;
         const pos = typeof getPos === 'function' ? getPos() : undefined;
         if (typeof pos !== 'number') return;
         const now = editor.state.doc.nodeAt(pos);
@@ -293,6 +296,7 @@ function swipePlugin(editor: () => Editor) {
         const node = view.state.doc.nodeAt(s.pos);
         if (!node || (node.type.name !== 'listItem' && node.type.name !== 'taskItem')) return;
         const ed = editor();
+        if (!ed.isEditable) return;
         view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(s.pos + 2))));
         const done = dx > 0 ? ed.commands.sinkListItem(node.type.name) : ed.commands.liftListItem(node.type.name);
         if (done) {
@@ -410,7 +414,7 @@ const FOLDER_ICON =
 const CHEVRON =
   '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6B6982" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 
-function chipDom(label: string): HTMLElement {
+function chipDom(label: string, tags: string[]): HTMLElement {
   const row = document.createElement('div');
   row.className = 'chip-row';
   row.contentEditable = 'false';
@@ -429,6 +433,13 @@ function chipDom(label: string): HTMLElement {
     post({ type: 'cel-chip' });
   });
   row.append(button);
+  // The note's #tags, beside the folder (searching by tag comes with Find).
+  for (const tag of tags) {
+    const chip = document.createElement('span');
+    chip.className = 'chip tag-chip';
+    chip.textContent = `#${tag}`;
+    row.append(chip);
+  }
   return row;
 }
 
@@ -447,10 +458,11 @@ function chipPlugin(initial: string) {
         const label = chipKey.getState(state) ?? '';
         const title = state.doc.firstChild;
         if (!title || title.type.name !== 'noteTitle') return null;
+        const tags = tagsIn(state.doc);
         return DecorationSet.create(state.doc, [
-          Decoration.widget(title.nodeSize, () => chipDom(label), {
+          Decoration.widget(title.nodeSize, () => chipDom(label, tags), {
             side: -1,
-            key: `chip:${label}`,
+            key: `chip:${label}:${tags.join(' ')}`,
             ignoreSelection: true,
             stopEvent: () => true,
           }),
@@ -509,7 +521,8 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
   addExtensions() {
     return [
       NoteTitle,
-      Heading.configure({ levels: [1, 2, 3] }),
+      FoldHeading.configure({ levels: [1, 2, 3] }),
+      Blockquote,
       Bold,
       Italic,
       Underline,
@@ -548,7 +561,15 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
   },
 
   addProseMirrorPlugins() {
-    return [swipePlugin(() => this.editor), linkTapPlugin(), keptSelectionPlugin(), chipPlugin(this.options.folder)];
+    return [
+      swipePlugin(() => this.editor),
+      linkTapPlugin(),
+      keptSelectionPlugin(),
+      chipPlugin(this.options.folder),
+      foldPlugin(),
+      tagPlugin(),
+      selectionMenuPlugin(() => this.editor, post),
+    ];
   },
 
   onCreate() {
@@ -625,6 +646,27 @@ function run(editor: Editor, command: CelCommand) {
       chain().toggleList(list, item).run();
       return;
     }
+    case 'quote':
+      if (isInTitle(editor.state)) return;
+      chain().toggleBlockquote().run();
+      return;
+    case 'insertText': {
+      const text = command.text.replace(/\r\n?/g, '\n');
+      if (!text) return;
+      if (isInTitle(editor.state)) {
+        chain().insertContent({ type: 'text', text: text.replace(/\s*\n\s*/g, ' ') }).run();
+        return;
+      }
+      const lines = text.split('\n');
+      if (lines.length === 1) {
+        chain().insertContent({ type: 'text', text }).run();
+        return;
+      }
+      chain()
+        .insertContent(lines.map((l) => ({ type: 'paragraph', content: l ? [{ type: 'text', text: l }] : [] })))
+        .run();
+      return;
+    }
     case 'undo':
       chain().undo().run();
       return;
@@ -663,6 +705,7 @@ function stateOf(editor: Editor): CelState {
     celStyle: styleAt(state),
     celMarks: marks,
     celList: isInTitle(state) ? null : listAt(state),
+    celQuote: !isInTitle(state) && editor.isActive('blockquote'),
     celCanUndo: editor.can().undo(),
     celCanRedo: editor.can().redo(),
     celFont: kitStorage(editor)?.font ?? 'sans',

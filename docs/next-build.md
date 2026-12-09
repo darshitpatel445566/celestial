@@ -231,3 +231,28 @@ Organise, Find).
 - Later: 3b Organise (swipe to move, hold menu, select several, pin, favourites, side panel), 3c Find
   (search with filters and tags). Table, templates, attachments, voice, links and reminders from
   notes come with Stages 4–5.
+
+## Notes fixes and editor additions — built 9 Dec (quick update 16)
+From Darshit's check of Update 15. Agreed 9 Dec: quick write on Notes home and in folders (lands in
+Inbox or that folder); the selection menu is ours, like Copy/Paste, with copy and paste without
+formatting; folded headings stay folded.
+- Bottom bar inside a folder: any tab, including Notes, goes to that page's home.
+- Sub-points: the same space above and below every point at every level; checklist sub-points
+  start under their parent's words (one box in).
+- After Done: no formatting bar. A reading bar has Share (text to WhatsApp, Telegram, email…) and
+  +. Tap the text to type again.
+- Recently deleted: tapping a note opens it whole, read only, with Recover and Delete now.
+- Quotes: "> " starts one; ❝ in the Format panel (with the lists) and in the selection menu.
+- Selection menu: under selected words while typing (Android's own Copy / Paste bar stays above
+  them; it can't be hidden without native code): bold, italic, underline, strikethrough, quote,
+  copy, paste without formatting. Near the bottom of the screen it sits at the bottom.
+  Paste with formatting stays in Android's bar for now; one merged menu needs the Stage 4 APK
+  (a clipboard that keeps formatting).
+- Folding: ▾ at the right end of a heading with text under it folds everything down to the next
+  heading of the same size or bigger; ▸ unfolds. Moving the caret into a folded part unfolds it.
+  Saved with the note, not an edit (no jump in the list, not in undo).
+- #tags: gold in the text and as chips beside the folder chip. Searching by tag comes with 3c.
+- Quick write: "Write a quick note…" beside the + on Notes home and in folders. Title and text,
+  folder chip, Save; "Saved in …" with Undo.
+- Later (noted): attachments (photo, video with a size limit, PDF/files, scans, links) and export
+  as PDF or Markdown come with the Stage 4 APK.

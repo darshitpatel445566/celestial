@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HOME_PAGES } from '../lib/pages';
 import { useUi, type HomePage } from '../lib/store';
 import { NewFolderSheet } from '../notes/FolderSheet';
+import { QuickWrite } from '../notes/QuickWrite';
 import { depthOf, displayTitle, folderAndInside, folderPath, MAX_FOLDER_DEPTH, previewOf, rowDate, sectionsOf, uuid } from '../notes/model';
 import { FolderRow, NoteRow, SectionLabel, folderIcon } from '../notes/rows';
 import {
@@ -175,6 +176,7 @@ export default function FolderScreen() {
         ) : null}
       </ScrollView>
 
+      <QuickWrite bottom={insets.bottom + BAR_HEIGHT + 20} defaultFolder={id} />
       <AddButton
         bottom={insets.bottom + BAR_HEIGHT + 16}
         noteFolder={name || 'Inbox'}
@@ -183,7 +185,7 @@ export default function FolderScreen() {
           else router.push({ pathname: '/edit', params: { kind: choice } });
         }}
       />
-      <BottomBar tabs={HOME_PAGES} value="notes" onChange={goPage} />
+      <BottomBar tabs={HOME_PAGES} value="notes" onChange={goPage} onReselect={goPage} />
 
       <PopupMenu
         anchor={menu.rectFor('more')}

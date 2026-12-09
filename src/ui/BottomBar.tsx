@@ -16,10 +16,13 @@ export function BottomBar<K extends string>({
   tabs,
   value,
   onChange,
+  onReselect,
 }: {
   tabs: Tab<K>[];
   value: K;
   onChange: (key: K) => void;
+  /** Tapping the tab that is already lit (e.g. Notes inside a folder goes back to Notes home) */
+  onReselect?: (key: K) => void;
 }) {
   const insets = useSafeAreaInsets();
   return (
@@ -30,7 +33,12 @@ export function BottomBar<K extends string>({
           <Pressable
             key={t.key}
             onPress={() => {
-              if (on) return;
+              if (on) {
+                if (!onReselect) return;
+                tick();
+                onReselect(t.key);
+                return;
+              }
               tick();
               onChange(t.key);
             }}

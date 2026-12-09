@@ -30,6 +30,10 @@ export type CelCommand =
   | { cmd: 'style'; style: BlockStyle }
   | { cmd: 'mark'; mark: MarkName }
   | { cmd: 'list'; kind: ListKind }
+  /** Quote on or off for the lines at the caret ("> " does the same while typing). */
+  | { cmd: 'quote' }
+  /** Plain text in place of the selection (Paste without formatting). */
+  | { cmd: 'insertText'; text: string }
   | { cmd: 'undo' }
   | { cmd: 'redo' }
   | { cmd: 'font'; font: NoteFont }
@@ -61,9 +65,13 @@ export type CelMessage =
   /** A link was tapped while not typing. */
   | { type: 'cel-open'; payload: string }
   /** A swipe made a sub-point, or a checkbox was ticked. */
-  | { type: 'cel-haptic'; payload?: undefined };
+  | { type: 'cel-haptic'; payload?: undefined }
+  /** Copy from the selection menu: `copied` when the page managed it itself, else the app copies `text`. */
+  | { type: 'cel-copy'; payload: { text: string; copied: boolean } }
+  /** Paste without formatting from the selection menu: the app reads the clipboard and sends insertText. */
+  | { type: 'cel-paste'; payload?: undefined };
 
-export const CEL_MESSAGES = ['cel-content', 'cel-chip', 'cel-open', 'cel-haptic'] as const;
+export const CEL_MESSAGES = ['cel-content', 'cel-chip', 'cel-open', 'cel-haptic', 'cel-copy', 'cel-paste'] as const;
 
 /** Merged into TenTap's editor state by the page after every change. */
 export type CelState = {
@@ -72,6 +80,7 @@ export type CelState = {
   /** Active marks at the caret, e.g. ['bold']. */
   celMarks: MarkName[];
   celList: ListKind | null;
+  celQuote: boolean;
   celCanUndo: boolean;
   celCanRedo: boolean;
   celFont: NoteFont;
