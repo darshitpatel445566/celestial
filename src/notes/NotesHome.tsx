@@ -9,7 +9,7 @@ import { T } from '../ui/Text';
 import { color, SIDE } from '../ui/theme';
 import { NewFolderSheet } from './FolderSheet';
 import { folderTree, uuid } from './model';
-import { folderIcon, FolderRow, SectionLabel } from './rows';
+import { folderIcon, FolderRow, folderTint, SectionLabel } from './rows';
 import { createFolder, folderCounts, listDeleted, listFolders, type Folder } from './sql';
 import { changeNotes, useNotesQuery } from './store';
 
@@ -60,9 +60,9 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
     return shown;
   }, [folders, open]);
 
-  const makeFolder = async (name: string) => {
+  const makeFolder = async (name: string, _parent: string | null, folderColor: string) => {
     setNaming(false);
-    const f = await changeNotes((db) => createFolder(db, name, null, uuid()));
+    const f = await changeNotes((db) => createFolder(db, name, null, uuid(), { color: folderColor }));
     showToast(`Folder “${f.name}” made`, undefined, 'folder-outline');
   };
 
@@ -87,19 +87,20 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
           <FolderRow
             key={l.folder.id}
             icon={folderIcon(l.folder)}
+            tint={folderTint(l.folder)}
             name={l.folder.name}
             count={sums[l.folder.id] ?? 0}
             depth={l.depth}
             open={!!open[l.folder.id]}
             onToggle={l.hasChildren ? () => setOpen((o) => ({ ...o, [l.folder.id]: !o[l.folder.id] })) : undefined}
-            onPress={() => router.push({ pathname: '/folder', params: { id: l.folder.id, from: 'Notes' } })}
+            onPress={() => router.push({ pathname: '/notes/folder', params: { id: l.folder.id, from: 'Notes' } })}
           />
         ))}
         <FolderRow
           icon="trash-can-outline"
           name="Recently deleted"
           count={data?.deleted ?? 0}
-          onPress={() => router.push({ pathname: '/deleted', params: { from: 'Notes' } })}
+          onPress={() => router.push({ pathname: '/notes/deleted', params: { from: 'Notes' } })}
         />
         {data && folders.length <= 1 ? (
           <T v="foot" c={color.ink2} style={s.hint}>

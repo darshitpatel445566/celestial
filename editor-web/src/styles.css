@@ -411,6 +411,11 @@ html.font-mono .page {
   box-shadow: 0 6px 20px rgba(29, 27, 58, 0.25);
   user-select: none;
   -webkit-user-select: none;
+  /* A narrow screen puts the last buttons on a second row. */
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
 }
 
 .sel-menu.shown {
@@ -469,4 +474,25 @@ html.font-mono .page {
 
 .sel-btn s.glyph {
   text-decoration: line-through;
+}
+
+/* ── The quick card on Notes: a smaller page that grows with its words ───────── */
+
+html.quick .page {
+  padding: 2px 16px 10px;
+}
+
+html.quick .ProseMirror {
+  padding-bottom: 0;
+}
+
+html.quick .ProseMirror .note-title {
+  margin-top: 6px;
+  font-size: 21px;
+  line-height: 28px;
+  letter-spacing: -0.2px;
+}
+
+html.quick .chip-row {
+  margin: 6px 0 8px;
 }

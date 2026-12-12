@@ -23,6 +23,8 @@ export type NoteInit = {
   /** Label of the folder chip, e.g. "Inbox" or "Philosophy › Stoicism". */
   folder: string;
   font: NoteFont;
+  /** 'quick': the small card on Notes (no date, smaller title, reports its height). Default 'note'. */
+  mode?: 'note' | 'quick';
 };
 
 /** App → page, sent as `{ type: 'cel', payload }`. */
@@ -69,9 +71,22 @@ export type CelMessage =
   /** Copy from the selection menu: `copied` when the page managed it itself, else the app copies `text`. */
   | { type: 'cel-copy'; payload: { text: string; copied: boolean } }
   /** Paste without formatting from the selection menu: the app reads the clipboard and sends insertText. */
-  | { type: 'cel-paste'; payload?: undefined };
+  | { type: 'cel-paste'; payload?: undefined }
+  /** Search the web for the selected words (the app opens its search sheet). */
+  | { type: 'cel-search'; payload: string }
+  /** Quick card only: how tall the writing is, in CSS pixels, so the card can grow with it. */
+  | { type: 'cel-height'; payload: number };
 
-export const CEL_MESSAGES = ['cel-content', 'cel-chip', 'cel-open', 'cel-haptic', 'cel-copy', 'cel-paste'] as const;
+export const CEL_MESSAGES = [
+  'cel-content',
+  'cel-chip',
+  'cel-open',
+  'cel-haptic',
+  'cel-copy',
+  'cel-paste',
+  'cel-search',
+  'cel-height',
+] as const;
 
 /** Merged into TenTap's editor state by the page after every change. */
 export type CelState = {
@@ -84,6 +99,8 @@ export type CelState = {
   celCanUndo: boolean;
   celCanRedo: boolean;
   celFont: NoteFont;
+  /** No title, no text, no checklist: the quick card's Send waits for words. */
+  celEmpty: boolean;
 };
 
 /** The title node's HTML: the page keeps the note's title as the first line of the editor. */

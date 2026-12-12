@@ -222,7 +222,24 @@ const ITEM_COLUMNS =
 // ── Folders ─────────────────────────────────────────────────────────────────
 
 /** Colours new folders take in turn. */
-export const FOLDER_COLORS = ['#3F80FF', '#E0784A', '#27A567', '#8E6BD8', '#E5484D', '#14A3A3', '#26245E', '#E8A800'];
+/** New folders take these in turn unless a colour is picked (the first eight were the only ones before Update 17). */
+export const FOLDER_COLORS = [
+  '#3F80FF',
+  '#E0784A',
+  '#27A567',
+  '#8E6BD8',
+  '#E5484D',
+  '#14A3A3',
+  '#26245E',
+  '#E8A800',
+  '#E2589A',
+  '#8A6B4E',
+];
+
+/** "#RRGGBB" or null. */
+function cleanColor(c: string | undefined): string | null {
+  return c && /^#[0-9a-f]{6}$/i.test(c) ? c.toUpperCase() : null;
+}
 
 export async function listFolders(db: SqlDb): Promise<Folder[]> {
   const rows = await db.all<FolderSql>('SELECT * FROM folders WHERE deleted_at IS NULL');
@@ -234,11 +251,12 @@ export async function createFolder(
   name: string,
   parentId: string | null,
   id: string,
-  now: number = Date.now()
+  opts: { color?: string; now?: number } = {}
 ): Promise<Folder> {
+  const now = opts.now ?? Date.now();
   const clean = name.trim().slice(0, 80) || 'New folder';
   const count = await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM folders');
-  const color = FOLDER_COLORS[(count?.n ?? 0) % FOLDER_COLORS.length];
+  const color = cleanColor(opts.color) ?? FOLDER_COLORS[(count?.n ?? 0) % FOLDER_COLORS.length];
   await db.run(
     `INSERT INTO folders (id, parent_id, name, kind, color, favourite, fav_order, created_at, updated_at)
      VALUES (?, ?, ?, 'folder', ?, 0, 0, ?, ?)`,
@@ -248,9 +266,24 @@ export async function createFolder(
 }
 
 export async function renameFolder(db: SqlDb, id: string, name: string, now: number = Date.now()): Promise<void> {
-  const clean = name.trim().slice(0, 80);
-  if (!clean || id === INBOX_ID) return;
-  await db.run('UPDATE folders SET name = ?, updated_at = ? WHERE id = ?', [clean, now, id]);
+  await updateFolder(db, id, { name }, now);
+}
+
+/** A new name, a new colour, or both (Inbox keeps its own). */
+export async function updateFolder(
+  db: SqlDb,
+  id: string,
+  change: { name?: string; color?: string },
+  now: number = Date.now()
+): Promise<void> {
+  if (id === INBOX_ID) return;
+  const name = change.name === undefined ? null : change.name.trim().slice(0, 80) || null;
+  const color = cleanColor(change.color);
+  if (!name && !color) return;
+  await db.run(
+    'UPDATE folders SET name = COALESCE(?, name), color = COALESCE(?, color), updated_at = ? WHERE id = ?',
+    [name, color, now, id]
+  );
 }
 
 /** Every folder ever made, deleted ones included (to name where a deleted note came from). */

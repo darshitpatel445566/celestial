@@ -1,19 +1,19 @@
-import { CoreBridge, RichText, useBridgeState, useEditorBridge, type BridgeState, type EditorBridge } from '@10play/tentap-editor';
+import { RichText, useBridgeState, useEditorBridge } from '@10play/tentap-editor';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, BackHandler, Clipboard, Keyboard, Linking, Pressable, Share, StyleSheet, View } from 'react-native';
+import { Alert, AppState, BackHandler, Keyboard, Pressable, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { tick } from '../lib/haptics';
 import { logProblem } from '../lib/problems';
 import { useUi } from '../lib/store';
-import { BAR_H, DeletedBar, EditorBar, FormatPanel, ReadBar } from '../notes/EditorBar';
-import { celBridge, listenToNote, type CelInstance } from '../notes/editor/bridge';
+import { DeletedBar, EditorBar, FormatPanel, ShareButton } from '../notes/EditorBar';
+import { celBridge, listenToNote, NOTE_DOC, type NoteEditor, type NoteEditorState } from '../notes/editor/bridge';
 import { editorHtml } from '../notes/editor/editorHtml';
-import { titleHtml, type CelMessage, type CelState, type NoteContent, type NoteFont, type NoteInit } from '../notes/editor/protocol';
+import { titleHtml, type CelMessage, type NoteContent, type NoteFont, type NoteInit } from '../notes/editor/protocol';
+import { handleSharedMessage } from '../notes/editor/shared';
 import { FolderSheet, NewFolderSheet, rememberFolder } from '../notes/FolderSheet';
 import { lastKeyboardHeight, useKeyboardOverlap } from '../notes/keyboard';
-import { displayTitle, folderPath, headerDate, uuid } from '../notes/model';
+import { folderPath, headerDate, uuid } from '../notes/model';
 import { GOLD_TEXT } from '../notes/rows';
 import {
   createFolder,
@@ -33,7 +33,6 @@ import {
   type NoteRow,
 } from '../notes/sql';
 import { changeNotes, notesChanged, notesDb, useNotesQuery } from '../notes/store';
-import { AddChoices, type AddChoice } from '../ui/AddMenu';
 import { Icon } from '../ui/Icon';
 import { PopupMenu, useAnchor } from '../ui/popups';
 import { T } from '../ui/Text';
@@ -109,12 +108,6 @@ type Leaving = {
   dispatch: (action: object) => void;
 };
 
-type Editor = EditorBridge & CelInstance;
-type EditorState = BridgeState & Partial<CelState>;
-
-/** The note page's own document: the title line first, then the text. */
-const NOTE_DOC = CoreBridge.extendExtension({ content: 'noteTitle block+' });
-
 function NoteEditing({
   id,
   isNew,
@@ -140,7 +133,6 @@ function NoteEditing({
   const [panel, setPanel] = useState(false);
   const [moving, setMoving] = useState(false);
   const [naming, setNaming] = useState(false);
-  const [adding, setAdding] = useState(false);
   const menu = useAnchor<'more'>();
   const { box, overlap } = useKeyboardOverlap();
 
@@ -171,8 +163,8 @@ function NoteEditing({
     autofocus: false,
     avoidIosKeyboard: true,
     editable: !readOnly,
-  }) as Editor;
-  const state = useBridgeState(editor) as EditorState;
+  }) as NoteEditor;
+  const state = useBridgeState(editor) as NoteEditorState;
 
   // The chip follows moves and renames.
   const chip = folderPath(folders, folderId);
@@ -238,24 +230,15 @@ function NoteEditing({
       case 'cel-chip':
         if (!readOnly) openMove();
         return;
-      case 'cel-open':
-        if (/^(https?:|mailto:|tel:)/i.test(m.payload)) Linking.openURL(m.payload).catch(() => {});
+      case 'cel-height':
         return;
-      case 'cel-haptic':
-        tick();
+      case 'cel-search':
+        // The keyboard makes way for the search sheet.
+        done();
+        handleSharedMessage(m, editor);
         return;
-      case 'cel-copy':
-        if (!m.payload.copied) Clipboard.setString(m.payload.text);
-        showToast('Copied', undefined, 'content-copy');
-        return;
-      case 'cel-paste':
-        Clipboard.getString()
-          .then((text) => {
-            if (text) editor.cel({ cmd: 'insertText', text });
-            else showToast('Nothing to paste', undefined, 'clipboard-outline');
-          })
-          .catch((e) => logProblem('Reading the clipboard', e));
-        return;
+      default:
+        handleSharedMessage(m, editor);
     }
   };
   const onMessageRef = useRef(onMessage);
@@ -295,6 +278,9 @@ function NoteEditing({
     // finish reads refs only; one listener for the screen's life.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigation]);
+
+  // However the page closes, every list shows the note as it is now.
+  useEffect(() => () => notesChanged(), []);
 
   // Going to the background saves too (the phone may close the app there).
   useEffect(() => {
@@ -336,11 +322,11 @@ function NoteEditing({
     setPanel(true);
   };
 
-  const done = () => {
+  function done() {
     setPanel(false);
     editor.blur();
     Keyboard.dismiss();
-  };
+  }
 
   function openMove() {
     editor.blur();
@@ -357,9 +343,9 @@ function NoteEditing({
     showToast(isNew ? `This note now saves to ${label(fid)}.` : `Moved to ${label(fid)}`, undefined, 'folder-outline');
   };
 
-  const makeFolder = async (name: string) => {
+  const makeFolder = async (name: string, folderColor: string) => {
     setNaming(false);
-    const f = await changeNotes((db) => createFolder(db, name, null, uuid()));
+    const f = await changeNotes((db) => createFolder(db, name, null, uuid(), { color: folderColor }));
     rememberFolder(f.id);
     await moveTo(f.id);
   };
@@ -414,15 +400,6 @@ function NoteEditing({
     const c = await flush();
     if (!c || isEmptyDraft(c)) return;
     Share.share({ message: [c.title, c.text].filter(Boolean).join('\n\n') }).catch(() => {});
-  };
-
-  const add = (choice: AddChoice) => {
-    if (choice === 'note') {
-      const title = latest.current ? displayTitle(latest.current) : 'Note';
-      router.push({ pathname: '/note', params: { folder: live.current.folderId, from: title.slice(0, 24) } });
-    } else {
-      router.push({ pathname: '/edit', params: { kind: choice } });
-    }
   };
 
   const typing = !readOnly && (!!state.isFocused || panel);
@@ -486,10 +463,9 @@ function NoteEditing({
           onChecklist={() => editor.cel({ cmd: 'list', kind: 'task' })}
           onUndo={() => editor.cel({ cmd: 'undo' })}
           onRedo={() => editor.cel({ cmd: 'redo' })}
-          onPlus={() => setAdding(true)}
         />
       ) : (
-        <ReadBar onShare={share} onPlus={() => setAdding(true)} />
+        <ShareButton bottom={insets.bottom + 16} onShare={share} />
       )}
       {panel ? (
         <FormatPanel
@@ -535,15 +511,8 @@ function NoteEditing({
       <NewFolderSheet
         visible={naming}
         folders={folders}
-        onCreate={(name) => makeFolder(name)}
+        onCreate={(name, _parent, folderColor) => makeFolder(name, folderColor)}
         onClose={() => setNaming(false)}
-      />
-      <AddChoices
-        visible={adding}
-        bottom={(keyboardUp ? overlap : insets.bottom) + BAR_H + 8}
-        noteFolder={label(folderId)}
-        onPick={add}
-        onClose={() => setAdding(false)}
       />
     </View>
   );

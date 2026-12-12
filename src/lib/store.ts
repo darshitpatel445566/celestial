@@ -112,15 +112,18 @@ export const useStore = create<State>()(
   ),
 );
 
-/** The pages along the bottom bar. */
+/** The tabs along the bottom bar. */
 export type HomePage = 'alarms' | 'tasks' | 'notes';
+
+/** The chips over the Alarms and Tasks lists: everything, one kind, or one tag. */
+export type HomeFilter = 'all' | 'alarm' | 'reminder' | `tag:${string}`;
 
 /** Short-lived UI state shared between screens (toast after saving, update banner, alarm errors). */
 type Ui = {
   toast: { text: string; undo?: () => void; icon?: IconName; id: number } | null;
-  /** The bottom bar's open page (a folder's own bar can switch it too) */
-  homePage: HomePage;
-  setHomePage: (page: HomePage) => void;
+  /** Shared by the Alarms and Tasks tabs */
+  homeFilter: HomeFilter;
+  setHomeFilter: (filter: HomeFilter) => void;
   updateReady: boolean;
   /** Set when the phone refused the alarm schedule; cleared by the next successful sync */
   alarmError: string | null;
@@ -132,8 +135,8 @@ type Ui = {
 
 export const useUi = create<Ui>()((set) => ({
   toast: null,
-  homePage: 'alarms',
-  setHomePage: (page) => set({ homePage: page }),
+  homeFilter: 'all',
+  setHomeFilter: (filter) => set({ homeFilter: filter }),
   updateReady: false,
   alarmError: null,
   showToast: (text, undo, icon) => set({ toast: { text, undo, icon, id: Date.now() } }),

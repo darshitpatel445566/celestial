@@ -1,5 +1,6 @@
 /** Opening the notes database once, and lists that reload themselves after every change. */
-import { useEffect, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { logProblem } from '../lib/problems';
 import { openNotesDb } from './db';
@@ -83,4 +84,22 @@ export function useNotesQuery<T>(key: string, load: (db: SqlDb) => Promise<T>): 
   }, [key]);
   // An answer to an older question is not shown for the new one.
   return { data: state.key === key ? state.data : undefined, failed: state.key === key && state.failed };
+}
+
+/**
+ * For list screens: every time the screen comes back into view (back from a note, back to the
+ * Notes tab), its lists load again, so a note's new title or text always shows.
+ */
+export function useRefreshOnFocus(): void {
+  const first = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      // The first time, the lists are loading already.
+      if (first.current) {
+        first.current = false;
+        return;
+      }
+      notesChanged();
+    }, [])
+  );
 }

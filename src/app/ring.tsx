@@ -175,12 +175,13 @@ export default function RingScreen() {
     else router.replace('/');
   }, []);
 
-  // Nothing ringing: go home.
+  // Nothing ringing: go home (back to the tabs when they're underneath, so they stay as they were).
   useEffect(() => {
     if (!ringing && stage === 'ring' && !leaving.current) {
       leaving.current = true;
       releaseLockScreen(false);
-      router.replace('/');
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
     }
   }, [ringing, stage]);
 

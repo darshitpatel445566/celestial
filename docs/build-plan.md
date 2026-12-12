@@ -39,9 +39,13 @@ wrapped point lines in the description. Darshit picked the web editor; voice is 
 | 3b Organise | Swipe to move, hold for a menu, select several, pin (folder / Notes home), favourite tiles, side panel |
 | 3c Find | Search (words, word starts) with Folder, Date, Has and Tags filters |
 
-Status 9 Dec: 3a shipped (Update 15) and checked; fixes and editor additions from that check (quotes,
+Status 12 Dec: 3a shipped (Update 15) and checked; fixes and editor additions from that check (quotes,
 selection menu, folding, tags, quick write, reading bar, deleted-note view) shipped as Update 16. The note editor page is built from
 `editor-web/` (`npm --prefix editor-web run build`); its output is committed, CI does not build it.
+Update 17 (12 Dec, his 8 points on Update 16): real tabs that remember their place, the quick card on
+the real editor, no + inside notes, a floating Share, lists that always refresh, folder colours and
+New folder inside folders, and Search the web. Next: a small APK for the rest of the selection menu
+(Android's bar hidden, Ask AI apps, Read aloud), then 3b.
 
 Later, not designed yet: home-screen widgets, energy check-ins and zones, revision cards,
 Google Calendar, iPhone and web.

@@ -8,7 +8,10 @@ import type { BlockStyle, CelState, ListKind, MarkName, NoteFont } from './edito
 
 export const BAR_H = 52;
 
-/** The bar under every note: Format, checklist, undo, redo, and + (more buttons join in later stages). */
+/**
+ * The bar under a note while typing: Format, checklist, undo, redo (attach, voice and more join in
+ * later stages). The quick card puts its Send button at the end.
+ */
 export function EditorBar({
   formatOpen,
   canUndo,
@@ -18,7 +21,8 @@ export function EditorBar({
   onChecklist,
   onUndo,
   onRedo,
-  onPlus,
+  trailing,
+  plain,
 }: {
   formatOpen: boolean;
   canUndo: boolean;
@@ -28,10 +32,13 @@ export function EditorBar({
   onChecklist: () => void;
   onUndo: () => void;
   onRedo: () => void;
-  onPlus: () => void;
+  /** At the right end (the quick card's Send) */
+  trailing?: React.ReactNode;
+  /** No line or background: inside the quick card */
+  plain?: boolean;
 }) {
   return (
-    <View style={s.bar} accessibilityRole="toolbar" accessibilityLabel="Edit this note">
+    <View style={[s.bar, plain && s.barPlain]} accessibilityRole="toolbar" accessibilityLabel="Edit this note">
       <BarButton label="Text format" on={formatOpen} onPress={onFormat}>
         <T v="headline" style={s.aa}>
           Aa
@@ -46,16 +53,7 @@ export function EditorBar({
       <BarButton label="Redo" disabled={!canRedo} onPress={onRedo}>
         <Icon name="redo-variant" size={22} c={color.ink} />
       </BarButton>
-      <Pressable
-        onPress={() => {
-          tick();
-          onPlus();
-        }}
-        style={({ pressed }) => [s.plus, pressed && s.plusPressed]}
-        accessibilityRole="button"
-        accessibilityLabel="New note, reminder or alarm">
-        <Icon name="plus" size={24} c={color.ink} />
-      </Pressable>
+      {trailing ? <View style={s.trailing}>{trailing}</View> : null}
     </View>
   );
 }
@@ -89,32 +87,22 @@ function BarButton({
   );
 }
 
-/** Under a note while reading: Share (export joins it in Stage 4) and +. Tap the text to type again. */
-export function ReadBar({ onShare, onPlus }: { onShare: () => void; onPlus: () => void }) {
+/**
+ * While reading a note: only a round Share button floating at the bottom right, no bar (export
+ * joins it in Stage 4). Tap the text to type again.
+ */
+export function ShareButton({ bottom, onShare }: { bottom: number; onShare: () => void }) {
   return (
-    <View style={s.bar} accessibilityRole="toolbar">
-      <Pressable
-        onPress={() => {
-          tick();
-          onShare();
-        }}
-        style={({ pressed }) => [s.share, pressed && s.btnPressed]}
-        accessibilityRole="button"
-        accessibilityLabel="Share this note">
-        <Icon name="share-variant-outline" size={22} c={color.ink} />
-        <T v="subMedium">Share</T>
-      </Pressable>
-      <Pressable
-        onPress={() => {
-          tick();
-          onPlus();
-        }}
-        style={({ pressed }) => [s.plus, pressed && s.plusPressed]}
-        accessibilityRole="button"
-        accessibilityLabel="New note, reminder or alarm">
-        <Icon name="plus" size={24} c={color.ink} />
-      </Pressable>
-    </View>
+    <Pressable
+      onPress={() => {
+        tick();
+        onShare();
+      }}
+      style={({ pressed }) => [s.shareFab, { bottom }, pressed && s.shareFabPressed]}
+      accessibilityRole="button"
+      accessibilityLabel="Share this note">
+      <Icon name="share-variant-outline" size={22} c={color.ink} />
+    </Pressable>
   );
 }
 
@@ -141,7 +129,7 @@ export function DeletedBar({
             tick();
             onRecover();
           }}
-          style={({ pressed }) => [s.recover, pressed && s.plusPressed]}
+          style={({ pressed }) => [s.recover, pressed && s.goldPressed]}
           accessibilityRole="button">
           <Icon name="restore" size={20} c={color.ink} />
           <T v="headline" numberOfLines={1} style={s.flexShrink}>
@@ -336,16 +324,17 @@ const s = StyleSheet.create({
     backgroundColor: color.bg,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 6,
     paddingHorizontal: 10,
   },
+  barPlain: { borderTopWidth: 0, backgroundColor: 'transparent', paddingHorizontal: 6 },
+  trailing: { marginLeft: 'auto' },
   aa: { fontSize: 17 },
   btn: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   btnOn: { backgroundColor: color.yellowSoft },
   btnPressed: { backgroundColor: color.fill },
   off: { opacity: 0.35 },
-  plus: { width: 44, height: 44, borderRadius: 22, backgroundColor: color.yellow, alignItems: 'center', justifyContent: 'center' },
-  plusPressed: { backgroundColor: color.yellowDeep },
+  goldPressed: { backgroundColor: color.yellowDeep },
   panel: { backgroundColor: color.fill, paddingTop: 6, paddingHorizontal: 16, paddingBottom: 12, gap: 12 },
   panelHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   bold: { fontFamily: font.semibold },
@@ -371,7 +360,24 @@ const s = StyleSheet.create({
   fontLabel: { width: 40 },
   fontBtn: { height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: color.bg, justifyContent: 'center' },
   tip: { marginTop: -2 },
-  share: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingHorizontal: 12, borderRadius: 12 },
+  shareFab: {
+    position: 'absolute',
+    right: 16,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: color.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: color.line,
+    elevation: 4,
+    shadowColor: color.ink,
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+  },
+  shareFabPressed: { backgroundColor: color.fill },
   deleted: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: color.line,

@@ -3,19 +3,21 @@ import { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { tick } from '../lib/haptics';
-import { displayTitle, previewOf } from '../notes/model';
-import { NoteRow } from '../notes/rows';
-import { daysLeft, KEEP_DELETED_DAYS, listAllFolders, listDeleted, type NoteItem } from '../notes/sql';
-import { useNotesQuery } from '../notes/store';
-import { Icon } from '../ui/Icon';
-import { T } from '../ui/Text';
-import { color, SIDE } from '../ui/theme';
+import { tick } from '../../../lib/haptics';
+import { displayTitle, previewOf } from '../../../notes/model';
+import { NoteRow } from '../../../notes/rows';
+import { daysLeft, KEEP_DELETED_DAYS, listAllFolders, listDeleted, type NoteItem } from '../../../notes/sql';
+import { useNotesQuery, useRefreshOnFocus } from '../../../notes/store';
+import { BAR_HEIGHT } from '../../../ui/BottomBar';
+import { Icon } from '../../../ui/Icon';
+import { T } from '../../../ui/Text';
+import { color, SIDE } from '../../../ui/theme';
 
 /** Deleted notes wait here 30 days. Tap one to read it whole, then recover it or delete it for good. */
 export default function DeletedScreen() {
   const { from } = useLocalSearchParams<{ from?: string }>();
   const insets = useSafeAreaInsets();
+  useRefreshOnFocus();
   const { data } = useNotesQuery('deleted', async (db) => ({
     notes: await listDeleted(db),
     folders: await listAllFolders(db),
@@ -60,7 +62,7 @@ export default function DeletedScreen() {
           </T>
         </Pressable>
       </View>
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + BAR_HEIGHT + 40 }}>
         <View style={s.titleBox}>
           <T v="title">Recently deleted</T>
           {notes.length ? (

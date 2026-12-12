@@ -256,3 +256,38 @@ formatting; folded headings stay folded.
   folder chip, Save; "Saved in …" with Undo.
 - Later (noted): attachments (photo, video with a size limit, PDF/files, scans, links) and export
   as PDF or Markdown come with the Stage 4 APK.
+
+## Notes round 3 — built 12 Dec (quick update 17)
+From Darshit's check of Update 16 (8 points). Agreed 12 Dec: Ask AI opens the app with the words
+ready (he taps send there); Read aloud reads from the selected words to the end of the note, with
+speed choices; both, plus hiding Android's own Copy/Paste bar, come in the next APK, built soon
+after this update and before Stage 4.
+- Tabs remember where you were: the bottom bar is real tabs now (`src/app/(tabs)/`), and Notes keeps
+  its own pages (Notes home → folder → folder → Recently deleted). Leaving Notes for Alarms and
+  coming back finds the folder you left; tapping the tab you are on goes back to its first page.
+  Back on another tab goes to Alarms first, as before. Notes, the alarm editor and Settings still
+  open over the tabs.
+- Quick note: the card uses the real note editor (title, chip, text; Aa, checklist, undo, redo; Send).
+  It is made when Notes first opens and kept ready over every screen, so it opens at once with the
+  keyboard up and the caret in the title (or at the end of an unsent draft). The draft stays when the
+  card closes and when the app closes; the pill shows its first words. Send → "Saved in …" with Undo
+  (Undo also brings the words back to the card). Voice comes with Stage 4.
+- Inside a note: no + (a note's own + for a reminder about it, attachments, voice and links comes with
+  Stages 4–5). After Done: no bar, just a round Share button at the bottom right.
+- Lists always show a note's latest title and text: every list loads again when it comes back into
+  view, and when a note's page closes.
+- Folders: a Folders section with "New folder" in every folder that can hold more (three levels).
+  Colours: ten ready ones plus a colour wheel with a brightness bar, picked when making a folder and
+  under ⋯ → Name and colour. Folder icons wear their colour (a very pale one is darkened to be seen).
+  The naming sheet now raises the keyboard by itself.
+- Search the web: 🔍 in the selection menu opens Google for the selected words in a sheet from the
+  bottom (drag the top up to read more, down to close; results open inside it; "Open in browser"
+  takes the page to the phone's browser; Back goes back a page, then closes).
+
+## Next APK (agreed 12 Dec) — after quick update 17
+- Hide Android's own Copy / Paste bar in notes, so only our menu shows; our menu gains Cut, Paste
+  with formatting and Select all (needs a clipboard module that keeps formatting).
+- Ask Claude / ChatGPT / Gemini / Perplexity: hands the selected words to that app's message box
+  (Android share to the app); he taps send there. None of these apps can be sent to directly.
+- Read aloud: from the selected words to the end of the note, with speed choices (0.75× to 2×) and
+  stop; needs the phone's speech engine.

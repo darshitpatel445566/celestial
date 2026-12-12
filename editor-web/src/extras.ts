@@ -209,12 +209,18 @@ const ITEMS: MenuItem[] = [
     label: 'Paste without formatting',
     icon: ICON('<path d="M9 4h6v3H9z"/><path d="M15 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/><path d="M9 13h6M12 13v5"/>'),
   },
+  {
+    key: 'search',
+    label: 'Search the web',
+    icon: ICON('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>'),
+  },
 ];
 
 /**
  * When words are selected while typing, a small bar of buttons pops up under them (Android puts
- * its own Copy / Paste bar above): bold, italic, underline, strikethrough, quote, copy, and paste
- * without formatting. Near the bottom of the screen it sits at the bottom instead.
+ * its own Copy / Paste bar above): bold, italic, underline, strikethrough, quote, copy, paste
+ * without formatting, and search the web. Near the bottom of the screen it sits at the bottom
+ * instead. On a narrow screen the buttons wrap onto a second row.
  */
 export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) => void) {
   return new Plugin({
@@ -283,6 +289,12 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
             post({ type: 'cel-paste' });
             hide();
             return;
+          case 'search': {
+            const words = view.state.doc.textBetween(from, to, ' ', ' ').replace(/\s+/g, ' ').trim();
+            if (words) post({ type: 'cel-search', payload: words.slice(0, 300) });
+            hide();
+            return;
+          }
         }
         refresh();
       };

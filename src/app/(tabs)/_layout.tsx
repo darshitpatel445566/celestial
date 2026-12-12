@@ -1,0 +1,40 @@
+import { Tabs, type BottomTabBarProps } from 'expo-router/js-tabs';
+
+import { HOME_PAGES } from '../../lib/pages';
+import type { HomePage } from '../../lib/store';
+import { BottomBar } from '../../ui/BottomBar';
+import { color } from '../../ui/theme';
+
+// Alarms opens first, and Back on another tab comes to Alarms before leaving the app.
+export const unstable_settings = { initialRouteName: 'index' };
+
+const pageOf = (routeName: string): HomePage => (routeName === 'index' ? 'alarms' : (routeName as HomePage));
+
+/**
+ * Our bottom bar on the tabs. Each tab keeps its own place (Notes stays in the folder you left);
+ * tapping the tab you are already on goes back to its first page.
+ */
+function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
+  const current = state.routes[state.index];
+  const press = (page: HomePage) => {
+    const route = state.routes.find((r) => pageOf(r.name) === page);
+    if (!route) return;
+    // On the tab you're on, this same event takes its pages back to the first one.
+    const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+    if (route.key !== current.key && !event.defaultPrevented) navigateToTab(route.key);
+  };
+  return <BottomBar tabs={HOME_PAGES} value={pageOf(current.name)} onChange={press} onReselect={press} />;
+}
+
+export default function TabsLayout() {
+  return (
+    <Tabs
+      backBehavior="firstRoute"
+      tabBar={(props) => <TabBar {...props} />}
+      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: color.bg } }}>
+      <Tabs.Screen name="index" />
+      <Tabs.Screen name="tasks" />
+      <Tabs.Screen name="notes" />
+    </Tabs>
+  );
+}

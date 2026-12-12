@@ -4,6 +4,7 @@ import { tick } from '../lib/haptics';
 import { Icon, type IconName } from '../ui/Icon';
 import { T } from '../ui/Text';
 import { color, SIDE } from '../ui/theme';
+import { readableTint } from './colors';
 import type { Folder } from './sql';
 
 /** Grey label over a group of rows ("Folders", "Today", "Pinned"). */
@@ -31,9 +32,15 @@ export function folderIcon(f: Pick<Folder, 'kind'>): IconName {
   return f.kind === 'inbox' ? 'inbox-outline' : 'folder-outline';
 }
 
+/** A folder's icon wears its colour (Inbox stays gold); a very pale pick is darkened to be seen. */
+export function folderTint(f: Pick<Folder, 'kind' | 'color'>): string {
+  return f.kind === 'inbox' ? color.yellowDeep : readableTint(f.color);
+}
+
 /** A folder in a list: icon, name, how many notes, and an arrow (which opens its subfolders here). */
 export function FolderRow({
   icon,
+  tint = color.yellowDeep,
   name,
   count,
   depth = 0,
@@ -42,6 +49,8 @@ export function FolderRow({
   onPress,
 }: {
   icon: IconName;
+  /** The icon's colour: the folder's own (see folderTint) */
+  tint?: string;
   name: string;
   count?: number;
   depth?: number;
@@ -60,7 +69,7 @@ export function FolderRow({
         style={({ pressed }) => [s.folderMain, pressed && s.pressed]}
         accessibilityRole="button"
         accessibilityLabel={count === undefined ? name : `${name}, ${count} ${count === 1 ? 'note' : 'notes'}`}>
-        <Icon name={icon} size={21} c={color.yellowDeep} />
+        <Icon name={icon} size={21} c={tint} />
         <T v="body" style={s.flex} numberOfLines={1}>
           {name}
         </T>

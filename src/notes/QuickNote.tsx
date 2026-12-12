@@ -1,0 +1,419 @@
+import { RichText, useBridgeState, useEditorBridge } from '@10play/tentap-editor';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BackHandler, Keyboard, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { tick } from '../lib/haptics';
+import { logProblem } from '../lib/problems';
+import { useUi } from '../lib/store';
+import { Icon } from '../ui/Icon';
+import { T } from '../ui/Text';
+import { color } from '../ui/theme';
+import { BAR_H, EditorBar, FormatPanel } from './EditorBar';
+import { celBridge, listenToNote, NOTE_DOC, type NoteEditor, type NoteEditorState } from './editor/bridge';
+import { editorHtml } from './editor/editorHtml';
+import { titleHtml, type CelMessage, type NoteContent, type NoteFont, type NoteInit } from './editor/protocol';
+import { handleSharedMessage } from './editor/shared';
+import { FolderSheet, NewFolderSheet, rememberFolder } from './FolderSheet';
+import { lastKeyboardHeight, useKeyboardOverlap } from './keyboard';
+import { folderPath, uuid } from './model';
+import { draftPreview, readDraft, useQuick, writeDraft } from './quick';
+import { createFolder, createNote, INBOX_ID, isEmptyDraft, listFolders, purgeNotes } from './sql';
+import { changeNotes, useNotesQuery } from './store';
+
+/**
+ * "Write a quick note…" on Notes home (lands in Inbox) and in a folder (lands there). Opening the
+ * Notes tab gets the card ready, so tapping this opens it at once with the keyboard up.
+ */
+export function QuickPill({ bottom, folderId }: { bottom: number; folderId: string }) {
+  const warmUp = useQuick((s) => s.warmUp);
+  const show = useQuick((s) => s.show);
+  const preview = useQuick((s) => s.preview);
+  useEffect(() => {
+    warmUp();
+  }, [warmUp]);
+  return (
+    <Pressable
+      onPress={() => {
+        tick();
+        show(folderId);
+      }}
+      style={({ pressed }) => [s.pill, { bottom }, pressed && s.pillPressed]}
+      accessibilityRole="button"
+      accessibilityLabel={preview ? `Quick note, not saved yet: ${preview}` : 'Write a quick note'}>
+      <Icon name="pencil-outline" size={20} c={color.ink2} />
+      <T v="sub" c={preview ? color.ink : color.ink2} numberOfLines={1} style={s.flex}>
+        {preview || 'Write a quick note…'}
+      </T>
+    </Pressable>
+  );
+}
+
+/** In the root layout, over every screen: the quick card, once Notes has been opened. */
+export function QuickNoteHost() {
+  const warm = useQuick((s) => s.warm);
+  const session = useQuick((s) => s.session);
+  if (!warm) return null;
+  return <QuickCard key={session} />;
+}
+
+/** Title, chip and a line of text; it grows with the writing up to the room above the keyboard. */
+const MIN_EDITOR = 104;
+
+/**
+ * The quick card: the same editor as a note (title, text, Format, checklist, undo, redo) in a card
+ * above the keyboard, and Send. It stays alive while closed, so it opens at once and an unsent
+ * draft is still there next time (and after the app closes).
+ */
+function QuickCard() {
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const open = useQuick((s) => s.open);
+  const place = useQuick((s) => s.folder);
+  const keyboardSoon = useQuick((s) => s.keyboardSoon);
+  const showToast = useUi((s) => s.showToast);
+  const folders = useNotesQuery('folders', listFolders).data;
+  const [draft] = useState(readDraft);
+  const [picked, setPicked] = useState(draft?.folder);
+  const [panel, setPanel] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const [contentHeight, setContentHeight] = useState(0);
+  const { box, overlap } = useKeyboardOverlap();
+
+  const exists = (id: string | undefined): id is string => !!id && !!folders?.some((f) => f.id === id);
+  const folderId = exists(picked) ? picked : exists(place) ? place : INBOX_ID;
+  const label = folders ? folderPath(folders, folderId) : 'Inbox';
+
+  // The writing as last sent by the page, its font, and a folder picked with the chip.
+  const live = useRef({
+    content: draft as NoteContent | null,
+    font: (draft?.font ?? 'sans') as NoteFont,
+    picked: draft?.folder,
+  });
+  const flushes = useRef({ seq: 0, waiting: new Map<number, (c: NoteContent) => void>() });
+
+  const [init] = useState<NoteInit>(() => ({ date: '', folder: 'Inbox', font: draft?.font ?? 'sans', mode: 'quick' }));
+  const bridges = useMemo(() => [NOTE_DOC, celBridge(init)], [init]);
+  const editor = useEditorBridge({
+    customSource: editorHtml,
+    bridgeExtensions: bridges,
+    initialContent: titleHtml(draft?.title ?? '') + (draft?.html || '<p></p>'),
+    autofocus: false,
+    avoidIosKeyboard: true,
+  }) as NoteEditor;
+  const state = useBridgeState(editor) as NoteEditorState;
+
+  // The chip says where the note will land.
+  useEffect(() => {
+    if (state.isReady) editor.cel({ cmd: 'folder', label });
+  }, [label, state.isReady, editor]);
+
+  /** Every change is kept as the draft, so closing the card (or the app) loses nothing. */
+  const keep = (c: NoteContent) => {
+    live.current.content = c;
+    const quick = useQuick.getState();
+    if (isEmptyDraft(c)) {
+      writeDraft(null);
+      quick.setPreview('');
+    } else {
+      writeDraft({ ...c, font: live.current.font, folder: live.current.picked });
+      quick.setPreview(draftPreview(c));
+    }
+  };
+
+  /** Asks the page for its latest writing and waits for it (a moment at most). */
+  const flush = () =>
+    new Promise<NoteContent | null>((resolve) => {
+      const f = flushes.current;
+      const n = ++f.seq;
+      const timer = setTimeout(() => {
+        f.waiting.delete(n);
+        resolve(live.current.content);
+      }, 700);
+      f.waiting.set(n, (c) => {
+        clearTimeout(timer);
+        resolve(c);
+      });
+      editor.cel({ cmd: 'flush', id: n });
+    });
+
+  const stopTyping = () => {
+    setPanel(false);
+    editor.blur();
+    Keyboard.dismiss();
+  };
+
+  const close = () => {
+    stopTyping();
+    useQuick.getState().hide();
+  };
+
+  const onMessage = (m: CelMessage) => {
+    switch (m.type) {
+      case 'cel-content': {
+        const { flushId, ...c } = m.payload;
+        keep(c);
+        if (flushId !== undefined) {
+          flushes.current.waiting.get(flushId)?.(c);
+          flushes.current.waiting.delete(flushId);
+        }
+        return;
+      }
+      case 'cel-height':
+        setContentHeight(m.payload);
+        return;
+      case 'cel-chip':
+        stopTyping();
+        setPicking(true);
+        return;
+      case 'cel-search':
+        stopTyping();
+        handleSharedMessage(m, editor);
+        return;
+      default:
+        handleSharedMessage(m, editor);
+    }
+  };
+  const onMessageRef = useRef(onMessage);
+  useEffect(() => {
+    onMessageRef.current = onMessage;
+  });
+  useEffect(() => listenToNote(editor, (m) => onMessageRef.current(m)), [editor]);
+
+  // Opening puts the caret in: the title of a new note, or the end of a draft. The keyboard follows.
+  useEffect(() => {
+    if (!open || !state.isReady) return;
+    const c = live.current.content;
+    const id = setTimeout(() => editor.focus(c && !isEmptyDraft(c) ? 'end' : 'start'), 60);
+    return () => clearTimeout(id);
+  }, [open, state.isReady, editor]);
+
+  // Back closes the Format panel, then the card.
+  const panelRef = useRef(panel);
+  const closeRef = useRef(close);
+  useEffect(() => {
+    panelRef.current = panel;
+    closeRef.current = close;
+  });
+  useEffect(() => {
+    if (!open) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (panelRef.current) setPanel(false);
+      else closeRef.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, [open]);
+  // The Format panel goes when the keyboard comes back (a tap in the text).
+  useEffect(() => {
+    const sub = Keyboard.addListener('keyboardDidShow', () => {
+      if (panelRef.current) setPanel(false);
+    });
+    return () => sub.remove();
+  }, []);
+
+  const openFormat = () => {
+    if (panel) {
+      setPanel(false);
+      editor.focus(null);
+      return;
+    }
+    editor.blur();
+    Keyboard.dismiss();
+    setPanel(true);
+  };
+
+  const setFont = (f: NoteFont) => {
+    editor.cel({ cmd: 'font', font: f });
+    live.current.font = f;
+    const c = live.current.content;
+    if (c && !isEmptyDraft(c)) writeDraft({ ...c, font: f, folder: live.current.picked });
+  };
+
+  const pick = (id: string) => {
+    setPicking(false);
+    setPicked(id);
+    live.current.picked = id;
+    const c = live.current.content;
+    if (c && !isEmptyDraft(c)) writeDraft({ ...c, font: live.current.font, folder: id });
+    editor.focus(null);
+  };
+
+  const makeFolder = async (name: string, _parent: string | null, folderColor?: string) => {
+    setNaming(false);
+    const f = await changeNotes((db) => createFolder(db, name, null, uuid(), { color: folderColor }));
+    rememberFolder(f.id);
+    pick(f.id);
+  };
+
+  /** Saves the note where the chip says, then a fresh card waits for the next one. Undo brings it back. */
+  const send = async () => {
+    const c = await flush();
+    if (!c || isEmptyDraft(c)) return;
+    const id = uuid();
+    const target = folderId;
+    const where = label;
+    const font = live.current.font;
+    const kept = live.current.picked;
+    try {
+      await changeNotes((db) => createNote(db, { id, folderId: target, font, ...c }));
+    } catch (e) {
+      logProblem('Saving a quick note', e);
+      showToast('Couldn’t save the note. Try again.', undefined, 'alert-circle-outline');
+      return;
+    }
+    tick();
+    rememberFolder(target);
+    writeDraft(null);
+    const quick = useQuick.getState();
+    quick.setPreview('');
+    stopTyping();
+    quick.hide();
+    quick.reset();
+    showToast(
+      `Saved in ${where}`,
+      () => {
+        changeNotes((db) => purgeNotes(db, [id])).catch((e) => logProblem('Undoing a quick note', e));
+        writeDraft({ ...c, font, folder: kept });
+        quick.setPreview(draftPreview(c));
+        quick.reset();
+      },
+      'check'
+    );
+  };
+
+  const empty = state.isReady ? !!state.celEmpty : !draft || isEmptyDraft(draft);
+  const panelHeight = Math.max(240, lastKeyboardHeight() - insets.bottom);
+  const cardBottom = panel
+    ? panelHeight + insets.bottom + 8
+    : overlap > 0
+      ? overlap + 8
+      : keyboardSoon
+        ? lastKeyboardHeight() + 8
+        : insets.bottom + 12;
+  const room = windowHeight - insets.top - 16 - cardBottom - BAR_H - 12;
+  const editorHeight = Math.max(72, Math.min(room, Math.max(MIN_EDITOR, contentHeight)));
+
+  const fade = useAnimatedStyle(() => ({ opacity: withTiming(open ? 1 : 0, { duration: open ? 160 : 120 }) }));
+  const rise = useAnimatedStyle(() => ({
+    opacity: withTiming(open ? 1 : 0, { duration: open ? 160 : 120 }),
+    transform: [{ translateY: withTiming(open ? 0 : 24, { duration: 180 }) }],
+  }));
+
+  return (
+    <View
+      ref={box}
+      style={StyleSheet.absoluteFill}
+      pointerEvents={open ? 'box-none' : 'none'}
+      importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}>
+      <Animated.View style={[StyleSheet.absoluteFill, s.dim, fade]}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="Close quick note" />
+      </Animated.View>
+      <Animated.View style={[s.card, { bottom: cardBottom }, rise]} accessibilityViewIsModal={open}>
+        <View style={{ height: editorHeight }}>
+          <RichText editor={editor} />
+          {!state.isReady ? <View style={[StyleSheet.absoluteFill, s.starting]} /> : null}
+        </View>
+        <EditorBar
+          plain
+          formatOpen={panel}
+          canUndo={!!state.celCanUndo}
+          canRedo={!!state.celCanRedo}
+          checklistOn={state.celList === 'task'}
+          onFormat={openFormat}
+          onChecklist={() => editor.cel({ cmd: 'list', kind: 'task' })}
+          onUndo={() => editor.cel({ cmd: 'undo' })}
+          onRedo={() => editor.cel({ cmd: 'redo' })}
+          trailing={
+            <Pressable
+              onPress={send}
+              disabled={empty}
+              style={({ pressed }) => [s.send, empty && s.off, pressed && s.sendPressed]}
+              accessibilityRole="button"
+              accessibilityLabel={`Save note in ${label}`}
+              accessibilityState={{ disabled: empty }}>
+              <Icon name="arrow-up" size={22} c={color.ink} />
+            </Pressable>
+          }
+        />
+      </Animated.View>
+      {panel ? (
+        <View style={[s.panelBox, { paddingBottom: insets.bottom }]}>
+          <FormatPanel
+            height={panelHeight}
+            state={state}
+            onStyle={(st) => editor.cel({ cmd: 'style', style: st })}
+            onMark={(mk) => editor.cel({ cmd: 'mark', mark: mk })}
+            onList={(kind) => editor.cel({ cmd: 'list', kind })}
+            onQuote={() => editor.cel({ cmd: 'quote' })}
+            onFont={setFont}
+            onClose={openFormat}
+          />
+        </View>
+      ) : null}
+      <FolderSheet
+        visible={picking}
+        title="Save this note in"
+        folders={folders ?? []}
+        current={folderId}
+        onPick={pick}
+        onNewFolder={() => {
+          setPicking(false);
+          setNaming(true);
+        }}
+        onClose={() => {
+          setPicking(false);
+          editor.focus(null);
+        }}
+      />
+      <NewFolderSheet visible={naming} folders={folders ?? []} onCreate={makeFolder} onClose={() => setNaming(false)} />
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  flex: { flex: 1 },
+  pill: {
+    position: 'absolute',
+    left: 16,
+    right: 20 + 60 + 10,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: color.fill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 18,
+  },
+  pillPressed: { backgroundColor: color.fillStrong },
+  dim: { backgroundColor: 'rgba(29,27,58,0.28)' },
+  card: {
+    position: 'absolute',
+    left: 10,
+    right: 10,
+    backgroundColor: color.bg,
+    borderRadius: 20,
+    paddingTop: 6,
+    paddingBottom: 2,
+    overflow: 'hidden',
+    elevation: 10,
+    shadowColor: color.ink,
+    shadowOpacity: 0.2,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 6 },
+  },
+  starting: { backgroundColor: color.bg },
+  send: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: color.yellow,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sendPressed: { backgroundColor: color.yellowDeep },
+  off: { opacity: 0.4 },
+  panelBox: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: color.fill },
+});

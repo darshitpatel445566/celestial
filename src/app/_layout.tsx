@@ -10,9 +10,11 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { addPendingListener, addRingListener, getRingState, syncSchedule, takePendingActions } from '../lib/engine';
 import { installProblemHandlers, logProblem } from '../lib/problems';
 import { useStore, useUi } from '../lib/store';
+import { QuickNoteHost } from '../notes/QuickNote';
 import { ErrorScreen } from '../ui/ErrorScreen';
 import { Toast } from '../ui/Toast';
 import { color } from '../ui/theme';
+import { WebSearchHost } from '../ui/WebSearch';
 
 // Record crashes and errors from the very first moment, so they can be shared from Settings.
 installProblemHandlers();
@@ -33,8 +35,8 @@ const webFonts: Record<string, number> =
       }
     : {};
 
-// Deep links (ring screen, reminder taps) open on top of the list, so Back always works.
-export const unstable_settings = { initialRouteName: 'index' };
+// Deep links (ring screen, reminder taps) open on top of the tabs, so Back always works.
+export const unstable_settings = { initialRouteName: '(tabs)' };
 
 function openRingIfRinging() {
   if (getRingState()?.ringing) router.navigate('/ring');
@@ -100,17 +102,18 @@ export default function RootLayout() {
     <GestureHandlerRootView style={styles.root}>
       <StatusBar style="dark" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg } }}>
-        <Stack.Screen name="index" />
+        <Stack.Screen name="(tabs)" />
         <Stack.Screen name="edit" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="setup" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="restore" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="note" />
-        <Stack.Screen name="folder" />
-        <Stack.Screen name="deleted" />
         <Stack.Screen name="lab/editors" />
         <Stack.Screen name="lab/voice" />
         <Stack.Screen name="ring" options={{ gestureEnabled: false, animation: 'fade' }} />
       </Stack>
+      {/* Over every screen: the quick note card (once Notes was opened), the search sheet, toasts. */}
+      <QuickNoteHost />
+      <WebSearchHost />
       <Toast />
     </GestureHandlerRootView>
   );

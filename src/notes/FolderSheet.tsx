@@ -1,5 +1,14 @@
-import { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  useWindowDimensions,
+  View,
+  type TextInputInstance,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { tick } from '../lib/haptics';
@@ -7,9 +16,11 @@ import { appStorage } from '../lib/storage';
 import { Icon } from '../ui/Icon';
 import { T } from '../ui/Text';
 import { color, font, SIDE } from '../ui/theme';
+import { readableTint } from './colors';
+import { ColorPicker } from './ColorPicker';
 import { depthOf, folderPath, folderTree, MAX_FOLDER_DEPTH } from './model';
-import { folderIcon, GOLD_TEXT } from './rows';
-import type { Folder } from './sql';
+import { folderIcon, folderTint, GOLD_TEXT } from './rows';
+import { FOLDER_COLORS, type Folder } from './sql';
 
 const RECENT_KEY = 'notes.recentFolders';
 
@@ -78,7 +89,7 @@ export function FolderSheet({
       style={({ pressed }) => [s.row, { paddingLeft: SIDE + depth * 32 }, pressed && s.pressed]}
       accessibilityRole="button"
       accessibilityState={{ selected: f.id === current }}>
-      <Icon name={folderIcon(f)} size={21} c={color.yellowDeep} />
+      <Icon name={folderIcon(f)} size={21} c={folderTint(f)} />
       <T v="body" style={s.flex} numberOfLines={1}>
         {label}
       </T>
@@ -149,8 +160,9 @@ export function FolderSheet({
 }
 
 /**
- * Name a folder: a new one (inside `parent` when given, three levels at most), or a new name for
- * one (`initial`; leave that folder out of `folders` so its own name isn't "taken").
+ * Name a folder and pick its colour: a new one (inside `parent` when given, three levels at most),
+ * or an existing one (`initial` and `initialColor`; leave that folder out of `folders` so its own
+ * name isn't "taken").
  */
 export function NewFolderSheet({
   visible,
@@ -159,6 +171,7 @@ export function NewFolderSheet({
   title = 'New folder',
   button = 'Make folder',
   initial = '',
+  initialColor,
   onCreate,
   onClose,
 }: {
@@ -168,16 +181,25 @@ export function NewFolderSheet({
   title?: string;
   button?: string;
   initial?: string;
-  onCreate: (name: string, parentId: string | null) => void;
+  initialColor?: string;
+  onCreate: (name: string, parentId: string | null, color: string) => void;
   onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const input = useRef<TextInputInstance | null>(null);
+  const suggested = initialColor ?? FOLDER_COLORS[folders.length % FOLDER_COLORS.length];
   const [name, setName] = useState(initial);
+  const [pickedColor, setPickedColor] = useState(suggested);
+  const [dragging, setDragging] = useState(false);
   // Fresh each time it opens.
   const [shown, setShown] = useState(visible);
   if (visible !== shown) {
     setShown(visible);
-    if (visible) setName(initial);
+    if (visible) {
+      setName(initial);
+      setPickedColor(suggested);
+    }
   }
   const inside = parent && parent !== 'inbox' && depthOf(folders, parent) < MAX_FOLDER_DEPTH ? parent : null;
   const clean = name.trim();
@@ -186,55 +208,77 @@ export function NewFolderSheet({
   );
   const create = () => {
     if (!clean || taken) return;
-    if (clean === initial.trim()) {
+    if (clean === initial.trim() && initialColor !== undefined && pickedColor === initialColor) {
       onClose();
       return;
     }
     tick();
-    onCreate(clean, inside);
+    onCreate(clean, inside, pickedColor);
     setName('');
   };
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+      statusBarTranslucent
+      // In a Modal, autoFocus can't raise the keyboard on Android; focusing once it shows can.
+      onShow={() => {
+        setTimeout(() => input.current?.focus(), 60);
+      }}>
       <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Close" />
       {/* Near the top, so the keyboard never covers it. */}
-      <View style={[s.dialog, { top: insets.top + 72 }]}>
+      <View style={[s.dialog, { top: insets.top + 56, maxHeight: windowHeight - insets.top - insets.bottom - 72 }]}>
         <View style={s.head}>
-          <T v="headline">{title}</T>
+          <T v="headline" style={s.flex}>
+            {title}
+          </T>
           <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button">
             <T v="body" c={GOLD_TEXT}>
               Cancel
             </T>
           </Pressable>
         </View>
-        {inside ? (
-          <T v="foot" c={color.ink2} style={s.where}>
-            Inside {folderPath(folders, inside)}
+        <ScrollView keyboardShouldPersistTaps="handled" bounces={false} scrollEnabled={!dragging}>
+          {inside ? (
+            <T v="foot" c={color.ink2} style={s.where}>
+              Inside {folderPath(folders, inside)}
+            </T>
+          ) : null}
+          <View style={s.nameRow}>
+            <Icon name="folder" size={24} c={readableTint(pickedColor)} />
+            <TextInput
+              ref={input}
+              value={name}
+              onChangeText={setName}
+              placeholder="Name"
+              placeholderTextColor={color.ink3}
+              style={s.nameInput}
+              maxLength={80}
+              returnKeyType="done"
+              onSubmitEditing={create}
+            />
+          </View>
+          {taken ? (
+            <T v="foot" c={color.red} style={s.where}>
+              There is already a folder called “{clean}” here.
+            </T>
+          ) : null}
+          <T v="footMedium" c={color.ink2} style={s.colorLabel}>
+            Colour
           </T>
-        ) : null}
-        <TextInput
-          value={name}
-          onChangeText={setName}
-          placeholder="Name"
-          placeholderTextColor={color.ink3}
-          style={s.nameInput}
-          autoFocus
-          maxLength={80}
-          returnKeyType="done"
-          onSubmitEditing={create}
-        />
-        {taken ? (
-          <T v="foot" c={color.red} style={s.where}>
-            There is already a folder called “{clean}” here.
-          </T>
-        ) : null}
-        <Pressable
-          onPress={create}
-          disabled={!clean || taken}
-          style={({ pressed }) => [s.make, (!clean || taken) && s.off, pressed && s.makePressed]}
-          accessibilityRole="button">
-          <T v="headline">{button}</T>
-        </Pressable>
+          <View style={s.colors}>
+            <ColorPicker value={pickedColor} onChange={setPickedColor} onDragging={setDragging} />
+          </View>
+          <Pressable
+            onPress={create}
+            disabled={!clean || taken}
+            style={({ pressed }) => [s.make, (!clean || taken) && s.off, pressed && s.makePressed]}
+            accessibilityRole="button">
+            <T v="headline">{button}</T>
+          </Pressable>
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -299,17 +343,27 @@ const s = StyleSheet.create({
   pressed: { backgroundColor: color.fill },
   none: { paddingHorizontal: SIDE, paddingVertical: 14 },
   where: { paddingHorizontal: SIDE, paddingTop: 10 },
-  nameInput: {
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     marginHorizontal: SIDE,
     marginTop: 14,
     height: 50,
-    paddingHorizontal: 14,
+    paddingLeft: 12,
     borderRadius: 12,
     backgroundColor: color.fill,
+  },
+  nameInput: {
+    flex: 1,
+    height: 50,
+    paddingRight: 14,
     fontFamily: font.regular,
     fontSize: 17,
     color: color.ink,
   },
+  colorLabel: { paddingHorizontal: SIDE, paddingTop: 16, paddingBottom: 8 },
+  colors: { paddingHorizontal: SIDE - 4 },
   make: {
     marginHorizontal: SIDE,
     marginTop: 16,

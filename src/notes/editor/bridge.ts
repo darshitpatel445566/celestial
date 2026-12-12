@@ -1,9 +1,16 @@
-import { BridgeExtension, type EditorBridge } from '@10play/tentap-editor';
+import { BridgeExtension, CoreBridge, type BridgeState, type EditorBridge } from '@10play/tentap-editor';
 
 import { CEL_BRIDGE, CEL_COMMAND, CEL_MESSAGES, type CelCommand, type CelMessage, type CelState, type NoteInit } from './protocol';
 
 /** What the app can ask the note page to do. */
 export type CelInstance = { cel: (command: CelCommand) => void };
+
+/** A note editor on the app side, and its state with the page's own fields. */
+export type NoteEditor = EditorBridge & CelInstance;
+export type NoteEditorState = BridgeState & Partial<CelState>;
+
+/** The note page's own document: the title line first, then the text. */
+export const NOTE_DOC = CoreBridge.extendExtension({ content: 'noteTitle block+' });
 
 type Handler = (message: CelMessage) => void;
 

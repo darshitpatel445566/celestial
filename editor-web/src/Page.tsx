@@ -14,7 +14,12 @@ function init(): NoteInit {
   const config = boot().requireConfig();
   const entry = config.bridgeConfigs[CEL_BRIDGE];
   const given = (entry?.optionsConfig ?? {}) as Partial<NoteInit>;
-  return { date: given.date ?? '', folder: given.folder ?? 'Inbox', font: given.font ?? 'sans' };
+  return {
+    date: given.date ?? '',
+    folder: given.folder ?? 'Inbox',
+    font: given.font ?? 'sans',
+    mode: given.mode === 'quick' ? 'quick' : 'note',
+  };
 }
 
 /** One scrolling page: the date, then the editor (title line, folder chip, text). */
@@ -30,7 +35,9 @@ export function Page() {
       },
     },
   });
-  const { date } = init();
+  const { date, mode } = init();
+  // The quick card's smaller page (see styles.css).
+  document.documentElement.classList.toggle('quick', mode === 'quick');
   return (
     <div className="page tentap-root">
       {date ? <p className="date">{date}</p> : null}

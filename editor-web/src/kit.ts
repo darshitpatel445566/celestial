@@ -472,6 +472,49 @@ function chipPlugin(initial: string) {
   });
 }
 
+// ── The quick card grows with its writing ───────────────────────────────────
+
+/**
+ * Quick card only: tells the app how tall the writing is (title, chip, text) whenever it may have
+ * changed, so the card is as tall as its words up to the room above the keyboard.
+ */
+function heightPlugin() {
+  return new Plugin({
+    key: new PluginKey('celHeight'),
+    view(view) {
+      let sent = -1;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const measure = () => {
+        timer = null;
+        const page = view.dom.closest('.page') as HTMLElement | null;
+        if (!page) return;
+        const top = page.getBoundingClientRect().top;
+        const last = view.dom.lastElementChild as HTMLElement | null;
+        const end = last ? last.getBoundingClientRect().bottom : view.dom.getBoundingClientRect().top;
+        const pad = parseFloat(getComputedStyle(page).paddingBottom) || 0;
+        const height = Math.ceil(end - top + page.scrollTop + pad);
+        if (Math.abs(height - sent) < 1) return;
+        sent = height;
+        post({ type: 'cel-height', payload: height });
+      };
+      const schedule = () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(measure, 30);
+      };
+      schedule();
+      window.addEventListener('resize', schedule);
+      document.fonts?.ready.then(schedule).catch(() => {});
+      return {
+        update: schedule,
+        destroy() {
+          if (timer) clearTimeout(timer);
+          window.removeEventListener('resize', schedule);
+        },
+      };
+    },
+  });
+}
+
 // ── Reading the note back ───────────────────────────────────────────────────
 
 export function contentOf(editor: Editor): NoteContent {
@@ -511,7 +554,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
   name: CEL_BRIDGE,
 
   addOptions() {
-    return { date: '', folder: 'Inbox', font: 'sans' };
+    return { date: '', folder: 'Inbox', font: 'sans', mode: 'note' };
   },
 
   addStorage() {
@@ -552,7 +595,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
           const first = doc.firstChild;
           // The hint sits in the empty text under an empty or new note.
           if (first && pos === first.nodeSize && doc.childCount === 2 && node.type.name === 'paragraph') {
-            return 'Start writing. It saves as you type.';
+            return this.options.mode === 'quick' ? 'Write…' : 'Start writing. It saves as you type.';
           }
           return '';
         },
@@ -569,6 +612,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       foldPlugin(),
       tagPlugin(),
       selectionMenuPlugin(() => this.editor, post),
+      ...(this.options.mode === 'quick' ? [heightPlugin()] : []),
     ];
   },
 
@@ -709,7 +753,19 @@ function stateOf(editor: Editor): CelState {
     celCanUndo: editor.can().undo(),
     celCanRedo: editor.can().redo(),
     celFont: kitStorage(editor)?.font ?? 'sans',
+    celEmpty: isEmptyDoc(state.doc),
   };
+}
+
+/** No title, no words, no checklist item (an empty checkbox counts as something). */
+function isEmptyDoc(doc: PMNode): boolean {
+  if (doc.textContent.trim()) return false;
+  let found = false;
+  doc.descendants((node) => {
+    if (node.type.name === 'taskItem') found = true;
+    return !found;
+  });
+  return !found;
 }
 
 /** The page side of the bridge: commands from the app in, state out. */

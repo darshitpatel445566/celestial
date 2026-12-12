@@ -3,12 +3,21 @@ import { useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { HOME_PAGES } from '../lib/pages';
-import { useUi, type HomePage } from '../lib/store';
-import { NewFolderSheet } from '../notes/FolderSheet';
-import { QuickWrite } from '../notes/QuickWrite';
-import { depthOf, displayTitle, folderAndInside, folderPath, MAX_FOLDER_DEPTH, previewOf, rowDate, sectionsOf, uuid } from '../notes/model';
-import { FolderRow, NoteRow, SectionLabel, folderIcon } from '../notes/rows';
+import { useUi } from '../../../lib/store';
+import { NewFolderSheet } from '../../../notes/FolderSheet';
+import {
+  depthOf,
+  displayTitle,
+  folderAndInside,
+  folderPath,
+  MAX_FOLDER_DEPTH,
+  previewOf,
+  rowDate,
+  sectionsOf,
+  uuid,
+} from '../../../notes/model';
+import { QuickPill } from '../../../notes/QuickNote';
+import { FolderRow, NoteRow, SectionLabel, folderIcon, folderTint } from '../../../notes/rows';
 import {
   createFolder,
   deleteFolder,
@@ -16,27 +25,27 @@ import {
   INBOX_ID,
   listFolders,
   listNotes,
-  renameFolder,
   undoDeleteFolder,
-} from '../notes/sql';
-import { changeNotes, useNotesQuery } from '../notes/store';
-import { AddButton } from '../ui/AddMenu';
-import { BAR_HEIGHT, BottomBar } from '../ui/BottomBar';
-import { Icon } from '../ui/Icon';
-import { PopupMenu, useAnchor } from '../ui/popups';
-import { T } from '../ui/Text';
-import { color, SIDE } from '../ui/theme';
+  updateFolder,
+} from '../../../notes/sql';
+import { changeNotes, useNotesQuery, useRefreshOnFocus } from '../../../notes/store';
+import { AddButton } from '../../../ui/AddMenu';
+import { BAR_HEIGHT } from '../../../ui/BottomBar';
+import { Icon } from '../../../ui/Icon';
+import { PopupMenu, useAnchor } from '../../../ui/popups';
+import { T } from '../../../ui/Text';
+import { color, SIDE } from '../../../ui/theme';
 
 type Params = { id: string; from?: string };
 
-/** One folder (Inbox too): its subfolders, then its notes by date. Notes in subfolders show here as well. */
+/** One folder (Inbox too): its folders, then its notes by date. Notes in subfolders show here as well. */
 export default function FolderScreen() {
   const { id, from } = useLocalSearchParams<Params>();
   const insets = useSafeAreaInsets();
   const showToast = useUi((s) => s.showToast);
-  const setHomePage = useUi((s) => s.setHomePage);
   const menu = useAnchor<'more'>();
-  const [naming, setNaming] = useState<null | 'sub' | 'rename'>(null);
+  const [naming, setNaming] = useState<null | 'sub' | 'edit'>(null);
+  useRefreshOnFocus();
 
   const { data } = useNotesQuery(`folder:${id}`, async (db) => {
     const folders = await listFolders(db);
@@ -68,6 +77,7 @@ export default function FolderScreen() {
     folderAndInside(folders, fid).reduce((sum, x) => sum + (data?.counts[x] ?? 0), 0);
 
   const name = folder?.name ?? (isInbox ? 'Inbox' : '');
+  // Folders go three levels deep; Inbox has none inside it.
   const canNest = !!folder && !isInbox && depthOf(folders, id) < MAX_FOLDER_DEPTH;
 
   const confirmDelete = () => {
@@ -100,15 +110,21 @@ export default function FolderScreen() {
     );
   };
 
-  const goPage = (page: HomePage) => {
-    setHomePage(page);
-    router.dismissTo('/');
+  const makeSubfolder = async (n: string, parent: string | null, folderColor: string) => {
+    setNaming(null);
+    const f = await changeNotes((db) => createFolder(db, n, parent, uuid(), { color: folderColor }));
+    showToast(`Folder “${f.name}” made in ${name}`, undefined, 'folder-outline');
   };
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.back} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Back to ${from || 'Notes'}`}>
+        <Pressable
+          onPress={() => router.back()}
+          style={s.back}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={`Back to ${from || 'Notes'}`}>
           <Icon name="chevron-left" size={30} c={color.ink} />
           <T v="body" numberOfLines={1} style={s.backText}>
             {from || 'Notes'}
@@ -128,27 +144,40 @@ export default function FolderScreen() {
 
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + BAR_HEIGHT + 100 }}>
         <View style={s.titleBox}>
-          <T v="title" numberOfLines={2}>
-            {name}
-          </T>
-          <T v="foot" c={color.ink2}>
-            {data ? countLine : ' '}
-          </T>
+          {folder && !isInbox ? <Icon name="folder" size={26} c={folderTint(folder)} style={s.titleIcon} /> : null}
+          <View style={s.flex}>
+            <T v="title" numberOfLines={2}>
+              {name}
+            </T>
+            <T v="foot" c={color.ink2}>
+              {data ? countLine : ' '}
+            </T>
+          </View>
         </View>
 
-        {subfolders.length ? (
+        {subfolders.length || canNest ? (
           <>
-            <SectionLabel title="Folders" />
+            <SectionLabel
+              title="Folders"
+              action={canNest ? 'New folder' : undefined}
+              onAction={() => setNaming('sub')}
+            />
             <View style={s.topLine} />
             {subfolders.map((f) => (
               <FolderRow
                 key={f.id}
                 icon={folderIcon(f)}
+                tint={folderTint(f)}
                 name={f.name}
                 count={subTotal(f.id)}
-                onPress={() => router.push({ pathname: '/folder', params: { id: f.id, from: name } })}
+                onPress={() => router.push({ pathname: '/notes/folder', params: { id: f.id, from: name } })}
               />
             ))}
+            {subfolders.length === 0 ? (
+              <T v="foot" c={color.ink2} style={s.hint}>
+                No folders inside yet.
+              </T>
+            ) : null}
           </>
         ) : null}
 
@@ -176,7 +205,7 @@ export default function FolderScreen() {
         ) : null}
       </ScrollView>
 
-      <QuickWrite bottom={insets.bottom + BAR_HEIGHT + 20} defaultFolder={id} />
+      <QuickPill bottom={insets.bottom + BAR_HEIGHT + 20} folderId={id} />
       <AddButton
         bottom={insets.bottom + BAR_HEIGHT + 16}
         noteFolder={name || 'Inbox'}
@@ -185,15 +214,14 @@ export default function FolderScreen() {
           else router.push({ pathname: '/edit', params: { kind: choice } });
         }}
       />
-      <BottomBar tabs={HOME_PAGES} value="notes" onChange={goPage} onReselect={goPage} />
 
       <PopupMenu
         anchor={menu.rectFor('more')}
         plain
-        width={230}
+        width={240}
         options={[
-          ...(canNest ? [{ key: 'sub' as const, label: 'New subfolder', icon: 'folder-plus-outline' as const }] : []),
-          { key: 'rename' as const, label: 'Rename', icon: 'pencil-outline' as const },
+          ...(canNest ? [{ key: 'sub' as const, label: 'New folder inside', icon: 'folder-plus-outline' as const }] : []),
+          { key: 'edit' as const, label: 'Name and colour', icon: 'palette-outline' as const },
           { key: 'delete' as const, label: 'Delete folder', icon: 'delete-outline' as const, danger: true, dividerBefore: true },
         ]}
         onSelect={(k) => {
@@ -202,26 +230,18 @@ export default function FolderScreen() {
         }}
         onClose={menu.close}
       />
+      <NewFolderSheet visible={naming === 'sub'} folders={folders} parent={id} onCreate={makeSubfolder} onClose={() => setNaming(null)} />
       <NewFolderSheet
-        visible={naming === 'sub'}
-        folders={folders}
-        parent={id}
-        onCreate={async (n, parent) => {
-          setNaming(null);
-          await changeNotes((db) => createFolder(db, n, parent, uuid()));
-        }}
-        onClose={() => setNaming(null)}
-      />
-      <NewFolderSheet
-        visible={naming === 'rename'}
-        title="Rename folder"
-        button="Rename"
+        visible={naming === 'edit'}
+        title="Name and colour"
+        button="Save"
         initial={name}
+        initialColor={folder?.color}
         folders={folders.filter((f) => f.id !== id)}
         parent={folder?.parentId ?? null}
-        onCreate={async (n) => {
+        onCreate={async (n, _parent, folderColor) => {
           setNaming(null);
-          await changeNotes((db) => renameFolder(db, id, n));
+          await changeNotes((db) => updateFolder(db, id, { name: n, color: folderColor }));
         }}
         onClose={() => setNaming(null)}
       />
@@ -231,6 +251,7 @@ export default function FolderScreen() {
 
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg },
+  flex: { flex: 1 },
   header: {
     height: 56,
     flexDirection: 'row',
@@ -242,7 +263,9 @@ const s = StyleSheet.create({
   back: { flexDirection: 'row', alignItems: 'center', minHeight: 44, maxWidth: 240, paddingRight: 8 },
   backText: { flexShrink: 1, marginLeft: -2 },
   iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  titleBox: { paddingHorizontal: SIDE, gap: 2 },
+  titleBox: { paddingHorizontal: SIDE, flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  titleIcon: { marginTop: 5 },
   topLine: { height: StyleSheet.hairlineWidth, backgroundColor: color.line },
+  hint: { paddingHorizontal: SIDE, paddingTop: 10 },
   empty: { paddingHorizontal: SIDE, paddingTop: 24 },
 });

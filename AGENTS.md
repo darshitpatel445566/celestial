@@ -28,6 +28,11 @@ Run lint and typecheck before declaring any task done.
 - Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `src/app/`.
 - Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
 - Docs: https://docs.expo.dev/router/introduction.md
+- This app: the bottom bar is real tabs in `src/app/(tabs)/` (Alarms = `index`, Tasks, Notes with its
+  own stack: home → `folder` → `deleted`), drawn by our `BottomBar` via the tab bar adapter in
+  `(tabs)/_layout.tsx`. A note, the alarm editor, Settings and the ring screen are root routes that
+  open over the tabs. The quick note card and the web search sheet live over every screen in the
+  root layout (`QuickNoteHost`, `WebSearchHost`).
 
 ## Building and shipping (this project)
 

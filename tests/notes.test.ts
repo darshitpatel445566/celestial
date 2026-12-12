@@ -3,6 +3,15 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 
 import {
+  contrastOnWhite,
+  hexToHsv,
+  hsvToHex,
+  readableTint,
+  SWATCHES,
+  wheelPick,
+  wheelSpot,
+} from '../src/notes/colors';
+import {
   displayTitle,
   depthOf,
   folderAndInside,
@@ -37,6 +46,7 @@ import {
   tagsOf,
   trashNotes,
   undoDeleteFolder,
+  updateFolder,
   type NoteItem,
   type SqlDb,
   type SqlParam,
@@ -150,7 +160,7 @@ async function main() {
   await test('folders: counts, moving notes, pins on home', async () => {
     const db = nodeDb();
     await migrate(db, NOW);
-    const work = await createFolder(db, '  Work  ', null, 'f1', NOW);
+    const work = await createFolder(db, '  Work  ', null, 'f1', { now: NOW });
     assert.equal(work.name, 'Work');
     await createNote(db, { id: 'n1', folderId: INBOX_ID, font: 'sans', ...draft('One') }, NOW);
     await createNote(db, { id: 'n2', folderId: INBOX_ID, font: 'sans', ...draft('Two') }, NOW);
@@ -163,7 +173,7 @@ async function main() {
   await test('Recently deleted: trash, recover (to Inbox if the folder is gone), erase after 30 days', async () => {
     const db = nodeDb();
     await migrate(db, NOW);
-    await createFolder(db, 'Lists', null, 'lists', NOW);
+    await createFolder(db, 'Lists', null, 'lists', { now: NOW });
     await createNote(db, { id: 'x', folderId: 'lists', font: 'sans', ...draft('Groceries') }, NOW);
     await createNote(db, { id: 'y', folderId: INBOX_ID, font: 'sans', ...draft('Old') }, NOW);
     await trashNotes(db, ['x'], NOW);
@@ -185,7 +195,7 @@ async function main() {
   await test('backups: import keeps newer notes here and adds the rest', async () => {
     const a = nodeDb();
     await migrate(a, NOW);
-    await createFolder(a, 'Work', null, 'w', NOW);
+    await createFolder(a, 'Work', null, 'w', { now: NOW });
     await createNote(a, { id: 'k', folderId: 'w', font: 'mono', ...draft('Keep', 'from backup') }, NOW - 5000);
     await createNote(a, { id: 'z', folderId: 'w', font: 'sans', ...draft('Only in backup') }, NOW - 5000);
     const backup = await exportAll(a);
@@ -204,9 +214,9 @@ async function main() {
   await test('deleting a folder takes its subfolders and sends their notes to Recently deleted; undo brings all back', async () => {
     const db = nodeDb();
     await migrate(db, NOW);
-    await createFolder(db, 'Philosophy', null, 'p', NOW);
-    await createFolder(db, 'Stoicism', 'p', 's', NOW);
-    await createFolder(db, 'Work', null, 'w', NOW);
+    await createFolder(db, 'Philosophy', null, 'p', { now: NOW });
+    await createFolder(db, 'Stoicism', 'p', 's', { now: NOW });
+    await createFolder(db, 'Work', null, 'w', { now: NOW });
     await createNote(db, { id: 'n1', folderId: 'p', font: 'sans', ...draft('A') }, NOW);
     await createNote(db, { id: 'n2', folderId: 's', font: 'sans', ...draft('B') }, NOW);
     await createNote(db, { id: 'n3', folderId: 'w', font: 'sans', ...draft('C') }, NOW);
@@ -285,11 +295,11 @@ async function main() {
   await test('folder tree: Inbox first, then A–Z with subfolders under their parents', async () => {
     const db = nodeDb();
     await migrate(db, NOW);
-    await createFolder(db, 'philosophy', null, 'p', NOW);
-    await createFolder(db, 'Stoicism', 'p', 's', NOW);
-    await createFolder(db, 'Indian philosophy', 'p', 'i', NOW);
-    await createFolder(db, 'Learning', null, 'l', NOW);
-    await createFolder(db, 'Letters', 's', 'deep', NOW);
+    await createFolder(db, 'philosophy', null, 'p', { now: NOW });
+    await createFolder(db, 'Stoicism', 'p', 's', { now: NOW });
+    await createFolder(db, 'Indian philosophy', 'p', 'i', { now: NOW });
+    await createFolder(db, 'Learning', null, 'l', { now: NOW });
+    await createFolder(db, 'Letters', 's', 'deep', { now: NOW });
     const folders = await listFolders(db);
     assert.deepEqual(
       folderTree(folders).map((l) => `${'-'.repeat(l.depth)}${l.folder.name}`),
@@ -298,6 +308,45 @@ async function main() {
     assert.equal(folderPath(folders, 'deep'), 'philosophy › Stoicism › Letters');
     assert.equal(depthOf(folders, 'deep'), 3);
     assert.deepEqual(folderAndInside(folders, 'p').sort(), ['deep', 'i', 'p', 's']);
+  });
+
+  await test('folder colours: picked or in turn, changed later; Inbox keeps its own', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    const picked = await createFolder(db, 'Work', null, 'w', { now: NOW, color: '#12ab9c' });
+    assert.equal(picked.color, '#12AB9C');
+    const auto = await createFolder(db, 'Home', null, 'h', { now: NOW, color: 'not a colour' });
+    assert.match(auto.color, /^#[0-9A-F]{6}$/);
+    await updateFolder(db, 'w', { color: '#3f80ff' }, NOW + 1);
+    await updateFolder(db, 'h', { name: '  Family  ' }, NOW + 1);
+    await updateFolder(db, INBOX_ID, { name: 'Mine', color: '#000000' }, NOW + 1);
+    const byId = Object.fromEntries((await listFolders(db)).map((f) => [f.id, f]));
+    assert.equal(byId.w.color, '#3F80FF');
+    assert.equal(byId.w.name, 'Work');
+    assert.equal(byId.h.name, 'Family');
+    assert.equal(byId.h.color, auto.color);
+    assert.equal(byId[INBOX_ID].name, 'Inbox');
+    assert.equal(byId[INBOX_ID].color, '#FFC93D');
+  });
+
+  await test('colour wheel maths: there and back, and pale picks still show on white', async () => {
+    for (const hex of [...SWATCHES, '#FFFFFF', '#000000', '#7F3FBF']) {
+      assert.equal(hsvToHex(hexToHsv(hex)), hex.toUpperCase());
+    }
+    assert.equal(hsvToHex({ h: 0, s: 1, v: 1 }), '#FF0000');
+    assert.equal(hsvToHex({ h: 120, s: 1, v: 1 }), '#00FF00');
+    assert.equal(hsvToHex({ h: 240, s: 1, v: 0.5 }), '#000080');
+    // Red on the right, going round counter-clockwise; white in the middle.
+    const r = 100;
+    assert.deepEqual(wheelPick(200, 100, r), { h: 0, s: 1 });
+    assert.equal(Math.round(wheelPick(100, 0, r).h), 90);
+    assert.equal(wheelPick(100, 100, r).s, 0);
+    assert.equal(wheelPick(400, 100, r).s, 1);
+    const spot = wheelSpot(215, 0.6, r);
+    const back = wheelPick(spot.x, spot.y, r);
+    assert.ok(Math.abs(back.h - 215) < 1e-9 && Math.abs(back.s - 0.6) < 1e-9);
+    assert.equal(readableTint('#3F80FF'), '#3F80FF');
+    for (const pale of ['#FFFFFF', '#FFF7C2', '#E8F7FF']) assert.ok(contrastOnWhite(readableTint(pale)) >= 2);
   });
 
   console.log(`notes: ${passed} passed`);

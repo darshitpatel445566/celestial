@@ -2,13 +2,12 @@ import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import * as Updates from 'expo-updates';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, BackHandler, Pressable, ScrollView, StyleSheet, View, type HostInstance } from 'react-native';
+import { AppState, Pressable, ScrollView, StyleSheet, View, type HostInstance } from 'react-native';
 import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Permissions, RingState } from '../../modules/celestial-alarm';
-import { TasksView } from '../home/TasksView';
 import { minutesOf, ymd } from '../lib/dates';
 import { cancelSnooze, getMissed, getPermissions, getRingState, hasEngine } from '../lib/engine';
 import { amPm, fmtClock, fmtDate, fmtDay, fmtLeft, fmtTime, repeatLabel } from '../lib/format';
@@ -24,20 +23,18 @@ import {
   type ListEntry,
 } from '../lib/schedule';
 import { preWord, ringWord, skipMenu, skippingLabel, skipToast, upcomingSkipsUndone, withSkips } from '../lib/skip';
-import { HOME_PAGES } from '../lib/pages';
 import { useStore, useUi } from '../lib/store';
 import { taskEntries } from '../lib/tasks';
 import type { Item, Kind } from '../lib/types';
-import { NotesHome } from '../notes/NotesHome';
-import { QuickWrite } from '../notes/QuickWrite';
 import { AddButton } from '../ui/AddMenu';
-import { BAR_HEIGHT, BottomBar } from '../ui/BottomBar';
+import { BAR_HEIGHT } from '../ui/BottomBar';
 import { Button, Chip, Switch } from '../ui/controls';
 import { Icon, MISSION_ICONS, PartIcon } from '../ui/Icon';
 import { PopupMenu, useAnchor, type MenuOption } from '../ui/popups';
 import { SwipeToDelete } from '../ui/SwipeToDelete';
 import { T } from '../ui/Text';
 import { accentFor, color, SIDE } from '../ui/theme';
+import { TasksView } from './TasksView';
 
 const GROUP_TITLES: Record<Group, string> = {
   notdone: 'Not done',
@@ -47,9 +44,7 @@ const GROUP_TITLES: Record<Group, string> = {
   off: 'Off',
 };
 
-type Filter = 'all' | 'alarm' | 'reminder' | `tag:${string}`;
-
-const PAGE_NAMES = { alarms: 'Alarms', tasks: 'Tasks', notes: 'Notes' } as const;
+const PAGE_NAMES = { alarms: 'Alarms', tasks: 'Tasks' } as const;
 type RowAction = 'next' | 'nextPre' | 'allPre' | 'undoSkip' | 'duplicate' | 'delete';
 
 /** Rows slide into place when one is deleted or the order changes. */
@@ -77,8 +72,8 @@ function rowMenuOptions(item: Item, now: Date): MenuOption<RowAction>[] {
   return out;
 }
 
-
-export default function Home() {
+/** The Alarms tab and the Tasks tab: one list of alarms and reminders, or every task in them. */
+export function HomePage({ page }: { page: 'alarms' | 'tasks' }) {
   const insets = useSafeAreaInsets();
   const items = useStore((s) => s.items);
   const tags = useStore((s) => s.tags);
@@ -90,13 +85,9 @@ export default function Home() {
   const showToast = useUi((s) => s.showToast);
   const updateReady = useUi((s) => s.updateReady);
   const alarmError = useUi((s) => s.alarmError);
-  const [filter, setFilter] = useState<Filter>('all');
-  const page = useUi((s) => s.homePage);
-  const setPage = useUi((s) => s.setHomePage);
-  const pageRef = useRef(page);
-  useEffect(() => {
-    pageRef.current = page;
-  }, [page]);
+  // Shared by both tabs, so a tag picked on Alarms also filters Tasks.
+  const filter = useUi((s) => s.homeFilter);
+  const setFilter = useUi((s) => s.setHomeFilter);
   const rowMenu = useAnchor<string>();
   const menuItem = rowMenu.openKey ? items.find((i) => i.id === rowMenu.openKey) : undefined;
   const [now, setNow] = useState(() => Date.now());
@@ -126,18 +117,6 @@ export default function Home() {
     const sub = AppState.addEventListener('change', (st) => st === 'active' && refresh());
     return () => sub.remove();
   }, [refresh]);
-
-  // Back on another page returns to Alarms first; Back on Alarms leaves the app as usual.
-  useFocusEffect(
-    useCallback(() => {
-      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-        if (pageRef.current === 'alarms') return false;
-        setPage('alarms');
-        return true;
-      });
-      return () => sub.remove();
-    }, [setPage]),
-  );
 
   const filtered = useMemo(
     () =>
@@ -213,147 +192,140 @@ export default function Home() {
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
-      {page === 'notes' ? (
-        <NotesHome bottomSpace={insets.bottom + BAR_HEIGHT + 96} />
-      ) : (
-        <>
-        <View style={s.header}>
-          <View style={s.brand}>
-            <Image source={require('../../assets/images/mark.png')} style={s.mark} contentFit="contain" />
-            <T v="title">Celestial</T>
-          </View>
-          <Pressable
-            onPress={() => router.push('/setup')}
-            hitSlop={10}
-            accessibilityLabel="Settings and test"
-            style={s.iconBtn}>
-            <Icon name="cog-outline" size={24} c={color.ink2} />
-          </Pressable>
+      <View style={s.header}>
+        <View style={s.brand}>
+          <Image source={require('../../assets/images/mark.png')} style={s.mark} contentFit="contain" />
+          <T v="title">Celestial</T>
         </View>
+        <Pressable
+          onPress={() => router.push('/setup')}
+          hitSlop={10}
+          accessibilityLabel="Settings and test"
+          style={s.iconBtn}>
+          <Icon name="cog-outline" size={24} c={color.ink2} />
+        </Pressable>
+      </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={s.filtersScroll}
-          contentContainerStyle={s.filters}>
-          <Chip small label="All" selected={filter === 'all'} onPress={() => setFilter('all')} />
-          <Chip small label="Alarms" icon="alarm" selected={filter === 'alarm'} onPress={() => setFilter('alarm')} />
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={s.filtersScroll}
+        contentContainerStyle={s.filters}>
+        <Chip small label="All" selected={filter === 'all'} onPress={() => setFilter('all')} />
+        <Chip small label="Alarms" icon="alarm" selected={filter === 'alarm'} onPress={() => setFilter('alarm')} />
+        <Chip
+          small
+          label="Reminders"
+          icon="bell-outline"
+          selected={filter === 'reminder'}
+          onPress={() => setFilter('reminder')}
+        />
+        {tags.map((t) => (
           <Chip
+            key={t.id}
             small
-            label="Reminders"
-            icon="bell-outline"
-            selected={filter === 'reminder'}
-            onPress={() => setFilter('reminder')}
+            label={t.name}
+            dot={t.color}
+            selected={filter === `tag:${t.id}`}
+            onPress={() => setFilter(filter === `tag:${t.id}` ? 'all' : `tag:${t.id}`)}
           />
-          {tags.map((t) => (
-            <Chip
-              key={t.id}
-              small
-              label={t.name}
-              dot={t.color}
-              selected={filter === `tag:${t.id}`}
-              onPress={() => setFilter(filter === `tag:${t.id}` ? 'all' : `tag:${t.id}`)}
+        ))}
+      </ScrollView>
+
+      <GestureScrollView contentContainerStyle={{ paddingBottom: insets.bottom + BAR_HEIGHT + 96 }}>
+        {alarmError ? (
+          <Pressable style={[s.notice, s.noticeBad]} onPress={() => router.push('/setup')} accessibilityRole="button">
+            <Icon name="alert-circle-outline" size={22} c={color.red} />
+            <View style={s.noticeText}>
+              <T v="subMedium">Alarms could not be set on this phone</T>
+              <T v="foot" c={color.ink2}>
+                Tap to see what went wrong
+              </T>
+            </View>
+            <Icon name="chevron-right" size={22} c={color.ink2} />
+          </Pressable>
+        ) : null}
+
+        {hasEngine && missing > 0 ? (
+          <Pressable style={s.notice} onPress={() => router.push('/setup')} accessibilityRole="button">
+            <Icon name="alarm-check" size={22} c={color.ink} />
+            <View style={s.noticeText}>
+              <T v="subMedium">
+                {missing === 1 ? '1 setting is' : `${missing} settings are`} needed so alarms can ring
+              </T>
+              <T v="foot" c={color.ink2}>
+                Tap to fix it in a few seconds
+              </T>
+            </View>
+            <Icon name="chevron-right" size={22} c={color.ink2} />
+          </Pressable>
+        ) : null}
+
+        {updateReady ? (
+          <View style={s.notice}>
+            <Icon name="star-four-points-outline" size={22} c={color.ink} />
+            <View style={s.noticeText}>
+              <T v="subMedium">A new version is ready</T>
+              <T v="foot" c={color.ink2}>
+                Restart to use it
+              </T>
+            </View>
+            <Button
+              label="Restart"
+              kind="secondary"
+              style={s.restart}
+              onPress={() => Updates.reloadAsync().catch(() => {})}
             />
-          ))}
-        </ScrollView>
+          </View>
+        ) : null}
 
-        <GestureScrollView contentContainerStyle={{ paddingBottom: insets.bottom + BAR_HEIGHT + 96 }}>
-          {alarmError ? (
-            <Pressable style={[s.notice, s.noticeBad]} onPress={() => router.push('/setup')} accessibilityRole="button">
-              <Icon name="alert-circle-outline" size={22} c={color.red} />
-              <View style={s.noticeText}>
-                <T v="subMedium">Alarms could not be set on this phone</T>
-                <T v="foot" c={color.ink2}>
-                  Tap to see what went wrong
-                </T>
-              </View>
-              <Icon name="chevron-right" size={22} c={color.ink2} />
-            </Pressable>
-          ) : null}
+        {page === 'tasks' ? <TasksView entries={tasks} /> : null}
 
-          {hasEngine && missing > 0 ? (
-            <Pressable style={s.notice} onPress={() => router.push('/setup')} accessibilityRole="button">
-              <Icon name="alarm-check" size={22} c={color.ink} />
-              <View style={s.noticeText}>
-                <T v="subMedium">
-                  {missing === 1 ? '1 setting is' : `${missing} settings are`} needed so alarms can ring
-                </T>
-                <T v="foot" c={color.ink2}>
-                  Tap to fix it in a few seconds
-                </T>
-              </View>
-              <Icon name="chevron-right" size={22} c={color.ink2} />
-            </Pressable>
-          ) : null}
+        {page === 'alarms' && items.length === 0 ? (
+          <View style={s.empty}>
+            <Image source={require('../../assets/images/mark.png')} style={s.emptyMark} contentFit="contain" />
+            <T v="headline">No alarms yet</T>
+            <T v="sub" c={color.ink2} style={s.emptyText}>
+              Set one with pre-alarms, or a reminder with daily nudges before it’s due.
+            </T>
+            <Button label="New alarm" icon="plus" onPress={() => create('alarm')} style={s.emptyBtn} />
+          </View>
+        ) : null}
 
-          {updateReady ? (
-            <View style={s.notice}>
-              <Icon name="star-four-points-outline" size={22} c={color.ink} />
-              <View style={s.noticeText}>
-                <T v="subMedium">A new version is ready</T>
-                <T v="foot" c={color.ink2}>
-                  Restart to use it
-                </T>
-              </View>
-              <Button
-                label="Restart"
-                kind="secondary"
-                style={s.restart}
-                onPress={() => Updates.reloadAsync().catch(() => {})}
+        {(page === 'alarms' ? groups : []).map(({ group, list }) => (
+          <View key={group}>
+            <T v="footMedium" c={group === 'notdone' ? color.red : color.ink2} style={s.groupTitle}>
+              {GROUP_TITLES[group]}
+            </T>
+            {list.map((e) => (
+              <AlarmRow
+                key={e.item.id}
+                entry={e}
+                now={now}
+                skipping={skippingLabel(e.item, new Date(now))}
+                menuRef={rowMenu.ref(e.item.id)}
+                onMenu={() => {
+                  tick();
+                  rowMenu.show(e.item.id);
+                }}
+                onDelete={() => deleteItem(e.item)}
+                tagColor={tags.find((t) => t.id === e.item.tagId)?.color}
+                snoozedUntil={
+                  ring?.snoozed && ring.trigger?.alarmId === e.item.id
+                    ? ring.snoozedUntil
+                    : ring?.ringing && ring.trigger?.alarmId === e.item.id
+                      ? -1
+                      : 0
+                }
+                missedAt={missed[e.item.id]}
+                onToggle={(on) => toggle(e.item.id, on)}
+                onDone={() => markDone(e)}
               />
-            </View>
-          ) : null}
+            ))}
+          </View>
+        ))}
+      </GestureScrollView>
 
-          {page === 'tasks' ? <TasksView entries={tasks} /> : null}
-
-          {page === 'alarms' && items.length === 0 ? (
-            <View style={s.empty}>
-              <Image source={require('../../assets/images/mark.png')} style={s.emptyMark} contentFit="contain" />
-              <T v="headline">No alarms yet</T>
-              <T v="sub" c={color.ink2} style={s.emptyText}>
-                Set one with pre-alarms, or a reminder with daily nudges before it’s due.
-              </T>
-              <Button label="New alarm" icon="plus" onPress={() => create('alarm')} style={s.emptyBtn} />
-            </View>
-          ) : null}
-
-          {(page === 'alarms' ? groups : []).map(({ group, list }) => (
-            <View key={group}>
-              <T v="footMedium" c={group === 'notdone' ? color.red : color.ink2} style={s.groupTitle}>
-                {GROUP_TITLES[group]}
-              </T>
-              {list.map((e) => (
-                <AlarmRow
-                  key={e.item.id}
-                  entry={e}
-                  now={now}
-                  skipping={skippingLabel(e.item, new Date(now))}
-                  menuRef={rowMenu.ref(e.item.id)}
-                  onMenu={() => {
-                    tick();
-                    rowMenu.show(e.item.id);
-                  }}
-                  onDelete={() => deleteItem(e.item)}
-                  tagColor={tags.find((t) => t.id === e.item.tagId)?.color}
-                  snoozedUntil={
-                    ring?.snoozed && ring.trigger?.alarmId === e.item.id
-                      ? ring.snoozedUntil
-                      : ring?.ringing && ring.trigger?.alarmId === e.item.id
-                        ? -1
-                        : 0
-                  }
-                  missedAt={missed[e.item.id]}
-                  onToggle={(on) => toggle(e.item.id, on)}
-                  onDone={() => markDone(e)}
-                />
-              ))}
-            </View>
-          ))}
-        </GestureScrollView>
-        </>
-      )}
-
-      {page === 'notes' ? <QuickWrite bottom={insets.bottom + BAR_HEIGHT + 20} /> : null}
       <AddButton
         bottom={insets.bottom + BAR_HEIGHT + 16}
         onPick={(choice) => {
@@ -361,7 +333,6 @@ export default function Home() {
           else create(choice);
         }}
       />
-      <BottomBar tabs={HOME_PAGES} value={page} onChange={setPage} />
       <PopupMenu
         anchor={menuItem ? rowMenu.rectFor(menuItem.id) : null}
         plain
