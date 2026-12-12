@@ -32,6 +32,7 @@ import { Button, Chip, Switch } from '../ui/controls';
 import { Icon, MISSION_ICONS, PartIcon } from '../ui/Icon';
 import { PopupMenu, useAnchor, type MenuOption } from '../ui/popups';
 import { SwipeToDelete } from '../ui/SwipeToDelete';
+import { TabHeader } from '../ui/TabHeader';
 import { T } from '../ui/Text';
 import { accentFor, color, SIDE } from '../ui/theme';
 import { TasksView } from './TasksView';
@@ -192,19 +193,7 @@ export function HomePage({ page }: { page: 'alarms' | 'tasks' }) {
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
-      <View style={s.header}>
-        <View style={s.brand}>
-          <Image source={require('../../assets/images/mark.png')} style={s.mark} contentFit="contain" />
-          <T v="title">Celestial</T>
-        </View>
-        <Pressable
-          onPress={() => router.push('/setup')}
-          hitSlop={10}
-          accessibilityLabel="Settings and test"
-          style={s.iconBtn}>
-          <Icon name="cog-outline" size={24} c={color.ink2} />
-        </Pressable>
-      </View>
+      <TabHeader title={PAGE_NAMES[page]} />
 
       <ScrollView
         horizontal
@@ -543,16 +532,6 @@ const s = StyleSheet.create({
   flex: { flex: 1 },
   flexShrink: { flexShrink: 1 },
   pressed: { opacity: 0.6 },
-  header: {
-    height: 60,
-    paddingHorizontal: SIDE,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  mark: { width: 34, height: 34 },
-  iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   filtersScroll: { flexGrow: 0 },
   filters: { paddingHorizontal: SIDE, gap: 8, paddingBottom: 10 },
   notice: {

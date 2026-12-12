@@ -315,3 +315,9 @@ updates; six ready colours: Gold, Red, Green, Blue, Purple, Navy.
   File or PDF and Voice note are listed greyed ("Coming soon").
 - Hold a folder on Notes home or inside its parent folder: New folder inside, Name and colour,
   Delete folder (the same as ⋯, which stays).
+
+## Tab headers — built 12 Dec (quick update 19)
+Darshit: the headers differed (Celestial on Alarms and Tasks, Notes on Notes, no Settings on Notes);
+the app's name isn't needed. Now every tab has the same header: its own name on the left, Settings
+(⚙) on the right; a page's own buttons go just left of ⚙ when it has any. The logo and "Celestial"
+are gone from the top; Notes lost its ⋯ (its only item, New folder, is in the Folders line).

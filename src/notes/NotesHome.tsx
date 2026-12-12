@@ -1,10 +1,10 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { useUi } from '../lib/store';
-import { Icon } from '../ui/Icon';
 import { PopupMenu, useAnchor } from '../ui/popups';
+import { TabHeader } from '../ui/TabHeader';
 import { T } from '../ui/Text';
 import { color, SIDE } from '../ui/theme';
 import { folderMenuOptions, useFolderActions, type FolderAction } from './folderActions';
@@ -40,7 +40,6 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
   }));
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [naming, setNaming] = useState(false);
-  const menu = useAnchor<'more'>();
   // Holding a folder: its options pop up beside it.
   const hold = useAnchor<string>();
 
@@ -73,18 +72,7 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
 
   return (
     <View style={s.flex}>
-      <View style={s.header}>
-        <T v="title">Notes</T>
-        <Pressable
-          ref={menu.ref('more')}
-          onPress={() => menu.show('more')}
-          style={s.iconBtn}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel="More">
-          <Icon name="dots-horizontal" size={24} c={color.ink} />
-        </Pressable>
-      </View>
+      <TabHeader title="Notes" />
       <ScrollView contentContainerStyle={{ paddingBottom: bottomSpace }}>
         <SectionLabel title="Folders" action="New folder" onAction={() => setNaming(true)} />
         <View style={s.topLine} />
@@ -115,14 +103,6 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
           </T>
         ) : null}
       </ScrollView>
-      <PopupMenu
-        anchor={menu.rectFor('more')}
-        plain
-        width={220}
-        options={[{ key: 'folder', label: 'New folder', icon: 'folder-plus-outline' }]}
-        onSelect={() => setNaming(true)}
-        onClose={menu.close}
-      />
       <NewFolderSheet visible={naming} folders={folders} onCreate={makeFolder} onClose={() => setNaming(false)} />
       <PopupMenu
         anchor={held ? hold.rectFor(held.id) : null}
@@ -139,15 +119,6 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
 
 const s = StyleSheet.create({
   flex: { flex: 1 },
-  header: {
-    height: 60,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingLeft: SIDE,
-    paddingRight: 8,
-  },
-  iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   topLine: { height: StyleSheet.hairlineWidth, backgroundColor: color.line },
   hint: { paddingHorizontal: SIDE, paddingTop: 14 },
 });
