@@ -179,6 +179,7 @@ export function normalizeItem(v: unknown): Item | null {
     updatedAt: isNum(v.updatedAt) ? v.updatedAt : base.updatedAt,
   };
   if (isStr(v.tasksFor)) item.tasksFor = v.tasksFor;
+  if (isStr(v.noteId) && v.noteId) item.noteId = v.noteId;
   if (Array.isArray(v.skip)) {
     const skip = v.skip.filter((k): k is string => isStr(k) && isYmd(k.slice(0, 10))).slice(-40);
     if (skip.length) item.skip = skip;

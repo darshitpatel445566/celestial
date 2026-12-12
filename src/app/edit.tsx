@@ -42,6 +42,7 @@ import { effectiveDay, fromDays, nextRing, ringsLikeAlarm, rollForwardIfPast, un
 import { useStore, useUi } from '../lib/store';
 import type { Item, Kind, Line } from '../lib/types';
 import { MissionRunner } from '../missions/Missions';
+import { NoteLink } from '../notes/NoteLink';
 import { Button, Checkbox, Divider, Row } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { Popover, useAnchor } from '../ui/popups';
@@ -85,7 +86,15 @@ function dayValue(day: string): string {
 
 export default function EditScreen() {
   // id: edit that item; copy: start a new item from that one ("Duplicate" on Home); kind: a new alarm or reminder.
-  const params = useLocalSearchParams<{ id?: string; kind?: string; copy?: string }>();
+  // note + title: a new one about that note (its blue +); fromNote: opened from the note itself.
+  const params = useLocalSearchParams<{
+    id?: string;
+    kind?: string;
+    copy?: string;
+    note?: string;
+    title?: string;
+    fromNote?: string;
+  }>();
   const insets = useSafeAreaInsets();
   const existing = useStore((s) => (params.id ? s.items.find((i) => i.id === params.id) : undefined));
   const upsert = useStore((s) => s.upsert);
@@ -194,7 +203,8 @@ export default function EditScreen() {
     const source = params.copy ? useStore.getState().items.find((i) => i.id === params.copy) : undefined;
     // A copy is only saved when Save is pressed; Cancel leaves nothing behind.
     if (source) return rollForwardIfPast(duplicateOf(source));
-    return newItem(params.kind === 'reminder' ? 'reminder' : 'alarm');
+    const fresh = newItem(params.kind === 'reminder' ? 'reminder' : 'alarm');
+    return params.note ? { ...fresh, name: (params.title ?? '').slice(0, 80), noteId: params.note } : fresh;
   });
   const [open, setOpen] = useState<OpenKey | null>(null);
   const [descriptionFocus, setDescriptionFocus] = useState(0);
@@ -390,6 +400,13 @@ export default function EditScreen() {
 
               {/* What */}
               <View style={s.block}>
+                {draft.noteId ? (
+                  <NoteLink
+                    noteId={draft.noteId}
+                    fromNote={params.fromNote === '1'}
+                    from={draft.kind === 'alarm' ? 'Alarm' : 'Reminder'}
+                  />
+                ) : null}
                 {/* A long name wraps onto more lines; Enter goes on to the description. */}
                 <TextInput
                   value={draft.name}

@@ -17,7 +17,7 @@ export default function NotesTab() {
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <NotesHome bottomSpace={insets.bottom + BAR_HEIGHT + 96} />
-      <QuickPill bottom={insets.bottom + BAR_HEIGHT + 20} folderId={INBOX_ID} />
+      <QuickPill bottom={insets.bottom + BAR_HEIGHT + 20} folderId={INBOX_ID} from="Notes" />
       <AddButton
         bottom={insets.bottom + BAR_HEIGHT + 16}
         onPick={(choice) => {

@@ -496,3 +496,114 @@ html.quick .ProseMirror .note-title {
 html.quick .chip-row {
   margin: 6px 0 8px;
 }
+
+/* ── Paragraphs moved right with ⇥ (24 px a step) ───────────────────────────── */
+
+.ProseMirror [data-indent='1'] {
+  margin-left: 24px;
+}
+.ProseMirror [data-indent='2'] {
+  margin-left: 48px;
+}
+.ProseMirror [data-indent='3'] {
+  margin-left: 72px;
+}
+.ProseMirror [data-indent='4'] {
+  margin-left: 96px;
+}
+.ProseMirror [data-indent='5'] {
+  margin-left: 120px;
+}
+.ProseMirror [data-indent='6'] {
+  margin-left: 144px;
+}
+
+/* ── Tables: as wide as the page at most; words wrap inside their cell ──────── */
+
+.ProseMirror .tableWrapper {
+  margin: 8px 0;
+  overflow-x: auto;
+}
+
+.ProseMirror table {
+  width: 100% !important;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 21px;
+}
+
+.ProseMirror td,
+.ProseMirror th {
+  border: 1px solid #d9d8e3;
+  padding: 6px 8px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  position: relative;
+}
+
+.ProseMirror th {
+  background: #f4f4f7;
+  font-weight: 600;
+  text-align: left;
+}
+
+.ProseMirror td > p,
+.ProseMirror th > p {
+  margin: 0;
+}
+
+.ProseMirror .selectedCell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 201, 61, 0.28);
+  pointer-events: none;
+}
+
+.table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 10px 0 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.table-tools + .tableWrapper {
+  margin-top: 6px;
+}
+
+.table-tool {
+  height: 30px;
+  padding: 0 9px 0 7px;
+  border: 0;
+  border-radius: 15px;
+  background: #f4f4f7;
+  color: #1d1b3a;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 500 13px/1 Inter, sans-serif;
+}
+
+.table-tool.danger {
+  color: #c42b30;
+}
+
+.table-tool.icon-only {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* ── Blue chips: reminders and alarms made from this note ───────────────────── */
+
+.item-chip {
+  background: #e8f0ff;
+}
+
+/* The quick card's ⤢ sits at the top right, over the end of the title. */
+html.quick .ProseMirror .note-title {
+  padding-right: 40px;
+}

@@ -1,6 +1,6 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 
-import { tick } from '../lib/haptics';
+import { bump, tick } from '../lib/haptics';
 import { Icon, type IconName } from '../ui/Icon';
 import { T } from '../ui/Text';
 import { color, SIDE } from '../ui/theme';
@@ -47,6 +47,8 @@ export function FolderRow({
   open,
   onToggle,
   onPress,
+  onLongPress,
+  rowRef,
 }: {
   icon: IconName;
   /** The icon's colour: the folder's own (see folderTint) */
@@ -58,17 +60,34 @@ export function FolderRow({
   open?: boolean;
   onToggle?: () => void;
   onPress: () => void;
+  /** Hold: the folder's options (name and colour, a folder inside, delete) */
+  onLongPress?: () => void;
+  /** Where its options pop up */
+  rowRef?: (node: HostInstance | null) => void;
 }) {
   return (
     <View style={[s.folder, { paddingLeft: SIDE + depth * 32 }]}>
       <Pressable
+        ref={rowRef}
         onPress={() => {
           tick();
           onPress();
         }}
+        onLongPress={
+          onLongPress
+            ? () => {
+                bump();
+                onLongPress();
+              }
+            : undefined
+        }
         style={({ pressed }) => [s.folderMain, pressed && s.pressed]}
         accessibilityRole="button"
-        accessibilityLabel={count === undefined ? name : `${name}, ${count} ${count === 1 ? 'note' : 'notes'}`}>
+        accessibilityLabel={count === undefined ? name : `${name}, ${count} ${count === 1 ? 'note' : 'notes'}`}
+        accessibilityActions={onLongPress ? [{ name: 'longpress', label: 'Folder options' }] : undefined}
+        onAccessibilityAction={(e) => {
+          if (e.nativeEvent.actionName === 'longpress') onLongPress?.();
+        }}>
         <Icon name={icon} size={21} c={tint} />
         <T v="body" style={s.flex} numberOfLines={1}>
           {name}

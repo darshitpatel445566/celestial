@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 
+import { webAddress } from '../src/notes/editor/protocol';
 import {
   contrastOnWhite,
   hexToHsv,
@@ -347,6 +348,16 @@ async function main() {
     assert.ok(Math.abs(back.h - 215) < 1e-9 && Math.abs(back.s - 0.6) < 1e-9);
     assert.equal(readableTint('#3F80FF'), '#3F80FF');
     for (const pale of ['#FFFFFF', '#FFF7C2', '#E8F7FF']) assert.ok(contrastOnWhite(readableTint(pale)) >= 2);
+  });
+
+  await test('links: typed web addresses become usable, other words are refused', async () => {
+    assert.equal(webAddress('example.com'), 'https://example.com');
+    assert.equal(webAddress(' www.youtube.com/watch?v=1 '), 'https://www.youtube.com/watch?v=1');
+    assert.equal(webAddress('http://localhost:8080/x'), 'http://localhost:8080/x');
+    assert.equal(webAddress('mailto:me@example.com'), 'mailto:me@example.com');
+    assert.equal(webAddress('not a link'), null);
+    assert.equal(webAddress('hello'), null);
+    assert.equal(webAddress(''), null);
   });
 
   console.log(`notes: ${passed} passed`);

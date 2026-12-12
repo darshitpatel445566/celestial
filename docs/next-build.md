@@ -291,3 +291,27 @@ after this update and before Stage 4.
   (Android share to the app); he taps send there. None of these apps can be sent to directly.
 - Read aloud: from the selected words to the end of the note, with speed choices (0.75× to 2×) and
   stop; needs the phone's speech engine.
+
+## Notes round 4 — built 12 Dec (quick update 18)
+From Darshit's check of Update 17 ("everything is functional"). Agreed 12 Dec: the note's + shows
+everything, attachments greyed until they work; the next APK also carries Stage 4's native parts
+(photo/video and file pickers, page scanner, voice recording) so attachments arrive as quick
+updates; six ready colours: Gold, Red, Green, Blue, Purple, Navy.
+- Folder colours on one line: the six, then the colour wheel.
+- Bar under a note while typing: Aa · checklist · quote · move left · move right · table · undo ·
+  redo · blue +. Move left/right shifts whole paragraphs (24 px a step, six at most; Tab and
+  Shift+Tab on a keyboard); in a list it makes or undoes a sub-point; in a table it goes cell to
+  cell. Table: 3 × 3 with a heading row; while the caret is in it, + Row, + Column, − Row,
+  − Column and a bin sit above it; never wider than the page. The quick note has the same bar with
+  Send. Templates come with Journal (Stage 5).
+- Quick note: ⤢ at the top right opens it as a full note (saved where the chip says, caret at the
+  end; an empty card opens a new note there). It grows up to the top of the screen before the
+  writing scrolls inside it (the page no longer scrolls itself while the card can still grow).
+- The note's blue + (typing bar, and floating beside Share after Done): Reminder about this note
+  and Alarm about this note open the usual editor with the note's title and keep a link
+  (`Item.noteId`, kept in backups): the note shows a blue chip with the next time (tap to change
+  it), and the editor shows the note (tap opens it, unless the editor was opened from that note).
+  Link adds a web address to the selected words or at the caret. Photo or video, Scan a page,
+  File or PDF and Voice note are listed greyed ("Coming soon").
+- Hold a folder on Notes home or inside its parent folder: New folder inside, Name and colour,
+  Delete folder (the same as ⋯, which stays).

@@ -52,6 +52,8 @@ type Quick = {
   open: boolean;
   /** Where the pill was tapped (Inbox on Notes home, else that folder) */
   folder: string;
+  /** That page's name ("Notes" or the folder's), for Back when the card opens as a full note */
+  from: string;
   /** Opening raises the keyboard; until it is up, the card waits where the keyboard will end. */
   keyboardSoon: boolean;
   /** The draft's first words, for the pill */
@@ -59,7 +61,7 @@ type Quick = {
   /** A new card (after Send, or when Undo brings a draft back) */
   session: number;
   warmUp: () => void;
-  show: (folder: string) => void;
+  show: (folder: string, from: string) => void;
   hide: () => void;
   setPreview: (preview: string) => void;
   reset: () => void;
@@ -71,15 +73,16 @@ export const useQuick = create<Quick>()((set) => ({
   warm: false,
   open: false,
   folder: INBOX_ID,
+  from: 'Notes',
   keyboardSoon: false,
   preview: '',
   session: 0,
   warmUp: () => set((s) => (s.warm ? s : { warm: true, preview: draftPreview(readDraft()) })),
-  show: (folder) => {
+  show: (folder, from) => {
     if (soonTimer) clearTimeout(soonTimer);
     // If the keyboard hasn't come up by then, the card settles at the bottom.
     soonTimer = setTimeout(() => set({ keyboardSoon: false }), 900);
-    set({ warm: true, open: true, folder, keyboardSoon: true });
+    set({ warm: true, open: true, folder, from, keyboardSoon: true });
   },
   hide: () => set({ open: false, keyboardSoon: false }),
   setPreview: (preview) => set({ preview }),

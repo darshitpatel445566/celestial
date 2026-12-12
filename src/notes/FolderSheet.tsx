@@ -16,11 +16,11 @@ import { appStorage } from '../lib/storage';
 import { Icon } from '../ui/Icon';
 import { T } from '../ui/Text';
 import { color, font, SIDE } from '../ui/theme';
-import { readableTint } from './colors';
+import { readableTint, SWATCHES } from './colors';
 import { ColorPicker } from './ColorPicker';
 import { depthOf, folderPath, folderTree, MAX_FOLDER_DEPTH } from './model';
 import { folderIcon, folderTint, GOLD_TEXT } from './rows';
-import { FOLDER_COLORS, type Folder } from './sql';
+import type { Folder } from './sql';
 
 const RECENT_KEY = 'notes.recentFolders';
 
@@ -188,7 +188,8 @@ export function NewFolderSheet({
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const input = useRef<TextInputInstance | null>(null);
-  const suggested = initialColor ?? FOLDER_COLORS[folders.length % FOLDER_COLORS.length];
+  // A new folder starts on one of the ready colours, in turn.
+  const suggested = initialColor ?? SWATCHES[folders.length % SWATCHES.length];
   const [name, setName] = useState(initial);
   const [pickedColor, setPickedColor] = useState(suggested);
   const [dragging, setDragging] = useState(false);

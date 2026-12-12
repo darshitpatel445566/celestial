@@ -27,6 +27,14 @@ export type NoteInit = {
   mode?: 'note' | 'quick';
 };
 
+/** A reminder or alarm made from this note, shown as a blue chip beside the folder chip. */
+export type LinkedItem = {
+  id: string;
+  kind: 'alarm' | 'reminder';
+  /** "Sun 6 Dec, 8:00 PM", or "Off" */
+  label: string;
+};
+
 /** App → page, sent as `{ type: 'cel', payload }`. */
 export type CelCommand =
   | { cmd: 'style'; style: BlockStyle }
@@ -43,7 +51,17 @@ export type CelCommand =
   /** Send the content now; the reply carries the same id. */
   | { cmd: 'flush'; id: number }
   /** Put the caret in the title (new notes) or keep it where it was. */
-  | { cmd: 'focus'; where: 'title' | 'keep' };
+  | { cmd: 'focus'; where: 'title' | 'keep' }
+  /** Move the paragraph right (1) or left (-1); in a list a sub-point; in a table the next cell. */
+  | { cmd: 'indent'; dir: 1 | -1 }
+  /** A 3 × 3 table with a heading row at the caret. */
+  | { cmd: 'table' }
+  /** Link the selected words to a web address, or add the address (or `text`) as a link at the caret. */
+  | { cmd: 'link'; url: string; text?: string }
+  /** The reminders and alarms made from this note (blue chips). */
+  | { cmd: 'links'; items: LinkedItem[] }
+  /** Quick card: the tallest it can grow, in CSS pixels; past that the writing scrolls inside. */
+  | { cmd: 'room'; height: number };
 
 export const CEL_COMMAND = 'cel';
 
@@ -75,7 +93,9 @@ export type CelMessage =
   /** Search the web for the selected words (the app opens its search sheet). */
   | { type: 'cel-search'; payload: string }
   /** Quick card only: how tall the writing is, in CSS pixels, so the card can grow with it. */
-  | { type: 'cel-height'; payload: number };
+  | { type: 'cel-height'; payload: number }
+  /** A blue reminder or alarm chip was tapped: its id. */
+  | { type: 'cel-item'; payload: string };
 
 export const CEL_MESSAGES = [
   'cel-content',
@@ -86,6 +106,7 @@ export const CEL_MESSAGES = [
   'cel-paste',
   'cel-search',
   'cel-height',
+  'cel-item',
 ] as const;
 
 /** Merged into TenTap's editor state by the page after every change. */
@@ -101,10 +122,23 @@ export type CelState = {
   celFont: NoteFont;
   /** No title, no text, no checklist: the quick card's Send waits for words. */
   celEmpty: boolean;
+  /** Some words are selected (Link then links them). */
+  celHasSelection: boolean;
+  /** The caret is in a table. */
+  celInTable: boolean;
 };
 
 /** The title node's HTML: the page keeps the note's title as the first line of the editor. */
 export function titleHtml(title: string): string {
   const safe = title.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return `<h1 data-note-title="">${safe}</h1>`;
+}
+
+/** A typed web address made usable: "example.com" → "https://example.com". Null when it isn't one. */
+export function webAddress(raw: string): string | null {
+  const url = raw.trim();
+  if (!url || /\s/.test(url)) return null;
+  if (/^(https?:\/\/[^/\s]+|mailto:[^\s]+|tel:[^\s]+)/i.test(url)) return url;
+  if (/^[\w-]+(\.[\w-]+)+(:\d+)?([/?#].*)?$/.test(url)) return `https://${url}`;
+  return null;
 }

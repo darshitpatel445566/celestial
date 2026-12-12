@@ -108,6 +108,8 @@ export type Item = {
    * Keyed to the occurrence, so moving the time keeps the skip.
    */
   skip?: string[];
+  /** Made from a note's blue + ("Reminder about this note"): that note's id */
+  noteId?: string;
   createdAt: number;
   updatedAt: number;
 };

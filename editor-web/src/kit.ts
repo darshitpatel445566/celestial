@@ -24,6 +24,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import BridgeExtension from '@tentap/bridges/base';
 import { sendMessage } from '@tentap/webEditorUtils/useTenTap';
 
+import { Indent, indentParagraphs, TABLE_EXTENSIONS, tableControlsPlugin } from './blocks';
 import { FoldHeading, foldPlugin, selectionMenuPlugin, tagPlugin, tagsIn } from './extras';
 
 import {
@@ -33,11 +34,13 @@ import {
   type CelCommand,
   type CelMessage,
   type CelState,
+  type LinkedItem,
   type ListKind,
   type MarkName,
   type NoteContent,
   type NoteFont,
   type NoteInit,
+  webAddress,
 } from '../../src/notes/editor/protocol';
 
 const post = (message: CelMessage) => sendMessage(message as never);
@@ -407,14 +410,20 @@ function keptSelectionPlugin() {
 
 // ── The folder chip under the title ─────────────────────────────────────────
 
-const chipKey = new PluginKey<string>('celChip');
+type ChipState = { label: string; items: LinkedItem[] };
+
+const chipKey = new PluginKey<ChipState>('celChip');
 
 const FOLDER_ICON =
   '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#E8A800" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z"/></svg>';
 const CHEVRON =
   '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6B6982" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+const BELL_ICON =
+  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#3F80FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>';
+const ALARM_ICON =
+  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#3F80FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 9.5V13l2.5 1.5M4.5 5.5 7 3.5M19.5 5.5 17 3.5"/></svg>';
 
-function chipDom(label: string, tags: string[]): HTMLElement {
+function chipDom(label: string, tags: string[], items: LinkedItem[]): HTMLElement {
   const row = document.createElement('div');
   row.className = 'chip-row';
   row.contentEditable = 'false';
@@ -433,6 +442,23 @@ function chipDom(label: string, tags: string[]): HTMLElement {
     post({ type: 'cel-chip' });
   });
   row.append(button);
+  // Reminders and alarms made from this note: tap one to change it.
+  for (const item of items) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'chip item-chip';
+    chip.setAttribute('aria-label', `${item.kind === 'alarm' ? 'Alarm' : 'Reminder'} ${item.label}. Change it`);
+    const words = document.createElement('span');
+    words.textContent = item.label;
+    chip.innerHTML = item.kind === 'alarm' ? ALARM_ICON : BELL_ICON;
+    chip.append(words);
+    chip.addEventListener('mousedown', (event) => event.preventDefault());
+    chip.addEventListener('click', (event) => {
+      event.preventDefault();
+      post({ type: 'cel-item', payload: item.id });
+    });
+    row.append(chip);
+  }
   // The note's #tags, beside the folder (searching by tag comes with Find).
   for (const tag of tags) {
     const chip = document.createElement('span');
@@ -444,25 +470,26 @@ function chipDom(label: string, tags: string[]): HTMLElement {
 }
 
 function chipPlugin(initial: string) {
-  return new Plugin<string>({
+  return new Plugin<ChipState>({
     key: chipKey,
     state: {
-      init: () => initial,
-      apply: (tr, label) => {
-        const meta = tr.getMeta(chipKey) as string | undefined;
-        return meta === undefined ? label : meta;
+      init: () => ({ label: initial, items: [] }),
+      apply: (tr, chips) => {
+        const meta = tr.getMeta(chipKey) as Partial<ChipState> | undefined;
+        return meta === undefined ? chips : { ...chips, ...meta };
       },
     },
     props: {
       decorations(state) {
-        const label = chipKey.getState(state) ?? '';
+        const { label, items } = chipKey.getState(state) ?? { label: '', items: [] };
         const title = state.doc.firstChild;
         if (!title || title.type.name !== 'noteTitle') return null;
         const tags = tagsIn(state.doc);
+        const itemsKey = items.map((i) => `${i.id}=${i.label}`).join(',');
         return DecorationSet.create(state.doc, [
-          Decoration.widget(title.nodeSize, () => chipDom(label, tags), {
+          Decoration.widget(title.nodeSize, () => chipDom(label, tags, items), {
             side: -1,
-            key: `chip:${label}:${tags.join(' ')}`,
+            key: `chip:${label}:${tags.join(' ')}:${itemsKey}`,
             ignoreSelection: true,
             stopEvent: () => true,
           }),
@@ -475,42 +502,59 @@ function chipPlugin(initial: string) {
 // ── The quick card grows with its writing ───────────────────────────────────
 
 /**
- * Quick card only: tells the app how tall the writing is (title, chip, text) whenever it may have
- * changed, so the card is as tall as its words up to the room above the keyboard.
+ * Quick card only: tells the app how tall the writing is (title, chip, text) as it changes, so the
+ * card is as tall as its words. Until the card reaches the top of the screen (`room`, sent by the
+ * app) the page never scrolls itself: the card grows instead. Past that it scrolls as usual,
+ * keeping the caret in view.
  */
-function heightPlugin() {
+function heightPlugin(room: () => number) {
+  const measure = (view: EditorView): number => {
+    const page = view.dom.closest('.page') as HTMLElement | null;
+    if (!page) return 0;
+    const top = page.getBoundingClientRect().top;
+    const last = view.dom.lastElementChild as HTMLElement | null;
+    const end = last ? last.getBoundingClientRect().bottom : view.dom.getBoundingClientRect().top;
+    const pad = parseFloat(getComputedStyle(page).paddingBottom) || 0;
+    return Math.ceil(end - top + page.scrollTop + pad);
+  };
+  const fits = (view: EditorView) => room() > 0 && measure(view) <= room() + 1;
   return new Plugin({
     key: new PluginKey('celHeight'),
     view(view) {
       let sent = -1;
       let timer: ReturnType<typeof setTimeout> | null = null;
-      const measure = () => {
-        timer = null;
-        const page = view.dom.closest('.page') as HTMLElement | null;
-        if (!page) return;
-        const top = page.getBoundingClientRect().top;
-        const last = view.dom.lastElementChild as HTMLElement | null;
-        const end = last ? last.getBoundingClientRect().bottom : view.dom.getBoundingClientRect().top;
-        const pad = parseFloat(getComputedStyle(page).paddingBottom) || 0;
-        const height = Math.ceil(end - top + page.scrollTop + pad);
+      const page = view.dom.closest('.page') as HTMLElement | null;
+      const send = () => {
+        const height = measure(view);
         if (Math.abs(height - sent) < 1) return;
         sent = height;
         post({ type: 'cel-height', payload: height });
       };
-      const schedule = () => {
+      const later = () => {
         if (timer) clearTimeout(timer);
-        timer = setTimeout(measure, 30);
+        timer = setTimeout(send, 30);
       };
-      schedule();
-      window.addEventListener('resize', schedule);
-      document.fonts?.ready.then(schedule).catch(() => {});
+      // While the card can still grow, the browser's own caret-following scroll is undone.
+      const hold = () => {
+        if (page && page.scrollTop !== 0 && fits(view)) page.scrollTop = 0;
+      };
+      send();
+      later();
+      page?.addEventListener('scroll', hold, { passive: true });
+      window.addEventListener('resize', later);
+      document.fonts?.ready.then(later).catch(() => {});
       return {
-        update: schedule,
+        update: send,
         destroy() {
           if (timer) clearTimeout(timer);
-          window.removeEventListener('resize', schedule);
+          page?.removeEventListener('scroll', hold);
+          window.removeEventListener('resize', later);
         },
       };
+    },
+    props: {
+      // The caret stays in view by the card growing, not by scrolling, while there is room.
+      handleScrollToSelection: (view) => fits(view),
     },
   });
 }
@@ -548,7 +592,12 @@ const SAVE_DELAY_MS = 400;
 
 type KitOptions = NoteInit;
 
-type KitStorage = { font: NoteFont; timer: ReturnType<typeof setTimeout> | null };
+type KitStorage = {
+  font: NoteFont;
+  timer: ReturnType<typeof setTimeout> | null;
+  /** Quick card: the tallest the card can grow (0 until the app says) */
+  room: number;
+};
 
 export const NoteKit = Extension.create<KitOptions, KitStorage>({
   name: CEL_BRIDGE,
@@ -558,7 +607,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
   },
 
   addStorage() {
-    return { font: 'sans', timer: null };
+    return { font: 'sans', timer: null, room: 0 };
   },
 
   addExtensions() {
@@ -585,6 +634,8 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
         defaultProtocol: 'https',
         HTMLAttributes: { target: null, rel: 'noopener noreferrer nofollow' },
       }),
+      Indent,
+      ...TABLE_EXTENSIONS,
       UndoRedo.configure({ depth: 300, newGroupDelay: 600 }),
       Placeholder.configure({
         showOnlyCurrent: false,
@@ -612,7 +663,8 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       foldPlugin(),
       tagPlugin(),
       selectionMenuPlugin(() => this.editor, post),
-      ...(this.options.mode === 'quick' ? [heightPlugin()] : []),
+      tableControlsPlugin(() => this.editor, () => post({ type: 'cel-haptic' })),
+      ...(this.options.mode === 'quick' ? [heightPlugin(() => kitStorage(this.editor).room)] : []),
     ];
   },
 
@@ -724,8 +776,63 @@ function run(editor: Editor, command: CelCommand) {
       editor.view.dispatch(editor.state.tr.setMeta('celFont', command.font));
       return;
     case 'folder':
-      editor.view.dispatch(editor.state.tr.setMeta(chipKey, command.label));
+      editor.view.dispatch(editor.state.tr.setMeta(chipKey, { label: command.label }));
       return;
+    case 'links':
+      editor.view.dispatch(editor.state.tr.setMeta(chipKey, { items: command.items }));
+      return;
+    case 'room':
+      kitStorage(editor).room = command.height;
+      return;
+    case 'indent': {
+      if (isInTitle(editor.state)) return;
+      if (tableAt(editor.state)) {
+        if (command.dir > 0) editor.commands.goToNextCell();
+        else editor.commands.goToPreviousCell();
+        return;
+      }
+      const kind = listAt(editor.state);
+      const moved = kind
+        ? command.dir > 0
+          ? editor.commands.sinkListItem(LIST_NODES[kind].item)
+          : editor.commands.liftListItem(LIST_NODES[kind].item)
+        : indentParagraphs(editor, command.dir);
+      if (moved) post({ type: 'cel-haptic' });
+      return;
+    }
+    case 'table': {
+      if (tableAt(editor.state)) return;
+      if (isInTitle(editor.state)) {
+        // From the title, the table starts on a new line below it.
+        const end = editor.state.doc.firstChild?.nodeSize ?? 1;
+        chain()
+          .insertContentAt(end, { type: 'paragraph' })
+          .setTextSelection(end + 1)
+          .run();
+      }
+      chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+      return;
+    }
+    case 'link': {
+      const href = webAddress(command.url);
+      if (!href || isInTitle(editor.state)) return;
+      if (editor.state.selection.empty) {
+        const text = command.text?.trim() || href.replace(/^https?:\/\//i, '').replace(/\/$/, '');
+        // A space before it when it would stick to the word before.
+        const before = editor.state.selection.$from.nodeBefore?.text ?? '';
+        const gap = before && !/\s$/.test(before) ? [{ type: 'text', text: ' ' }] : [];
+        chain()
+          .insertContent([
+            ...gap,
+            { type: 'text', text, marks: [{ type: 'link', attrs: { href } }] },
+            { type: 'text', text: ' ' },
+          ])
+          .run();
+      } else {
+        chain().extendMarkRange('link').setLink({ href }).run();
+      }
+      return;
+    }
     case 'flush': {
       const storage = kitStorage(editor);
       if (storage.timer) {
@@ -754,8 +861,20 @@ function stateOf(editor: Editor): CelState {
     celCanRedo: editor.can().redo(),
     celFont: kitStorage(editor)?.font ?? 'sans',
     celEmpty: isEmptyDoc(state.doc),
+    celHasSelection: !state.selection.empty,
+    celInTable: tableAt(state) !== null,
   };
 }
+
+/** Where the table around the caret starts, or null. */
+function tableAt(state: EditorState): number | null {
+  const { $from } = state.selection;
+  for (let d = $from.depth; d > 0; d--) {
+    if ($from.node(d).type.name === 'table') return $from.before(d);
+  }
+  return null;
+}
+
 
 /** No title, no words, no checklist item (an empty checkbox counts as something). */
 function isEmptyDoc(doc: PMNode): boolean {

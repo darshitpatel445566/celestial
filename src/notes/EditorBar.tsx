@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, useWindowDimensions, View, type TextStyle } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type TextStyle } from 'react-native';
 
 import { tick } from '../lib/haptics';
 import { Icon, type IconName } from '../ui/Icon';
@@ -8,17 +8,26 @@ import type { BlockStyle, CelState, ListKind, MarkName, NoteFont } from './edito
 
 export const BAR_H = 52;
 
+/** Buttons before the one at the right end (blue + or Send). */
+const TOOLS = 8;
+
 /**
- * The bar under a note while typing: Format, checklist, undo, redo (attach, voice and more join in
- * later stages). The quick card puts its Send button at the end.
+ * The bar under a note while typing: Format, checklist, quote, move left, move right, table, undo,
+ * redo, then the note's blue + (the quick card has Send there). Buttons are as big as the width
+ * allows; on a narrow phone the row scrolls sideways and the end button stays put.
  */
 export function EditorBar({
   formatOpen,
   canUndo,
   canRedo,
   checklistOn,
+  quoteOn,
+  inTable,
   onFormat,
   onChecklist,
+  onQuote,
+  onIndent,
+  onTable,
   onUndo,
   onRedo,
   trailing,
@@ -28,31 +37,61 @@ export function EditorBar({
   canUndo: boolean;
   canRedo: boolean;
   checklistOn: boolean;
+  quoteOn: boolean;
+  /** The caret is in a table: ⊞ shows on, and the arrows go cell to cell */
+  inTable: boolean;
   onFormat: () => void;
   onChecklist: () => void;
+  onQuote: () => void;
+  onIndent: (dir: 1 | -1) => void;
+  onTable: () => void;
   onUndo: () => void;
   onRedo: () => void;
-  /** At the right end (the quick card's Send) */
+  /** At the right end: the note's blue +, or the quick card's Send */
   trailing?: React.ReactNode;
   /** No line or background: inside the quick card */
   plain?: boolean;
 }) {
+  const { width } = useWindowDimensions();
+  // The quick card is 20 narrower than the screen; the end button takes 44 and a gap.
+  const room = width - (plain ? 20 + 12 : 20) - (trailing ? 50 : 0);
+  const size = Math.max(36, Math.min(44, Math.floor(room / TOOLS)));
+  const btn = { width: size };
   return (
     <View style={[s.bar, plain && s.barPlain]} accessibilityRole="toolbar" accessibilityLabel="Edit this note">
-      <BarButton label="Text format" on={formatOpen} onPress={onFormat}>
-        <T v="headline" style={s.aa}>
-          Aa
-        </T>
-      </BarButton>
-      <BarButton label="Checklist" on={checklistOn} onPress={onChecklist}>
-        <Icon name="checkbox-marked-outline" size={22} c={color.ink} />
-      </BarButton>
-      <BarButton label="Undo" disabled={!canUndo} onPress={onUndo}>
-        <Icon name="undo-variant" size={22} c={color.ink} />
-      </BarButton>
-      <BarButton label="Redo" disabled={!canRedo} onPress={onRedo}>
-        <Icon name="redo-variant" size={22} c={color.ink} />
-      </BarButton>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="always"
+        style={s.toolsScroll}
+        contentContainerStyle={s.tools}>
+        <BarButton label="Text format" on={formatOpen} onPress={onFormat} style={btn}>
+          <T v="headline" style={s.aa}>
+            Aa
+          </T>
+        </BarButton>
+        <BarButton label="Checklist" on={checklistOn} onPress={onChecklist} style={btn}>
+          <Icon name="checkbox-marked-outline" size={22} c={color.ink} />
+        </BarButton>
+        <BarButton label="Quote" on={quoteOn} onPress={onQuote} style={btn}>
+          <Icon name="format-quote-open" size={22} c={color.ink} />
+        </BarButton>
+        <BarButton label={inTable ? 'Previous cell' : 'Move left'} onPress={() => onIndent(-1)} style={btn}>
+          <Icon name="format-indent-decrease" size={22} c={color.ink} />
+        </BarButton>
+        <BarButton label={inTable ? 'Next cell' : 'Move right'} onPress={() => onIndent(1)} style={btn}>
+          <Icon name="format-indent-increase" size={22} c={color.ink} />
+        </BarButton>
+        <BarButton label="Add a table" on={inTable} onPress={onTable} style={btn}>
+          <Icon name="table-large-plus" size={22} c={color.ink} />
+        </BarButton>
+        <BarButton label="Undo" disabled={!canUndo} onPress={onUndo} style={btn}>
+          <Icon name="undo-variant" size={22} c={color.ink} />
+        </BarButton>
+        <BarButton label="Redo" disabled={!canRedo} onPress={onRedo} style={btn}>
+          <Icon name="redo-variant" size={22} c={color.ink} />
+        </BarButton>
+      </ScrollView>
       {trailing ? <View style={s.trailing}>{trailing}</View> : null}
     </View>
   );
@@ -63,12 +102,14 @@ function BarButton({
   on,
   disabled,
   onPress,
+  style,
   children,
 }: {
   label: string;
   on?: boolean;
   disabled?: boolean;
   onPress: () => void;
+  style?: { width: number };
   children: React.ReactNode;
 }) {
   return (
@@ -78,7 +119,7 @@ function BarButton({
         onPress();
       }}
       disabled={disabled}
-      style={({ pressed }) => [s.btn, on && s.btnOn, pressed && s.btnPressed, disabled && s.off]}
+      style={({ pressed }) => [s.btn, style, on && s.btnOn, pressed && s.btnPressed, disabled && s.off]}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: !!on, disabled: !!disabled }}>
@@ -88,21 +129,24 @@ function BarButton({
 }
 
 /**
- * While reading a note: only a round Share button floating at the bottom right, no bar (export
- * joins it in Stage 4). Tap the text to type again.
+ * While reading a note: no bar, just two round buttons floating at the bottom right: Share
+ * (export joins it in Stage 4) and the note's blue +. Tap the text to type again.
  */
-export function ShareButton({ bottom, onShare }: { bottom: number; onShare: () => void }) {
+export function ReadButtons({ bottom, onShare, plus }: { bottom: number; onShare: () => void; plus: React.ReactNode }) {
   return (
-    <Pressable
-      onPress={() => {
-        tick();
-        onShare();
-      }}
-      style={({ pressed }) => [s.shareFab, { bottom }, pressed && s.shareFabPressed]}
-      accessibilityRole="button"
-      accessibilityLabel="Share this note">
-      <Icon name="share-variant-outline" size={22} c={color.ink} />
-    </Pressable>
+    <View style={[s.readButtons, { bottom }]} pointerEvents="box-none">
+      <Pressable
+        onPress={() => {
+          tick();
+          onShare();
+        }}
+        style={({ pressed }) => [s.shareFab, pressed && s.shareFabPressed]}
+        accessibilityRole="button"
+        accessibilityLabel="Share this note">
+        <Icon name="share-variant-outline" size={22} c={color.ink} />
+      </Pressable>
+      {plus}
+    </View>
   );
 }
 
@@ -324,11 +368,12 @@ const s = StyleSheet.create({
     backgroundColor: color.bg,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
     paddingHorizontal: 10,
   },
   barPlain: { borderTopWidth: 0, backgroundColor: 'transparent', paddingHorizontal: 6 },
-  trailing: { marginLeft: 'auto' },
+  toolsScroll: { flex: 1 },
+  tools: { alignItems: 'center' },
+  trailing: { marginLeft: 6 },
   aa: { fontSize: 17 },
   btn: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   btnOn: { backgroundColor: color.yellowSoft },
@@ -360,9 +405,8 @@ const s = StyleSheet.create({
   fontLabel: { width: 40 },
   fontBtn: { height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: color.bg, justifyContent: 'center' },
   tip: { marginTop: -2 },
+  readButtons: { position: 'absolute', right: 16, flexDirection: 'row', alignItems: 'center', gap: 12 },
   shareFab: {
-    position: 'absolute',
-    right: 16,
     width: 52,
     height: 52,
     borderRadius: 26,

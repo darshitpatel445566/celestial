@@ -225,4 +225,10 @@ test('notes and folders travel in the backup; broken ones are left out; old back
   assert.equal(parsedOld.ok && parsedOld.data.notes, undefined);
 });
 
+test('an alarm made from a note keeps its link to the note', () => {
+  const item = { ...newItem('reminder', NOW), id: 'r1', noteId: 'note-7' };
+  assert.equal(normalizeItem(JSON.parse(JSON.stringify(item)))?.noteId, 'note-7');
+  assert.equal(normalizeItem({ ...item, noteId: '' })?.noteId, undefined);
+});
+
 console.log(`backup tests: ${passed} passed`);

@@ -1,4 +1,5 @@
 import { RichText, useBridgeState, useEditorBridge } from '@10play/tentap-editor';
+import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Keyboard, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
@@ -26,7 +27,7 @@ import { changeNotes, useNotesQuery } from './store';
  * "Write a quick note…" on Notes home (lands in Inbox) and in a folder (lands there). Opening the
  * Notes tab gets the card ready, so tapping this opens it at once with the keyboard up.
  */
-export function QuickPill({ bottom, folderId }: { bottom: number; folderId: string }) {
+export function QuickPill({ bottom, folderId, from }: { bottom: number; folderId: string; from: string }) {
   const warmUp = useQuick((s) => s.warmUp);
   const show = useQuick((s) => s.show);
   const preview = useQuick((s) => s.preview);
@@ -37,7 +38,7 @@ export function QuickPill({ bottom, folderId }: { bottom: number; folderId: stri
     <Pressable
       onPress={() => {
         tick();
-        show(folderId);
+        show(folderId, from);
       }}
       style={({ pressed }) => [s.pill, { bottom }, pressed && s.pillPressed]}
       accessibilityRole="button"
@@ -71,6 +72,7 @@ function QuickCard() {
   const { height: windowHeight } = useWindowDimensions();
   const open = useQuick((s) => s.open);
   const place = useQuick((s) => s.folder);
+  const placeName = useQuick((s) => s.from);
   const keyboardSoon = useQuick((s) => s.keyboardSoon);
   const showToast = useUi((s) => s.showToast);
   const folders = useNotesQuery('folders', listFolders).data;
@@ -284,6 +286,32 @@ function QuickCard() {
     );
   };
 
+  /** ⤢: the writing becomes a full note where the chip says, and opens with the caret at its end. */
+  const expand = async () => {
+    const c = await flush();
+    const quick = useQuick.getState();
+    const target = folderId;
+    stopTyping();
+    quick.hide();
+    if (!c || isEmptyDraft(c)) {
+      router.push({ pathname: '/note', params: { folder: target, from: placeName } });
+      return;
+    }
+    const id = uuid();
+    try {
+      await changeNotes((db) => createNote(db, { id, folderId: target, font: live.current.font, ...c }));
+    } catch (e) {
+      logProblem('Opening a quick note full size', e);
+      showToast('Couldn’t open the note. Try again.', undefined, 'alert-circle-outline');
+      return;
+    }
+    rememberFolder(target);
+    writeDraft(null);
+    quick.setPreview('');
+    quick.reset();
+    router.push({ pathname: '/note', params: { id, from: placeName, focus: 'end' } });
+  };
+
   const empty = state.isReady ? !!state.celEmpty : !draft || isEmptyDraft(draft);
   const panelHeight = Math.max(240, lastKeyboardHeight() - insets.bottom);
   const cardBottom = panel
@@ -293,8 +321,12 @@ function QuickCard() {
       : keyboardSoon
         ? lastKeyboardHeight() + 8
         : insets.bottom + 12;
-  const room = windowHeight - insets.top - 16 - cardBottom - BAR_H - 12;
-  const editorHeight = Math.max(72, Math.min(room, Math.max(MIN_EDITOR, contentHeight)));
+  // The card grows up to the top of the screen; past that the writing scrolls inside it.
+  const room = Math.max(MIN_EDITOR, Math.floor(windowHeight - insets.top - 12 - cardBottom - BAR_H - 8));
+  const editorHeight = Math.min(room, Math.max(MIN_EDITOR, contentHeight));
+  useEffect(() => {
+    if (state.isReady) editor.cel({ cmd: 'room', height: room });
+  }, [room, state.isReady, editor]);
 
   const fade = useAnimatedStyle(() => ({ opacity: withTiming(open ? 1 : 0, { duration: open ? 160 : 120 }) }));
   const rise = useAnimatedStyle(() => ({
@@ -315,6 +347,17 @@ function QuickCard() {
         <View style={{ height: editorHeight }}>
           <RichText editor={editor} />
           {!state.isReady ? <View style={[StyleSheet.absoluteFill, s.starting]} /> : null}
+          <Pressable
+            onPress={() => {
+              tick();
+              expand().catch((e) => logProblem('Opening a quick note full size', e));
+            }}
+            hitSlop={6}
+            style={({ pressed }) => [s.expand, pressed && s.expandPressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Open as a full note">
+            <Icon name="arrow-expand" size={18} c={color.ink} />
+          </Pressable>
         </View>
         <EditorBar
           plain
@@ -322,8 +365,13 @@ function QuickCard() {
           canUndo={!!state.celCanUndo}
           canRedo={!!state.celCanRedo}
           checklistOn={state.celList === 'task'}
+          quoteOn={!!state.celQuote}
+          inTable={!!state.celInTable}
           onFormat={openFormat}
           onChecklist={() => editor.cel({ cmd: 'list', kind: 'task' })}
+          onQuote={() => editor.cel({ cmd: 'quote' })}
+          onIndent={(dir) => editor.cel({ cmd: 'indent', dir })}
+          onTable={() => editor.cel({ cmd: 'table' })}
           onUndo={() => editor.cel({ cmd: 'undo' })}
           onRedo={() => editor.cel({ cmd: 'redo' })}
           trailing={
@@ -405,6 +453,18 @@ const s = StyleSheet.create({
     shadowOffset: { width: 0, height: 6 },
   },
   starting: { backgroundColor: color.bg },
+  expand: {
+    position: 'absolute',
+    top: 4,
+    right: 6,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: color.fill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  expandPressed: { backgroundColor: color.fillStrong },
   send: {
     width: 44,
     height: 44,

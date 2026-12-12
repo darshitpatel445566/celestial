@@ -15,8 +15,8 @@ const same = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
 const isSwatch = (c: string) => SWATCHES.some((x) => same(x, c));
 
 /**
- * A folder's colour: ten ready ones, and the little wheel at the end for any other colour (it
- * opens a colour wheel with a brightness bar under it).
+ * A folder's colour on one line: six ready ones, and the little wheel at the end for any other
+ * colour (it opens a colour wheel with a brightness bar under it).
  */
 export function ColorPicker({
   value,
@@ -177,18 +177,18 @@ function Wheel({
 }
 
 const s = StyleSheet.create({
-  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  swatches: { flexDirection: 'row', justifyContent: 'space-between' },
   ring: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     borderWidth: 2,
     borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
   ringWheel: { borderColor: color.ink },
-  swatch: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  swatch: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   customDot: {
     position: 'absolute',
     width: 14,

@@ -4,16 +4,29 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState, BackHandler, Keyboard, Pressable, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { minutesOf, ymd } from '../lib/dates';
+import { fmtDay, fmtTime } from '../lib/format';
 import { logProblem } from '../lib/problems';
-import { useUi } from '../lib/store';
-import { DeletedBar, EditorBar, FormatPanel, ShareButton } from '../notes/EditorBar';
+import { nextRing } from '../lib/schedule';
+import { useStore, useUi } from '../lib/store';
+import type { Item } from '../lib/types';
+import { BAR_H, DeletedBar, EditorBar, FormatPanel, ReadButtons } from '../notes/EditorBar';
 import { celBridge, listenToNote, NOTE_DOC, type NoteEditor, type NoteEditorState } from '../notes/editor/bridge';
 import { editorHtml } from '../notes/editor/editorHtml';
-import { titleHtml, type CelMessage, type NoteContent, type NoteFont, type NoteInit } from '../notes/editor/protocol';
+import {
+  titleHtml,
+  type CelMessage,
+  type LinkedItem,
+  type NoteContent,
+  type NoteFont,
+  type NoteInit,
+} from '../notes/editor/protocol';
 import { handleSharedMessage } from '../notes/editor/shared';
 import { FolderSheet, NewFolderSheet, rememberFolder } from '../notes/FolderSheet';
 import { lastKeyboardHeight, useKeyboardOverlap } from '../notes/keyboard';
-import { folderPath, headerDate, uuid } from '../notes/model';
+import { LinkSheet } from '../notes/LinkSheet';
+import { displayTitle, folderPath, headerDate, uuid } from '../notes/model';
+import { NotePlusButton, NotePlusMenu, type NotePlusChoice } from '../notes/NotePlus';
 import { GOLD_TEXT } from '../notes/rows';
 import {
   createFolder,
@@ -38,7 +51,8 @@ import { PopupMenu, useAnchor } from '../ui/popups';
 import { T } from '../ui/Text';
 import { color, font, SIDE } from '../ui/theme';
 
-type Params = { id?: string; folder?: string; from?: string; deleted?: string };
+// focus=end: opened from the quick card's ⤢, so the caret goes back to the end of the writing.
+type Params = { id?: string; folder?: string; from?: string; deleted?: string; focus?: string };
 
 /** A note: new from + (lands in Inbox or the folder it was made in), or one from a list. */
 export default function NoteScreen() {
@@ -93,6 +107,7 @@ export default function NoteScreen() {
       folders={folders}
       initial={note}
       deletedAt={params.deleted === '1' ? note.deletedAt : null}
+      focusEnd={params.focus === 'end'}
     />
   );
 }
@@ -115,6 +130,7 @@ function NoteEditing({
   folders,
   initial,
   deletedAt = null,
+  focusEnd = false,
 }: {
   id: string;
   isNew: boolean;
@@ -123,6 +139,8 @@ function NoteEditing({
   initial: Initial;
   /** Opened from Recently deleted: read only, with Recover and Delete now */
   deletedAt?: number | null;
+  /** Typing goes on at the end (a quick note opened full size) */
+  focusEnd?: boolean;
 }) {
   const readOnly = deletedAt !== null;
   const insets = useSafeAreaInsets();
@@ -133,6 +151,8 @@ function NoteEditing({
   const [panel, setPanel] = useState(false);
   const [moving, setMoving] = useState(false);
   const [naming, setNaming] = useState(false);
+  const [plusOpen, setPlusOpen] = useState(false);
+  const [linking, setLinking] = useState(false);
   const menu = useAnchor<'more'>();
   const { box, overlap } = useKeyboardOverlap();
 
@@ -172,14 +192,25 @@ function NoteEditing({
     if (state.isReady) editor.cel({ cmd: 'folder', label: chip });
   }, [chip, state.isReady, editor]);
 
-  // A new note starts with the caret in its title (and the keyboard up).
+  // A new note starts with the caret in its title (and the keyboard up); a quick note opened full
+  // size goes on at the end.
   const focusedOnce = useRef(false);
   useEffect(() => {
-    if (isNew && state.isReady && !focusedOnce.current) {
+    if ((isNew || focusEnd) && state.isReady && !focusedOnce.current) {
       focusedOnce.current = true;
-      editor.focus('start');
+      editor.focus(isNew ? 'start' : 'end');
     }
-  }, [isNew, state.isReady, editor]);
+  }, [isNew, focusEnd, state.isReady, editor]);
+
+  // Reminders and alarms made from this note show as blue chips beside its folder.
+  const allItems = useStore((st) => st.items);
+  const linked = useMemo(
+    () => allItems.filter((i) => i.noteId === id).map((i): LinkedItem => ({ id: i.id, kind: i.kind, label: linkLabel(i) })),
+    [allItems, id]
+  );
+  useEffect(() => {
+    if (state.isReady) editor.cel({ cmd: 'links', items: linked });
+  }, [linked, state.isReady, editor]);
 
   /** Saves in order; an empty note is never written. */
   const save = (c: NoteContent) => {
@@ -231,6 +262,10 @@ function NoteEditing({
         if (!readOnly) openMove();
         return;
       case 'cel-height':
+        return;
+      case 'cel-item':
+        done();
+        router.push({ pathname: '/edit', params: { id: m.payload, fromNote: '1' } });
         return;
       case 'cel-search':
         // The keyboard makes way for the search sheet.
@@ -396,6 +431,38 @@ function NoteEditing({
     ]);
   };
 
+  /** Reminder or alarm about this note: the note is saved first, so the link has something to open. */
+  const remindAbout = async (kind: 'reminder' | 'alarm') => {
+    const c = await flush();
+    await writes.current;
+    // No answer from the page (it may still be starting): a saved note is fine as it is.
+    const empty = c ? isEmptyDraft(c) : !live.current.created;
+    if (empty || !live.current.created) {
+      showToast('Write something first, then add a reminder about it.', undefined, 'bell-outline');
+      return;
+    }
+    done();
+    const title = c ? displayTitle(c) : initial.title || 'Note';
+    router.push({
+      pathname: '/edit',
+      params: { kind, note: id, title: title.slice(0, 80), fromNote: '1' },
+    });
+  };
+
+  const pickPlus = (choice: NotePlusChoice) => {
+    if (choice === 'link') {
+      setLinking(true);
+      return;
+    }
+    remindAbout(choice).catch((e) => logProblem('Adding a reminder to a note', e));
+  };
+
+  const addLink = (url: string, text?: string) => {
+    setLinking(false);
+    editor.cel({ cmd: 'link', url, text });
+    editor.focus(null);
+  };
+
   const share = async () => {
     const c = await flush();
     if (!c || isEmptyDraft(c)) return;
@@ -460,12 +527,22 @@ function NoteEditing({
           canRedo={!!state.celCanRedo}
           checklistOn={state.celList === 'task'}
           onFormat={openFormat}
+          quoteOn={!!state.celQuote}
+          inTable={!!state.celInTable}
           onChecklist={() => editor.cel({ cmd: 'list', kind: 'task' })}
+          onQuote={() => editor.cel({ cmd: 'quote' })}
+          onIndent={(dir) => editor.cel({ cmd: 'indent', dir })}
+          onTable={() => editor.cel({ cmd: 'table' })}
           onUndo={() => editor.cel({ cmd: 'undo' })}
           onRedo={() => editor.cel({ cmd: 'redo' })}
+          trailing={<NotePlusButton onPress={() => setPlusOpen(true)} />}
         />
       ) : (
-        <ShareButton bottom={insets.bottom + 16} onShare={share} />
+        <ReadButtons
+          bottom={insets.bottom + 16}
+          onShare={share}
+          plus={<NotePlusButton onPress={() => setPlusOpen(true)} style={s.readPlus} />}
+        />
       )}
       {panel ? (
         <FormatPanel
@@ -514,6 +591,21 @@ function NoteEditing({
         onCreate={(name, _parent, folderColor) => makeFolder(name, folderColor)}
         onClose={() => setNaming(false)}
       />
+      <NotePlusMenu
+        visible={plusOpen}
+        bottom={typing ? (keyboardUp ? overlap : insets.bottom) + BAR_H + 8 : insets.bottom + 16 + 52 + 10}
+        onPick={pickPlus}
+        onClose={() => setPlusOpen(false)}
+      />
+      <LinkSheet
+        visible={linking}
+        withText={!state.celHasSelection}
+        onAdd={addLink}
+        onClose={() => {
+          setLinking(false);
+          editor.focus(null);
+        }}
+      />
     </View>
   );
 }
@@ -523,7 +615,7 @@ function Preview({ initial, folder }: { initial: Initial; folder: string }) {
   const lines = useMemo(
     () =>
       initial.html
-        .replace(/<\/(p|h1|h2|h3|li)>/g, '\n')
+        .replace(/<\/(p|h1|h2|h3|li|td|th)>/g, '\n')
         .replace(/<[^>]+>/g, '')
         .replace(/&nbsp;/g, ' ')
         .replace(/&lt;/g, '<')
@@ -554,6 +646,12 @@ function Preview({ initial, folder }: { initial: Initial; folder: string }) {
       ))}
     </View>
   );
+}
+
+/** A blue chip's words: when it rings next ("Today, 8:00 PM", "Sun 6 Dec, 8:00 PM"), or Off. */
+function linkLabel(item: Item): string {
+  const next = item.enabled ? nextRing(item) : null;
+  return next ? `${fmtDay(ymd(next.at))}, ${fmtTime(minutesOf(next.at))}` : 'Off';
 }
 
 function Loading() {
@@ -612,4 +710,5 @@ const s = StyleSheet.create({
   },
   previewLine: { fontFamily: font.regular, fontSize: 17, lineHeight: 24 },
   missing: { paddingHorizontal: SIDE, paddingTop: 24 },
+  readPlus: { width: 52, height: 52, borderRadius: 26, elevation: 4 },
 });

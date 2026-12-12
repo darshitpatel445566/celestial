@@ -44,8 +44,11 @@ selection menu, folding, tags, quick write, reading bar, deleted-note view) ship
 `editor-web/` (`npm --prefix editor-web run build`); its output is committed, CI does not build it.
 Update 17 (12 Dec, his 8 points on Update 16): real tabs that remember their place, the quick card on
 the real editor, no + inside notes, a floating Share, lists that always refresh, folder colours and
-New folder inside folders, and Search the web. Next: a small APK for the rest of the selection menu
-(Android's bar hidden, Ask AI apps, Read aloud), then 3b.
+New folder inside folders, and Search the web. Update 18 (12 Dec): colours on one line, quote /
+move left-right / table in the bar, the quick note's ⤢ and growth fix, the note's blue + with
+reminders and alarms linked to the note, and holding a folder for its options. Next: one APK with
+the rest of the selection menu (Android's bar hidden, Ask AI apps, Read aloud) and Stage 4's native
+parts (pickers, scanner, voice recording), then 3b.
 
 Later, not designed yet: home-screen widgets, energy check-ins and zones, revision cards,
 Google Calendar, iPhone and web.

@@ -7,6 +7,7 @@ import { Icon } from '../ui/Icon';
 import { PopupMenu, useAnchor } from '../ui/popups';
 import { T } from '../ui/Text';
 import { color, SIDE } from '../ui/theme';
+import { folderMenuOptions, useFolderActions, type FolderAction } from './folderActions';
 import { NewFolderSheet } from './FolderSheet';
 import { folderTree, uuid } from './model';
 import { folderIcon, FolderRow, folderTint, SectionLabel } from './rows';
@@ -40,8 +41,12 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [naming, setNaming] = useState(false);
   const menu = useAnchor<'more'>();
+  // Holding a folder: its options pop up beside it.
+  const hold = useAnchor<string>();
 
   const folders = useMemo(() => data?.folders ?? [], [data]);
+  const actions = useFolderActions(folders);
+  const held = hold.openKey ? folders.find((f) => f.id === hold.openKey) : undefined;
   const sums = useMemo(() => totals(folders, data?.counts ?? {}), [folders, data]);
   // A subfolder shows while every folder above it is open.
   const lines = useMemo(() => {
@@ -94,6 +99,8 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
             open={!!open[l.folder.id]}
             onToggle={l.hasChildren ? () => setOpen((o) => ({ ...o, [l.folder.id]: !o[l.folder.id] })) : undefined}
             onPress={() => router.push({ pathname: '/notes/folder', params: { id: l.folder.id, from: 'Notes' } })}
+            rowRef={hold.ref(l.folder.id)}
+            onLongPress={l.folder.kind === 'inbox' ? undefined : () => hold.show(l.folder.id)}
           />
         ))}
         <FolderRow
@@ -117,6 +124,15 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
         onClose={menu.close}
       />
       <NewFolderSheet visible={naming} folders={folders} onCreate={makeFolder} onClose={() => setNaming(false)} />
+      <PopupMenu
+        anchor={held ? hold.rectFor(held.id) : null}
+        plain
+        width={240}
+        options={held ? folderMenuOptions(held, folders) : []}
+        onSelect={(k: FolderAction) => held && actions.run(held, k)}
+        onClose={hold.close}
+      />
+      {actions.sheets}
     </View>
   );
 }

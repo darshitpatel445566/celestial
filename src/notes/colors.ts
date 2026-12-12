@@ -1,31 +1,23 @@
 /** Folder colours: the ready-made ones, the colour wheel's maths, and a shade that reads on white. */
 
-/** The ready-made colours, in the order the picker shows them (round the colour wheel). */
+/** The six ready-made colours on the picker's one line (the colour wheel comes after them). */
 export const SWATCHES = [
   '#E8A800', // gold
-  '#E0784A', // orange
   '#E5484D', // red
-  '#E2589A', // pink
+  '#27A567', // green
+  '#3F80FF', // blue
   '#8E6BD8', // purple
   '#26245E', // navy
-  '#3F80FF', // blue
-  '#14A3A3', // teal
-  '#27A567', // green
-  '#8A6B4E', // brown
 ] as const;
 
 /** What the ready-made colours are called (read aloud by TalkBack). */
 export const SWATCH_NAMES: Record<string, string> = {
   '#E8A800': 'Gold',
-  '#E0784A': 'Orange',
   '#E5484D': 'Red',
-  '#E2589A': 'Pink',
+  '#27A567': 'Green',
+  '#3F80FF': 'Blue',
   '#8E6BD8': 'Purple',
   '#26245E': 'Navy',
-  '#3F80FF': 'Blue',
-  '#14A3A3': 'Teal',
-  '#27A567': 'Green',
-  '#8A6B4E': 'Brown',
 };
 
 export type Hsv = { h: number; s: number; v: number };
