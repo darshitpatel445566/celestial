@@ -1,0 +1,89 @@
+diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
+index 80c6803..7dab303 100644
+--- a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
++++ b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
+@@ -6,6 +6,7 @@ import android.net.Uri;
+ import android.text.TextUtils;
+ import android.view.ActionMode;
+ import android.view.Menu;
++import android.view.MenuInflater;
+ import android.view.MenuItem;
+ import android.view.MotionEvent;
+ import android.view.View;
+@@ -14,6 +15,7 @@ import android.webkit.ValueCallback;
+ import android.webkit.WebChromeClient;
+ import android.webkit.WebView;
+ import android.webkit.WebViewClient;
++import android.widget.PopupMenu;
+ 
+ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+@@ -159,6 +161,14 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
+         return super.startActionMode(callback, type);
+       }
+ 
++      // Celestial: the page draws its own menus. The web view still needs an action mode to keep
++      // the selection, so it gets one that draws nothing, and the page hears when Android would
++      // have shown its bar (with only a caret, the page then offers Paste and Select all).
++      if (isQuietMenu()) {
++        evaluateJavascript("window.celNativeMenu&&window.celNativeMenu(true)", null);
++        return new QuietActionMode(callback, type);
++      }
++
+       return super.startActionMode(new ActionMode.Callback2() {
+         @Override
+         public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+@@ -215,6 +225,53 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
+       }, type);
+     }
+ 
++    /** No menu items, or the single item with key "celestial-quiet": Android shows no bar. */
++    private boolean isQuietMenu() {
++      if (menuCustomItems == null) return false;
++      if (menuCustomItems.isEmpty()) return true;
++      if (menuCustomItems.size() != 1) return false;
++      Map<String, String> only = menuCustomItems.get(0);
++      return only != null && "celestial-quiet".equals(only.get("key"));
++    }
++
++    /** An action mode that shows nothing; finishing it tells the web view and the page. */
++    private class QuietActionMode extends ActionMode {
++      private final ActionMode.Callback callback;
++      private @Nullable Menu menu;
++      private boolean finished = false;
++
++      QuietActionMode(ActionMode.Callback callback, int type) {
++        this.callback = callback;
++        setType(type);
++      }
++
++      @Override public void setTitle(CharSequence title) {}
++      @Override public void setTitle(int resId) {}
++      @Override public void setSubtitle(CharSequence subtitle) {}
++      @Override public void setSubtitle(int resId) {}
++      @Override public void setCustomView(View view) {}
++      @Override public void invalidate() {}
++
++      @Override
++      public void finish() {
++        if (finished) return;
++        finished = true;
++        callback.onDestroyActionMode(this);
++        evaluateJavascript("window.celNativeMenu&&window.celNativeMenu(false)", null);
++      }
++
++      @Override
++      public Menu getMenu() {
++        if (menu == null) menu = new PopupMenu(getContext(), RNCWebView.this).getMenu();
++        return menu;
++      }
++
++      @Override public CharSequence getTitle() { return null; }
++      @Override public CharSequence getSubtitle() { return null; }
++      @Override public View getCustomView() { return null; }
++      @Override public MenuInflater getMenuInflater() { return new MenuInflater(getContext()); }
++    }
++
+     @Override
+     public void setWebViewClient(WebViewClient client) {
+         super.setWebViewClient(client);

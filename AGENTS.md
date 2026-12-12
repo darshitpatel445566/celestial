@@ -53,6 +53,12 @@ Notes are edited in a web page inside a WebView (TenTap + TipTap). Its source is
 `src/notes/editor/protocol.ts`, run `npm --prefix editor-web install` (once) and
 `npm --prefix editor-web run build`, and type-check it with `npx tsc -p editor-web`.
 
+The editor's web views get `menuItems={QUIET_MENU}` on Android: our patched react-native-webview
+(`patches/`, applied by `patch-package` on every install) then shows no Android text bar and calls
+`window.celNativeMenu(true|false)` in the page, which draws its own menus (`editor-web/src/extras.ts`).
+A patch is native code: changing it changes the fingerprint and needs a new APK. Local native
+modules live in `modules/` (celestial-alarm, celestial-text, celestial-scan).
+
 ## Rules
 
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.

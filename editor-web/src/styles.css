@@ -398,22 +398,20 @@ html.font-mono .page {
   display: none !important;
 }
 
-/* The menu for selected words: under them, or at the bottom when there is no room. */
+/* Our menus for selected words and for the caret (Android's own bar is hidden): above the words
+   when there is room, else below them, else at the bottom. */
 .sel-menu {
   position: absolute;
   z-index: 20;
   display: none;
-  align-items: center;
-  gap: 2px;
-  padding: 4px;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 3px 4px;
   background: #1d1b3a;
   border-radius: 14px;
   box-shadow: 0 6px 20px rgba(29, 27, 58, 0.25);
   user-select: none;
   -webkit-user-select: none;
-  /* A narrow screen puts the last buttons on a second row. */
-  flex-wrap: wrap;
-  justify-content: center;
   max-width: calc(100vw - 16px);
   box-sizing: border-box;
 }
@@ -422,13 +420,35 @@ html.font-mono .page {
   display: flex;
 }
 
+.sel-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  /* A very narrow screen wraps a row rather than cutting it off. */
+  flex-wrap: wrap;
+}
+
+.sel-row + .sel-row {
+  margin-top: 2px;
+  padding-top: 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.sel-btn.text {
+  width: auto;
+  padding: 0 9px;
+  font: 600 13.5px/1 Inter, sans-serif;
+  white-space: nowrap;
+}
+
 .sel-menu.docked {
   position: fixed;
   bottom: 10px;
 }
 
 .sel-btn {
-  width: 40px;
+  width: 38px;
   height: 36px;
   border: 0;
   padding: 0;
@@ -453,7 +473,7 @@ html.font-mono .page {
 .sel-sep {
   width: 1px;
   height: 22px;
-  margin: 0 4px;
+  margin: 0 3px;
   background: rgba(255, 255, 255, 0.25);
 }
 

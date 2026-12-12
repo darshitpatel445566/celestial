@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.celestialscan'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.celestialscan"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+}
+
+dependencies {
+  // Google's document scanner: the camera screen, edge finding and clean-up come from Google Play
+  // services (downloaded on first use), so this adds only about 300 KB to the app.
+  implementation 'com.google.android.gms:play-services-mlkit-document-scanner:16.0.0'
+}

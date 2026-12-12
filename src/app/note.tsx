@@ -1,7 +1,7 @@
 import { RichText, useBridgeState, useEditorBridge } from '@10play/tentap-editor';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, BackHandler, Keyboard, Pressable, Share, StyleSheet, View } from 'react-native';
+import { Alert, AppState, BackHandler, Keyboard, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { minutesOf, ymd } from '../lib/dates';
@@ -14,6 +14,7 @@ import { BAR_H, DeletedBar, EditorBar, FormatPanel, ReadButtons } from '../notes
 import { celBridge, listenToNote, NOTE_DOC, type NoteEditor, type NoteEditorState } from '../notes/editor/bridge';
 import { editorHtml } from '../notes/editor/editorHtml';
 import {
+  QUIET_MENU,
   titleHtml,
   type CelMessage,
   type LinkedItem,
@@ -268,7 +269,8 @@ function NoteEditing({
         router.push({ pathname: '/edit', params: { id: m.payload, fromNote: '1' } });
         return;
       case 'cel-search':
-        // The keyboard makes way for the search sheet.
+      case 'cel-ask':
+        // The keyboard makes way for the sheet.
         done();
         handleSharedMessage(m, editor);
         return;
@@ -509,7 +511,7 @@ function NoteEditing({
       </View>
 
       <View style={s.flex}>
-        <RichText editor={editor} />
+        <RichText editor={editor} menuItems={Platform.OS === 'android' ? QUIET_MENU : undefined} />
         {!state.isReady ? <Preview initial={initial} folder={chip} /> : null}
       </View>
 

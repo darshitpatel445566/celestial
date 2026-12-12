@@ -746,23 +746,16 @@ function run(editor: Editor, command: CelCommand) {
       if (isInTitle(editor.state)) return;
       chain().toggleBlockquote().run();
       return;
-    case 'insertText': {
-      const text = command.text.replace(/\r\n?/g, '\n');
-      if (!text) return;
-      if (isInTitle(editor.state)) {
-        chain().insertContent({ type: 'text', text: text.replace(/\s*\n\s*/g, ' ') }).run();
-        return;
-      }
-      const lines = text.split('\n');
-      if (lines.length === 1) {
-        chain().insertContent({ type: 'text', text }).run();
-        return;
-      }
-      chain()
-        .insertContent(lines.map((l) => ({ type: 'paragraph', content: l ? [{ type: 'text', text: l }] : [] })))
-        .run();
+    case 'insertText':
+      insertPlain(editor, command.text);
       return;
-    }
+    case 'paste':
+      // The title takes plain text; elsewhere the paste runs as if it came from the keyboard's
+      // Paste, so lists, links, tables and formatting come across.
+      if (isInTitle(editor.state)) insertPlain(editor, command.text);
+      else if (command.html) editor.view.pasteHTML(command.html);
+      else editor.view.pasteText(command.text.replace(/\r\n?/g, '\n'));
+      return;
     case 'undo':
       chain().undo().run();
       return;
@@ -847,6 +840,25 @@ function run(editor: Editor, command: CelCommand) {
       else editor.commands.focus();
       return;
   }
+}
+
+/** Plain text in place of the selection: one line in the title, a paragraph per line below it. */
+function insertPlain(editor: Editor, raw: string) {
+  const text = raw.replace(/\r\n?/g, '\n');
+  if (!text) return;
+  if (isInTitle(editor.state)) {
+    editor.chain().insertContent({ type: 'text', text: text.replace(/\s*\n\s*/g, ' ') }).run();
+    return;
+  }
+  const lines = text.split('\n');
+  if (lines.length === 1) {
+    editor.chain().insertContent({ type: 'text', text }).run();
+    return;
+  }
+  editor
+    .chain()
+    .insertContent(lines.map((l) => ({ type: 'paragraph', content: l ? [{ type: 'text', text: l }] : [] })))
+    .run();
 }
 
 function stateOf(editor: Editor): CelState {

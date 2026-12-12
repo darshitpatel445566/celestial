@@ -231,10 +231,11 @@ export default function Setup() {
         ) : null}
 
         <T v="footMedium" c={color.ink2} style={s.section}>
-          Stage 2 tests
+          Tests
         </T>
         <T v="foot" c={color.ink2} style={s.pad}>
-          The two editors you compared (Notes now uses the web one), and voice to text for the voice notes to come.
+          The two editors you compared (Notes uses the web one), voice to text, and the phone features notes will use
+          next: scanning, photos, files, voice recording, PDFs, AI apps and reading aloud.
         </T>
         <View style={[s.tests, s.rowGap]}>
           <Button
@@ -249,6 +250,15 @@ export default function Setup() {
             icon="microphone"
             kind="secondary"
             onPress={() => router.push('/lab/voice')}
+            style={s.flex}
+          />
+        </View>
+        <View style={[s.tests, s.rowGap]}>
+          <Button
+            label="Try phone features"
+            icon="cellphone-check"
+            kind="secondary"
+            onPress={() => router.push('/lab/phone')}
             style={s.flex}
           />
         </View>

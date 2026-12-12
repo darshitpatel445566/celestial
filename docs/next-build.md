@@ -321,3 +321,33 @@ Darshit: the headers differed (Celestial on Alarms and Tasks, Notes on Notes, no
 the app's name isn't needed. Now every tab has the same header: its own name on the left, Settings
 (⚙) on the right; a page's own buttons go just left of ⚙ when it has any. The logo and "Celestial"
 are gone from the top; Notes lost its ⋯ (its only item, New folder, is in the Folders line).
+
+## Selection menu, Read aloud, Ask AI and Stage 4's native parts — built 12 Dec (APK)
+The APK agreed on 12 Dec (one install). Android's own Copy / Paste bar no longer shows in notes:
+`patches/react-native-webview+14.0.1.patch` gives the editor's web view an action mode that draws
+nothing when its menu items are `QUIET_MENU` (protocol.ts), and tells the page instead
+(`window.celNativeMenu`). Other web views (the search sheet) keep Android's bar.
+- Selected words: our menu, above them when there is room (else below, else at the bottom), in two
+  rows — Cut · Copy · Paste · Paste plain · Select all, then B · I · U · S · quote | Search ·
+  Read aloud · Ask AI. In the title the formatting is greyed out.
+- A caret alone (hold an empty spot, or tap the caret's handle — where Android offered Paste):
+  Paste · Paste plain · Select all | Read aloud.
+- Copy and Cut keep formatting (the page copies itself; if that fails the app puts HTML on the
+  clipboard with expo-clipboard). Paste keeps formatting when the clipboard has it (bold, lists,
+  links, tables, from a note or from Chrome/Gmail); Paste plain never does; the title always takes
+  plain text. Android 12+ shows its own "Celestial pasted from your clipboard" note on Paste, and
+  13+ its own "Copied" (ours shows only on older phones).
+- Read aloud: from the selection or caret to the end of the note, line by line; Hindi lines in a
+  Hindi voice, the rest (English, Hinglish) in Indian English, offline voices first. A pill under
+  the header: pause / go on (from the word it stopped on), line n of N, speed 0.75× – 2× (tap to
+  change, remembered), stop. It keeps reading after leaving the note. Web addresses are read as
+  the site's name.
+- Ask AI: a sheet with the words and Claude, ChatGPT, Gemini and Perplexity (installed first, with
+  their own icons; the one used last leads). Tap one: it opens with the words ready (Android share
+  to that app); not installed → Play Store. The apps are listed in app.json (`withAppQueries`) so
+  Android lets Celestial see them; `CelestialText.sendText` hands the words over.
+- Stage 4's native parts, used by notes in later quick updates: photo/camera picker, file picker,
+  Google's page scanner (`modules/celestial-scan`, ML Kit from Play services: edges, straightening,
+  several pages, JPEGs + one PDF), voice recording (also with the screen off, with a notification),
+  PDFs from pages (expo-print) and the share sheet for files (expo-sharing).
+- Settings → Tests → Try phone features: one button for each of these, to check them on the phone.

@@ -1,7 +1,7 @@
 import { RichText, useBridgeState, useEditorBridge } from '@10play/tentap-editor';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Keyboard, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Keyboard, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,7 +14,14 @@ import { color } from '../ui/theme';
 import { BAR_H, EditorBar, FormatPanel } from './EditorBar';
 import { celBridge, listenToNote, NOTE_DOC, type NoteEditor, type NoteEditorState } from './editor/bridge';
 import { editorHtml } from './editor/editorHtml';
-import { titleHtml, type CelMessage, type NoteContent, type NoteFont, type NoteInit } from './editor/protocol';
+import {
+  QUIET_MENU,
+  titleHtml,
+  type CelMessage,
+  type NoteContent,
+  type NoteFont,
+  type NoteInit,
+} from './editor/protocol';
 import { handleSharedMessage } from './editor/shared';
 import { FolderSheet, NewFolderSheet, rememberFolder } from './FolderSheet';
 import { lastKeyboardHeight, useKeyboardOverlap } from './keyboard';
@@ -171,6 +178,8 @@ function QuickCard() {
         setPicking(true);
         return;
       case 'cel-search':
+      case 'cel-ask':
+        // The keyboard makes way for the sheet.
         stopTyping();
         handleSharedMessage(m, editor);
         return;
@@ -345,7 +354,7 @@ function QuickCard() {
       </Animated.View>
       <Animated.View style={[s.card, { bottom: cardBottom }, rise]} accessibilityViewIsModal={open}>
         <View style={{ height: editorHeight }}>
-          <RichText editor={editor} />
+          <RichText editor={editor} menuItems={Platform.OS === 'android' ? QUIET_MENU : undefined} />
           {!state.isReady ? <View style={[StyleSheet.absoluteFill, s.starting]} /> : null}
           <Pressable
             onPress={() => {

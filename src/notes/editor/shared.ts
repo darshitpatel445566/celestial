@@ -1,15 +1,40 @@
-import { Clipboard, Linking } from 'react-native';
+import { getStringAsync, setStringAsync, StringFormat } from 'expo-clipboard';
+import { Linking, Platform } from 'react-native';
 
 import { tick } from '../../lib/haptics';
 import { logProblem } from '../../lib/problems';
 import { useUi } from '../../lib/store';
+import { openAskAi } from '../../ui/AskAi';
+import { readAloud } from '../../ui/ReadAloud';
 import { openWebSearch } from '../../ui/WebSearch';
 import type { CelInstance } from './bridge';
 import type { CelMessage } from './protocol';
 
+/** Android 13 and newer show their own note when something is copied. */
+const phoneSaysCopied = Platform.OS === 'android' && Number(Platform.Version) >= 33;
+
+/** Real HTML has tags; the phone turns plain text into "HTML" by escaping it, which has none. */
+const hasTags = (html: string) => /<[a-z!/][^>]*>/i.test(html);
+
+async function paste(editor: CelInstance, plain: boolean) {
+  const showToast = useUi.getState().showToast;
+  try {
+    const html = plain ? '' : await getStringAsync({ preferredFormat: StringFormat.HTML });
+    const text = await getStringAsync();
+    if (!text && !hasTags(html)) {
+      showToast('Nothing to paste', undefined, 'clipboard-outline');
+      return;
+    }
+    if (plain) editor.cel({ cmd: 'insertText', text });
+    else editor.cel({ cmd: 'paste', text, ...(hasTags(html) ? { html } : {}) });
+  } catch (e) {
+    logProblem('Reading the clipboard', e);
+  }
+}
+
 /**
- * What both editors (a note's page and the quick card) do the same way: links, haptics, copy,
- * paste without formatting, and the search sheet. True when the message was handled here.
+ * What both editors (a note's page and the quick card) do the same way: links, haptics, the menu's
+ * Cut, Copy and Paste, the search sheet, Read aloud and Ask AI. True when the message was handled.
  */
 export function handleSharedMessage(m: CelMessage, editor: CelInstance): boolean {
   const showToast = useUi.getState().showToast;
@@ -20,20 +45,28 @@ export function handleSharedMessage(m: CelMessage, editor: CelInstance): boolean
     case 'cel-haptic':
       tick();
       return true;
-    case 'cel-copy':
-      if (!m.payload.copied) Clipboard.setString(m.payload.text);
-      showToast('Copied', undefined, 'content-copy');
+    case 'cel-copy': {
+      const { text, html, copied, cut } = m.payload;
+      if (!copied) {
+        const put = html
+          ? setStringAsync(html, { inputFormat: StringFormat.HTML })
+          : setStringAsync(text);
+        put.catch((e) => logProblem('Copying', e));
+      }
+      if (!phoneSaysCopied) showToast(cut ? 'Cut' : 'Copied', undefined, cut ? 'content-cut' : 'content-copy');
       return true;
+    }
     case 'cel-paste':
-      Clipboard.getString()
-        .then((text) => {
-          if (text) editor.cel({ cmd: 'insertText', text });
-          else showToast('Nothing to paste', undefined, 'clipboard-outline');
-        })
-        .catch((e) => logProblem('Reading the clipboard', e));
+      void paste(editor, m.payload.plain);
       return true;
     case 'cel-search':
       openWebSearch(m.payload);
+      return true;
+    case 'cel-read':
+      readAloud(m.payload);
+      return true;
+    case 'cel-ask':
+      openAskAi(m.payload);
       return true;
     default:
       return false;

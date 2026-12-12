@@ -44,6 +44,8 @@ export type CelCommand =
   | { cmd: 'quote' }
   /** Plain text in place of the selection (Paste without formatting). */
   | { cmd: 'insertText'; text: string }
+  /** Paste with formatting: the clipboard's HTML when it has some, else its text (plain in the title). */
+  | { cmd: 'paste'; text: string; html?: string }
   | { cmd: 'undo' }
   | { cmd: 'redo' }
   | { cmd: 'font'; font: NoteFont }
@@ -86,12 +88,19 @@ export type CelMessage =
   | { type: 'cel-open'; payload: string }
   /** A swipe made a sub-point, or a checkbox was ticked. */
   | { type: 'cel-haptic'; payload?: undefined }
-  /** Copy from the selection menu: `copied` when the page managed it itself, else the app copies `text`. */
-  | { type: 'cel-copy'; payload: { text: string; copied: boolean } }
-  /** Paste without formatting from the selection menu: the app reads the clipboard and sends insertText. */
-  | { type: 'cel-paste'; payload?: undefined }
+  /**
+   * Cut or Copy from the menu: `copied` when the page managed it itself (with formatting), else the
+   * app puts `html` and `text` on the clipboard. `cut`: the words were also removed.
+   */
+  | { type: 'cel-copy'; payload: { text: string; html: string; copied: boolean; cut?: boolean } }
+  /** Paste from the menu: the app reads the clipboard and sends `paste` (or `insertText` when plain). */
+  | { type: 'cel-paste'; payload: { plain: boolean } }
   /** Search the web for the selected words (the app opens its search sheet). */
   | { type: 'cel-search'; payload: string }
+  /** Read aloud: the note's text from the selection or caret to the end, one block per line. */
+  | { type: 'cel-read'; payload: string }
+  /** Ask an AI app about the selected words. */
+  | { type: 'cel-ask'; payload: string }
   /** Quick card only: how tall the writing is, in CSS pixels, so the card can grow with it. */
   | { type: 'cel-height'; payload: number }
   /** A blue reminder or alarm chip was tapped: its id. */
@@ -105,9 +114,17 @@ export const CEL_MESSAGES = [
   'cel-copy',
   'cel-paste',
   'cel-search',
+  'cel-read',
+  'cel-ask',
   'cel-height',
   'cel-item',
 ] as const;
+
+/**
+ * Passed to the editor's web view as its menu items: the app's patched web view (see patches/)
+ * then shows no Android text bar and tells the page instead, so only our menus appear.
+ */
+export const QUIET_MENU = [{ label: '', key: 'celestial-quiet' }];
 
 /** Merged into TenTap's editor state by the page after every change. */
 export type CelState = {

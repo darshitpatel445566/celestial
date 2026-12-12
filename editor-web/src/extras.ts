@@ -186,83 +186,171 @@ export function tagPlugin() {
   });
 }
 
-// ── The menu for selected words ─────────────────────────────────────────────
+// ── The menus for selected words and for the caret ──────────────────────────
 
-type MenuItem = { key: string; label: string; icon: string; wide?: boolean };
+/** A menu button: an icon, or a word when `text` is set. */
+type MenuItem = { label: string; icon?: string; text?: string };
 
-const ICON = (path: string, extra = '') =>
-  `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${path}</svg>`;
+const ICON = (path: string) =>
+  `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 
-const ITEMS: MenuItem[] = [
-  { key: 'bold', label: 'Bold', icon: '<b class="glyph">B</b>' },
-  { key: 'italic', label: 'Italic', icon: '<i class="glyph serif">I</i>' },
-  { key: 'underline', label: 'Underline', icon: '<u class="glyph">U</u>' },
-  { key: 'strike', label: 'Strikethrough', icon: '<s class="glyph">S</s>' },
-  { key: 'quote', label: 'Quote', icon: ICON('<path d="M7 7h4v4c0 3-1.5 5-4 6M15 7h4v4c0 3-1.5 5-4 6"/>') },
-  {
-    key: 'copy',
-    label: 'Copy',
-    icon: ICON('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>'),
+const ITEMS: Record<string, MenuItem> = {
+  cut: { label: 'Cut', text: 'Cut' },
+  copy: { label: 'Copy', text: 'Copy' },
+  paste: { label: 'Paste', text: 'Paste' },
+  pastePlain: { label: 'Paste without formatting', text: 'Paste plain' },
+  selectAll: { label: 'Select all', text: 'Select all' },
+  bold: { label: 'Bold', icon: '<b class="glyph">B</b>' },
+  italic: { label: 'Italic', icon: '<i class="glyph serif">I</i>' },
+  underline: { label: 'Underline', icon: '<u class="glyph">U</u>' },
+  strike: { label: 'Strikethrough', icon: '<s class="glyph">S</s>' },
+  quote: { label: 'Quote', icon: ICON('<path d="M7 7h4v4c0 3-1.5 5-4 6M15 7h4v4c0 3-1.5 5-4 6"/>') },
+  search: { label: 'Search the web', icon: ICON('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>') },
+  read: {
+    label: 'Read aloud from here',
+    icon: ICON('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>'),
   },
-  {
-    key: 'pastePlain',
-    label: 'Paste without formatting',
-    icon: ICON('<path d="M9 4h6v3H9z"/><path d="M15 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/><path d="M9 13h6M12 13v5"/>'),
+  ask: {
+    label: 'Ask an AI app',
+    icon: ICON(
+      '<path d="M10 3.5l1.6 4.4 4.4 1.6-4.4 1.6L10 15.5l-1.6-4.4L4 9.5l4.4-1.6z"/><path d="M17.5 14l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>',
+    ),
   },
-  {
-    key: 'search',
-    label: 'Search the web',
-    icon: ICON('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>'),
-  },
+};
+
+const FORMAT_KEYS = ['bold', 'italic', 'underline', 'strike', 'quote'] as const;
+
+/** The menu for selected words, row by row; '|' is a divider. */
+const SELECTION_ROWS = [
+  ['cut', 'copy', 'paste', 'pastePlain', 'selectAll'],
+  ['bold', 'italic', 'underline', 'strike', 'quote', '|', 'search', 'read', 'ask'],
 ];
 
+/** The menu for a caret, shown where Android would have shown its Paste bar. */
+const CARET_ROWS = [['paste', 'pastePlain', 'selectAll', '|', 'read']];
+
+function buildMenu(rows: string[][], label: string, onPress: (key: string) => void) {
+  const menu = document.createElement('div');
+  menu.className = 'sel-menu';
+  menu.setAttribute('role', 'toolbar');
+  menu.setAttribute('aria-label', label);
+  const buttons = new Map<string, HTMLButtonElement>();
+  for (const row of rows) {
+    const line = document.createElement('div');
+    line.className = 'sel-row';
+    for (const key of row) {
+      if (key === '|') {
+        const sep = document.createElement('span');
+        sep.className = 'sel-sep';
+        line.append(sep);
+        continue;
+      }
+      const item = ITEMS[key];
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = item.text ? 'sel-btn text' : 'sel-btn';
+      b.setAttribute('aria-label', item.label);
+      if (item.text) b.textContent = item.text;
+      else b.innerHTML = item.icon ?? '';
+      // A finger that slid away (scrolling) doesn't press the button.
+      let startX = 0;
+      let startY = 0;
+      b.addEventListener(
+        'touchstart',
+        (e) => {
+          startX = e.touches[0]?.clientX ?? 0;
+          startY = e.touches[0]?.clientY ?? 0;
+        },
+        { passive: true },
+      );
+      b.addEventListener('touchend', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const t = e.changedTouches[0];
+        if (t && Math.hypot(t.clientX - startX, t.clientY - startY) > 12) return;
+        onPress(key);
+      });
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onPress(key);
+      });
+      buttons.set(key, b);
+      line.append(b);
+    }
+    menu.append(line);
+  }
+  // The buttons never take focus, so the words stay selected and the keyboard stays up.
+  menu.addEventListener('mousedown', (e) => e.preventDefault());
+  return { menu, buttons };
+}
+
+/** Above the words when there's room (like Android's own bar), else below them, else at the bottom. */
+function place(menu: HTMLElement, host: HTMLElement, view: EditorView, from: number, to: number) {
+  const start = view.coordsAtPos(from);
+  const end = view.coordsAtPos(to);
+  const box = host.getBoundingClientRect();
+  menu.classList.remove('docked');
+  menu.classList.add('shown');
+  const w = menu.offsetWidth;
+  const h = menu.offsetHeight;
+  const viewTop = Math.max(0, box.top);
+  const viewBottom = Math.min(window.innerHeight, box.bottom);
+  const center = (Math.min(start.left, end.left) + Math.max(start.right, end.right)) / 2;
+  const left = Math.max(8, Math.min(window.innerWidth - w - 8, center - w / 2));
+  const above = start.top - h - 10;
+  // Below leaves room for the selection handles under the words.
+  const below = end.bottom + 34;
+  const top = above > viewTop + 8 ? above : below + h < viewBottom - 8 ? below : null;
+  if (top === null) {
+    menu.classList.add('docked');
+    menu.style.top = '';
+    menu.style.left = `${left}px`;
+    return;
+  }
+  menu.style.top = `${top - box.top + host.scrollTop}px`;
+  menu.style.left = `${left - box.left}px`;
+}
+
+type NativeMenuWindow = { celNativeMenu?: (shown: boolean) => void };
+
 /**
- * When words are selected while typing, a small bar of buttons pops up under them (Android puts
- * its own Copy / Paste bar above): bold, italic, underline, strikethrough, quote, copy, paste
- * without formatting, and search the web. Near the bottom of the screen it sits at the bottom
- * instead. On a narrow screen the buttons wrap onto a second row.
+ * Our own menus replace Android's text bar (the app hides it). Selected words get two rows: Cut,
+ * Copy, Paste, Paste plain and Select all; then bold, italic, underline, strikethrough and quote,
+ * Search the web, Read aloud and Ask AI. With only a caret, when Android would have offered Paste
+ * (a long press, or a tap on the caret's handle), we offer Paste, Paste plain, Select all and Read
+ * aloud. In the title the formatting buttons are greyed out.
  */
 export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) => void) {
   return new Plugin({
     key: new PluginKey('celSelectionMenu'),
     view(view) {
-      const menu = document.createElement('div');
-      menu.className = 'sel-menu';
-      menu.setAttribute('role', 'toolbar');
-      menu.setAttribute('aria-label', 'Format the selected words');
-      const buttons = new Map<string, HTMLButtonElement>();
-      ITEMS.forEach((item, i) => {
-        if (i === 5) {
-          const sep = document.createElement('span');
-          sep.className = 'sel-sep';
-          menu.append(sep);
-        }
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'sel-btn';
-        b.setAttribute('aria-label', item.label);
-        b.innerHTML = item.icon;
-        const act = (e: Event) => {
-          e.preventDefault();
-          e.stopPropagation();
-          run(item.key);
-        };
-        b.addEventListener('touchend', act);
-        b.addEventListener('click', act);
-        buttons.set(item.key, b);
-        menu.append(b);
-      });
-      menu.addEventListener('mousedown', (e) => e.preventDefault());
       const host = (view.dom.closest('.page') as HTMLElement | null) ?? document.body;
-      host.append(menu);
+      const sel = buildMenu(SELECTION_ROWS, 'Selected words', (key) => run(key));
+      const caret = buildMenu(CARET_ROWS, 'Paste or select', (key) => run(key));
+      caret.menu.classList.add('caret');
+      host.append(sel.menu, caret.menu);
 
       let timer: ReturnType<typeof setTimeout> | null = null;
       let touching = false;
-      const hide = () => menu.classList.remove('shown');
+      /** Android asked for its Paste bar with only a caret; ours shows once the finger is up. */
+      let caretWanted = false;
+
+      const hideSel = () => sel.menu.classList.remove('shown');
+      const hideCaretNow = () => caret.menu.classList.remove('shown');
+      const dropCaret = () => {
+        caretWanted = false;
+        hideCaretNow();
+      };
+      const hideAll = () => {
+        hideSel();
+        dropCaret();
+      };
 
       const run = (key: string) => {
         const ed = editor();
-        const { from, to } = view.state.selection;
+        const { from, to, empty } = view.state.selection;
+        const doc = view.state.doc;
         const inTitle = view.state.selection.$from.parent.type.name === 'noteTitle';
         switch (key) {
           case 'bold':
@@ -270,100 +358,143 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
           case 'underline':
           case 'strike':
             if (!inTitle) ed.chain().toggleMark(key).run();
-            break;
+            refresh();
+            return;
           case 'quote':
             if (!inTitle) ed.chain().toggleBlockquote().run();
-            break;
+            refresh();
+            return;
+          case 'cut':
           case 'copy': {
+            if (empty) return;
+            const { dom, text } = view.serializeForClipboard(view.state.selection.content());
             let copied = false;
             try {
-              copied = document.execCommand('copy');
+              copied = document.execCommand(key);
             } catch {
               copied = false;
             }
-            post({ type: 'cel-copy', payload: { text: view.state.doc.textBetween(from, to, '\n', '\n'), copied } });
-            hide();
+            if (!copied && key === 'cut') ed.chain().deleteSelection().run();
+            post({ type: 'cel-copy', payload: { text, html: dom.innerHTML, copied, cut: key === 'cut' } });
+            hideAll();
             return;
           }
+          case 'paste':
           case 'pastePlain':
-            post({ type: 'cel-paste' });
-            hide();
+            post({ type: 'cel-paste', payload: { plain: key === 'pastePlain' } });
+            hideAll();
+            return;
+          case 'selectAll':
+            dropCaret();
+            ed.commands.selectAll();
             return;
           case 'search': {
-            const words = view.state.doc.textBetween(from, to, ' ', ' ').replace(/\s+/g, ' ').trim();
+            const words = doc.textBetween(from, to, ' ', ' ').replace(/\s+/g, ' ').trim();
             if (words) post({ type: 'cel-search', payload: words.slice(0, 300) });
-            hide();
+            hideAll();
+            return;
+          }
+          case 'read': {
+            // From the selection (or caret) to the end of the note, one block per line.
+            const text = doc.textBetween(from, doc.content.size, '\n', '\n');
+            if (text.trim()) post({ type: 'cel-read', payload: text });
+            hideAll();
+            return;
+          }
+          case 'ask': {
+            const text = doc.textBetween(from, to, '\n', '\n').trim();
+            if (text) post({ type: 'cel-ask', payload: text.slice(0, 20000) });
+            hideAll();
             return;
           }
         }
-        refresh();
       };
 
       const refresh = () => {
         const ed = editor();
-        const sel = view.state.selection;
-        if (touching || sel.empty || !view.hasFocus() || !ed.isEditable) {
-          hide();
+        const s = view.state.selection;
+        if (touching || s.empty || !view.hasFocus() || !ed.isEditable) {
+          hideSel();
           return;
         }
-        const inTitle = sel.$from.parent.type.name === 'noteTitle';
-        for (const k of ['bold', 'italic', 'underline', 'strike', 'quote']) {
-          const b = buttons.get(k)!;
+        dropCaret();
+        const inTitle = s.$from.parent.type.name === 'noteTitle';
+        for (const k of FORMAT_KEYS) {
+          const b = sel.buttons.get(k)!;
           b.classList.toggle('on', !inTitle && ed.isActive(k === 'quote' ? 'blockquote' : k));
           b.disabled = inTitle;
         }
-        // Where: under the selection when there is room, else at the bottom of the screen.
-        const end = view.coordsAtPos(sel.to);
-        const start = view.coordsAtPos(sel.from);
-        const box = host.getBoundingClientRect();
-        menu.classList.add('shown');
-        const w = menu.offsetWidth;
-        const h = menu.offsetHeight;
-        const below = end.bottom + 34;
-        const viewBottom = Math.min(window.innerHeight, box.bottom);
-        const center = (Math.min(start.left, end.left) + Math.max(start.right, end.right)) / 2;
-        const left = Math.max(8, Math.min(window.innerWidth - w - 8, center - w / 2));
-        if (below + h < viewBottom - 8) {
-          menu.classList.remove('docked');
-          menu.style.top = `${below - box.top + host.scrollTop}px`;
-          menu.style.left = `${left - box.left}px`;
-        } else {
-          menu.classList.add('docked');
-          menu.style.top = '';
-          menu.style.left = `${left}px`;
+        place(sel.menu, host, view, s.from, s.to);
+      };
+
+      const showCaret = () => {
+        const s = view.state.selection;
+        if (!caretWanted || touching) return;
+        if (!s.empty || !view.hasFocus() || !editor().isEditable) {
+          dropCaret();
+          return;
         }
+        place(caret.menu, host, view, s.from, s.from);
       };
 
       const schedule = () => {
         if (timer) clearTimeout(timer);
-        hide();
-        timer = setTimeout(refresh, 220);
+        hideSel();
+        hideCaretNow();
+        timer = setTimeout(() => {
+          timer = null;
+          refresh();
+          showCaret();
+        }, 220);
       };
+
+      // Called by the app's web view whenever Android would show (true) or close (false) its bar.
+      (window as unknown as NativeMenuWindow).celNativeMenu = (shown: boolean) => {
+        if (!shown) {
+          dropCaret();
+          return;
+        }
+        // The caret settles a moment after Android asks; selected words have their own menu.
+        setTimeout(() => {
+          if (!view.state.selection.empty) return;
+          caretWanted = true;
+          showCaret();
+        }, 60);
+      };
+
       const onTouchStart = () => {
         touching = true;
-        hide();
+        hideSel();
+        dropCaret();
       };
       const onTouchEnd = () => {
+        if (!touching) return;
         touching = false;
         schedule();
       };
       document.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
       document.addEventListener('touchend', onTouchEnd, { passive: true, capture: true });
+      document.addEventListener('touchcancel', onTouchEnd, { passive: true, capture: true });
       host.addEventListener('scroll', schedule, { passive: true });
-      // The menu's buttons cancel mousedown, so they keep focus; any other blur means leaving.
-      view.dom.addEventListener('blur', hide);
+      // The menus' buttons cancel mousedown, so they keep focus; any other blur means leaving.
+      view.dom.addEventListener('blur', hideAll);
       return {
         update(v, prev) {
           if (prev && prev.selection.eq(v.state.selection) && prev.doc.eq(v.state.doc)) return;
+          if (prev && !prev.doc.eq(v.state.doc)) dropCaret();
           schedule();
         },
         destroy() {
           if (timer) clearTimeout(timer);
+          const w = window as unknown as NativeMenuWindow;
+          if (w.celNativeMenu) delete w.celNativeMenu;
           document.removeEventListener('touchstart', onTouchStart, { capture: true });
           document.removeEventListener('touchend', onTouchEnd, { capture: true });
+          document.removeEventListener('touchcancel', onTouchEnd, { capture: true });
           host.removeEventListener('scroll', schedule);
-          view.dom.removeEventListener('blur', hide);
-          menu.remove();
+          view.dom.removeEventListener('blur', hideAll);
+          sel.menu.remove();
+          caret.menu.remove();
         },
       };
     },
