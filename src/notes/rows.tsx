@@ -116,48 +116,78 @@ export function FolderRow({
   );
 }
 
-/** A note in a list: bold title, then its date and the first words, then (when useful) its folder. */
+/**
+ * A note in a list: bold title, then its date and the first words, then (when useful) its folder.
+ * While several are being picked, a round tick sits on the left (`ticked` true or false).
+ */
 export function NoteRow({
   title,
   date,
   dateColor = color.ink,
   preview,
   path,
+  ticked,
   onPress,
   onLongPress,
+  rowRef,
 }: {
   title: string;
   date: string;
   dateColor?: string;
   preview: string;
   path?: string;
+  /** Undefined unless picking several */
+  ticked?: boolean;
   onPress: () => void;
   onLongPress?: () => void;
+  /** For a menu that opens beside the row */
+  rowRef?: (node: HostInstance | null) => void;
 }) {
+  const picking = ticked !== undefined;
   return (
     <Pressable
+      ref={rowRef}
       onPress={onPress}
-      onLongPress={onLongPress}
-      style={({ pressed }) => [s.note, pressed && s.pressed]}
-      accessibilityRole="button"
-      accessibilityLabel={`${title}. ${date}. ${preview}${path ? `. In ${path}` : ''}`}>
-      <T v="headline" numberOfLines={1}>
-        {title}
-      </T>
-      <T v="sub" c={color.ink2} numberOfLines={2}>
-        <T v="sub" c={dateColor}>
-          {date}
-        </T>
-        {preview ? `  ${preview}` : ''}
-      </T>
-      {path ? (
-        <View style={s.path}>
-          <Icon name="folder-outline" size={14} c={color.ink2} />
-          <T v="foot" c={color.ink2} numberOfLines={1} style={s.flex}>
-            {path}
-          </T>
+      onLongPress={
+        onLongPress
+          ? () => {
+              bump();
+              onLongPress();
+            }
+          : undefined
+      }
+      style={({ pressed }) => [s.note, picking && s.notePicking, pressed && s.pressed]}
+      accessibilityRole={picking ? 'checkbox' : 'button'}
+      accessibilityState={picking ? { checked: !!ticked } : undefined}
+      accessibilityLabel={`${title}. ${date}. ${preview}${path ? `. In ${path}` : ''}`}
+      accessibilityActions={onLongPress && !picking ? [{ name: 'longpress', label: 'Note options' }] : undefined}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === 'longpress') onLongPress?.();
+      }}>
+      {picking ? (
+        <View style={[s.tick, ticked && s.tickOn]}>
+          {ticked ? <Icon name="check" size={16} c={color.ink} /> : null}
         </View>
       ) : null}
+      <View style={s.noteText}>
+        <T v="headline" numberOfLines={1}>
+          {title}
+        </T>
+        <T v="sub" c={color.ink2} numberOfLines={2}>
+          <T v="sub" c={dateColor}>
+            {date}
+          </T>
+          {preview ? `  ${preview}` : ''}
+        </T>
+        {path ? (
+          <View style={s.path}>
+            <Icon name="folder-outline" size={14} c={color.ink2} />
+            <T v="foot" c={color.ink2} numberOfLines={1} style={s.flex}>
+              {path}
+            </T>
+          </View>
+        ) : null}
+      </View>
     </Pressable>
   );
 }
@@ -187,11 +217,27 @@ const s = StyleSheet.create({
   folderMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 50 },
   arrow: { width: 40, height: 48, alignItems: 'center', justifyContent: 'center' },
   note: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingVertical: 11,
     paddingHorizontal: SIDE,
-    gap: 2,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: color.line,
+    // Opaque, so a swipe's colour shows only beside the row.
+    backgroundColor: color.bg,
   },
+  notePicking: { paddingLeft: SIDE - 6 },
+  noteText: { flex: 1, gap: 2 },
+  tick: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: color.ink3,
+    marginRight: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tickOn: { backgroundColor: color.yellow, borderColor: color.yellow },
   path: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 1 },
 });

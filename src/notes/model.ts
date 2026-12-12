@@ -101,6 +101,11 @@ export function sectionsOf(
 /** Folders can sit inside folders, three levels at most. */
 export const MAX_FOLDER_DEPTH = 3;
 
+/** The tiles on Notes home: favourite folders in the order they were added (Inbox is never one). */
+export function favouriteFolders(folders: Folder[]): Folder[] {
+  return folders.filter((f) => f.favourite && f.kind !== 'inbox').sort((a, b) => a.favOrder - b.favOrder);
+}
+
 const byName = (a: Folder, b: Folder) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
 
 export type FolderLine = { folder: Folder; depth: number; hasChildren: boolean };

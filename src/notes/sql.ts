@@ -286,6 +286,21 @@ export async function updateFolder(
   );
 }
 
+/** A favourite folder shows as a tile on Notes home; new favourites join the end. Inbox can't be one. */
+export async function setFavourite(db: SqlDb, id: string, on: boolean, now: number = Date.now()): Promise<void> {
+  if (id === INBOX_ID) return;
+  if (!on) {
+    await db.run('UPDATE folders SET favourite = 0, updated_at = ? WHERE id = ?', [now, id]);
+    return;
+  }
+  const last = await db.get<{ n: number | null }>('SELECT MAX(fav_order) AS n FROM folders WHERE favourite = 1');
+  await db.run('UPDATE folders SET favourite = 1, fav_order = ?, updated_at = ? WHERE id = ? AND favourite = 0', [
+    (last?.n ?? 0) + 1,
+    now,
+    id,
+  ]);
+}
+
 /** Every folder ever made, deleted ones included (to name where a deleted note came from). */
 export async function listAllFolders(db: SqlDb): Promise<(Folder & { deleted: boolean })[]> {
   const rows = await db.all<FolderSql & { deleted_at: number | null }>('SELECT * FROM folders');
@@ -436,9 +451,31 @@ export async function moveNotes(db: SqlDb, ids: string[], folderId: string): Pro
   await db.run(`UPDATE notes SET folder_id = ? WHERE id IN (${marks})`, [folderId, ...ids]);
 }
 
-export async function setPins(db: SqlDb, id: string, pins: { folder?: boolean; home?: boolean }): Promise<void> {
-  if (pins.folder !== undefined) await db.run('UPDATE notes SET pin_folder = ? WHERE id = ?', [pins.folder ? 1 : 0, id]);
-  if (pins.home !== undefined) await db.run('UPDATE notes SET pin_home = ? WHERE id = ?', [pins.home ? 1 : 0, id]);
+/** Pins notes at the top of their folder ('folder') or on Notes home ('home'), or unpins them. */
+export async function pinNotes(db: SqlDb, ids: string[], where: 'folder' | 'home', on: boolean): Promise<void> {
+  if (ids.length === 0) return;
+  const marks = ids.map(() => '?').join(', ');
+  const column = where === 'folder' ? 'pin_folder' : 'pin_home';
+  await db.run(`UPDATE notes SET ${column} = ? WHERE id IN (${marks})`, [on ? 1 : 0, ...ids]);
+}
+
+/** Every #tag on notes outside Recently deleted, A to Z. */
+export async function listTags(db: SqlDb): Promise<string[]> {
+  const rows = await db.all<{ tags: string }>("SELECT tags FROM notes WHERE deleted_at IS NULL AND tags <> ''");
+  const all = new Set<string>();
+  for (const r of rows) for (const t of r.tags.split(' ')) if (t) all.add(t);
+  return [...all].sort((a, b) => a.localeCompare(b));
+}
+
+/** Notes with this #tag (as a whole tag), newest edit first. */
+export async function listTagged(db: SqlDb, tag: string): Promise<NoteItem[]> {
+  const t = tag.replace(/^#/, '').toLowerCase().trim();
+  if (!t) return [];
+  const rows = await db.all<NoteSql>(
+    `SELECT ${ITEM_COLUMNS} FROM notes WHERE deleted_at IS NULL AND instr(' ' || tags || ' ', ?) > 0 ORDER BY updated_at DESC`,
+    [` ${t} `]
+  );
+  return rows.map(toItem);
 }
 
 // ── Recently deleted ────────────────────────────────────────────────────────

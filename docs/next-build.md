@@ -351,3 +351,28 @@ nothing when its menu items are `QUIET_MENU` (protocol.ts), and tells the page i
   several pages, JPEGs + one PDF), voice recording (also with the screen off, with a notification),
   PDFs from pages (expo-print) and the share sheet for files (expo-sharing).
 - Settings → Tests → Try phone features: one button for each of these, to check them on the phone.
+
+## Notes 3b "Organise" — built 12 Dec (quick update on the APK of 12 Dec)
+Agreed 12 Dec: swipe left deletes and right moves; holding a note opens a menu; favourite folders
+as two tiles a row (with note counts); keep the side panel, opened by a button and by a left-edge
+swipe, listing pinned notes, folders, tags and Recently deleted without counts, plus New folder and
+Settings.
+- Note rows (Inbox, folders, a tag's list, pinned on Notes home): swipe left → Recently deleted
+  with Undo; swipe right → the folder picker, "Moved to …" with Undo (`src/ui/SwipeRow.tsx`).
+- Hold a note: Pin in folder / Unpin, Pin to Notes home / Unpin, Move to folder, Share, Select
+  several, Delete (`src/notes/noteActions.tsx`).
+- Select several: ticks on the rows; the header shows Done, "n selected" and Select all; Move,
+  Pin (Unpin when all are pinned; on Notes home it unpins from there) and Delete take the tab bar's
+  place; Back ends it.
+- Pins: a Pinned section at the top of a folder (notes pinned in it) and of Notes home.
+- Favourites: Add to / Remove from favourites in a folder's hold menu and ⋯; tiles in the order
+  added, above Folders on Notes home; tap opens, hold gives the folder's options. Inbox is never a
+  tile (it was marked favourite in the database from 3a; that is ignored).
+- Side panel (`src/notes/SidePanel.tsx`): the panel button sits left of "Notes" on Notes home and
+  at the top right of folders, a tag's list, Recently deleted and notes. Pinned notes, Favourites,
+  Folders (with New folder), Tags (tap → that tag's notes, `notes/tag`), Recently deleted,
+  Settings. Tap outside, Back or a swipe to the left closes it. From inside a note, a folder, tag
+  or Recently deleted closes the note first (it saves). The left-edge swipe works on Notes home,
+  folders, tags and Recently deleted (not inside a note, where it would catch taps at the start of
+  lines); with Android's swipe navigation the system keeps that edge for Back, so the button is the
+  way in there.

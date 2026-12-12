@@ -15,6 +15,7 @@ import {
 import {
   displayTitle,
   depthOf,
+  favouriteFolders,
   folderAndInside,
   folderPath,
   folderTree,
@@ -43,7 +44,10 @@ import {
   purgeExpired,
   recoverNotes,
   saveNote,
-  setPins,
+  listTagged,
+  listTags,
+  pinNotes,
+  setFavourite,
   tagsOf,
   trashNotes,
   undoDeleteFolder,
@@ -167,8 +171,56 @@ async function main() {
     await createNote(db, { id: 'n2', folderId: INBOX_ID, font: 'sans', ...draft('Two') }, NOW);
     await moveNotes(db, ['n2'], 'f1');
     assert.deepEqual(await folderCounts(db), { [INBOX_ID]: 1, f1: 1 });
-    await setPins(db, 'n2', { home: true });
+    await pinNotes(db, ['n2'], 'home', true);
     assert.deepEqual((await listPinnedHome(db)).map((n) => n.id), ['n2']);
+  });
+
+  await test('organise: pins in a folder and on Notes home, several at once', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    for (const id of ['a', 'b', 'c']) await createNote(db, { id, folderId: INBOX_ID, font: 'sans', ...draft(id) }, NOW);
+    await pinNotes(db, ['a', 'b'], 'folder', true);
+    await pinNotes(db, ['b'], 'home', true);
+    const notes = await listNotes(db, [INBOX_ID]);
+    const pinned = (id: string) => notes.find((n) => n.id === id)!;
+    assert.deepEqual([pinned('a').pinFolder, pinned('b').pinFolder, pinned('c').pinFolder], [true, true, false]);
+    assert.deepEqual((await listPinnedHome(db)).map((n) => n.id), ['b']);
+    await pinNotes(db, ['a', 'b'], 'folder', false);
+    assert.ok((await listNotes(db, [INBOX_ID])).every((n) => !n.pinFolder));
+    await pinNotes(db, [], 'home', false);
+    assert.deepEqual((await listPinnedHome(db)).map((n) => n.id), ['b']);
+  });
+
+  await test('organise: favourite folders keep the order they were added in; Inbox is never one', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    for (const id of ['x', 'y', 'z']) await createFolder(db, id.toUpperCase(), null, id, { now: NOW });
+    await setFavourite(db, 'y', true, NOW);
+    await setFavourite(db, 'x', true, NOW);
+    await setFavourite(db, 'y', true, NOW);
+    await setFavourite(db, INBOX_ID, true, NOW);
+    const favs = favouriteFolders(await listFolders(db));
+    assert.deepEqual(favs.map((f) => f.id), ['y', 'x']);
+    await setFavourite(db, 'y', false, NOW);
+    await setFavourite(db, 'z', true, NOW);
+    assert.deepEqual(favouriteFolders(await listFolders(db)).map((f) => f.id), ['x', 'z']);
+  });
+
+  await test('organise: tags list and notes with a tag (whole tags only, deleted notes left out)', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    const note = (id: string, text: string) =>
+      createNote(db, { id, folderId: INBOX_ID, font: 'sans', title: '', html: '', text, checks: 0, checked: 0 }, NOW);
+    await note('n1', 'Read #Habits today #work');
+    await note('n2', 'More #habits and #habit_loop');
+    await note('n3', 'Nothing here');
+    await note('n4', 'Old #archive');
+    await trashNotes(db, ['n4'], NOW);
+    assert.deepEqual(await listTags(db), ['habit_loop', 'habits', 'work']);
+    assert.deepEqual((await listTagged(db, '#habits')).map((n) => n.id).sort(), ['n1', 'n2']);
+    assert.deepEqual((await listTagged(db, 'habit')).map((n) => n.id), []);
+    assert.deepEqual((await listTagged(db, 'habit_loop')).map((n) => n.id), ['n2']);
+    assert.deepEqual(await listTagged(db, 'archive'), []);
   });
 
   await test('Recently deleted: trash, recover (to Inbox if the folder is gone), erase after 30 days', async () => {

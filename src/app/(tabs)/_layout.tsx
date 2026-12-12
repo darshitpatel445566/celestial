@@ -1,6 +1,7 @@
 import { Tabs, type BottomTabBarProps } from 'expo-router/js-tabs';
 
 import { HOME_PAGES } from '../../lib/pages';
+import { usePickingNotes } from '../../notes/noteActions';
 import type { HomePage } from '../../lib/store';
 import { BottomBar } from '../../ui/BottomBar';
 import { color } from '../../ui/theme';
@@ -16,6 +17,8 @@ const pageOf = (routeName: string): HomePage => (routeName === 'index' ? 'alarms
  */
 function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const current = state.routes[state.index];
+  // Picking several notes puts Move, Pin and Delete where the tabs are.
+  const picking = usePickingNotes((p) => p.active);
   const press = (page: HomePage) => {
     const route = state.routes.find((r) => pageOf(r.name) === page);
     if (!route) return;
@@ -23,6 +26,7 @@ function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
     const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
     if (route.key !== current.key && !event.defaultPrevented) navigateToTab(route.key);
   };
+  if (picking) return null;
   return <BottomBar tabs={HOME_PAGES} value={pageOf(current.name)} onChange={press} onReselect={press} />;
 }
 

@@ -49,7 +49,8 @@ move left-right / table in the bar, the quick note's ⤢ and growth fix, the not
 reminders and alarms linked to the note, and holding a folder for its options. Update 19: one header
 on every tab. The APK of 12 Dec carries the rest of the selection menu (Android's bar hidden, Cut /
 Paste with formatting / Select all, Ask AI apps, Read aloud) and Stage 4's native parts (pickers,
-scanner, voice recording, PDFs); see `next-build.md`. Next: 3b.
+scanner, voice recording, PDFs); see `next-build.md`. 3b (organise: swipes, hold menu, select
+several, pins, favourite tiles, side panel) followed as a quick update the same day. Next: 3c.
 
 Later, not designed yet: home-screen widgets, energy check-ins and zones, revision cards,
 Google Calendar, iPhone and web.

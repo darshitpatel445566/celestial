@@ -4,18 +4,11 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { folderMenuOptions, useFolderActions, type FolderAction } from '../../../notes/folderActions';
-import {
-  depthOf,
-  displayTitle,
-  folderAndInside,
-  folderPath,
-  MAX_FOLDER_DEPTH,
-  previewOf,
-  rowDate,
-  sectionsOf,
-} from '../../../notes/model';
+import { depthOf, folderAndInside, folderPath, MAX_FOLDER_DEPTH, sectionsOf } from '../../../notes/model';
+import { NoteListRow, PickHeader, useNoteActions } from '../../../notes/noteActions';
 import { QuickPill } from '../../../notes/QuickNote';
-import { FolderRow, NoteRow, SectionLabel, folderIcon, folderTint } from '../../../notes/rows';
+import { FolderRow, SectionLabel, folderIcon, folderTint } from '../../../notes/rows';
+import { SidePanelButton } from '../../../notes/SidePanel';
 import { folderCounts, INBOX_ID, listFolders, listNotes } from '../../../notes/sql';
 import { useNotesQuery, useRefreshOnFocus } from '../../../notes/store';
 import { AddButton } from '../../../ui/AddMenu';
@@ -44,6 +37,7 @@ export default function FolderScreen() {
   const folders = useMemo(() => data?.folders ?? [], [data]);
   const folder = folders.find((f) => f.id === id);
   const actions = useFolderActions(folders);
+  const notes = useNoteActions({ notes: data?.notes ?? [], folders, scope: { kind: 'folder', folderId: id } });
   const held = hold.openKey ? folders.find((f) => f.id === hold.openKey) : undefined;
   const isInbox = id === INBOX_ID;
   const subfolders = useMemo(
@@ -73,29 +67,36 @@ export default function FolderScreen() {
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
-      <View style={s.header}>
-        <Pressable
-          onPress={() => router.back()}
-          style={s.back}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel={`Back to ${from || 'Notes'}`}>
-          <Icon name="chevron-left" size={30} c={color.ink} />
-          <T v="body" numberOfLines={1} style={s.backText}>
-            {from || 'Notes'}
-          </T>
-        </Pressable>
-        {folder && !isInbox ? (
+      {notes.picking ? (
+        <PickHeader actions={notes} />
+      ) : (
+        <View style={s.header}>
           <Pressable
-            ref={menu.ref('more')}
-            onPress={() => menu.show('more')}
-            style={s.iconBtn}
+            onPress={() => router.back()}
+            style={s.back}
+            hitSlop={6}
             accessibilityRole="button"
-            accessibilityLabel="Folder options">
-            <Icon name="dots-horizontal" size={24} c={color.ink} />
+            accessibilityLabel={`Back to ${from || 'Notes'}`}>
+            <Icon name="chevron-left" size={30} c={color.ink} />
+            <T v="body" numberOfLines={1} style={s.backText}>
+              {from || 'Notes'}
+            </T>
           </Pressable>
-        ) : null}
-      </View>
+          <View style={s.headRight}>
+            <SidePanelButton />
+            {folder && !isInbox ? (
+              <Pressable
+                ref={menu.ref('more')}
+                onPress={() => menu.show('more')}
+                style={s.iconBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Folder options">
+                <Icon name="dots-horizontal" size={24} c={color.ink} />
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      )}
 
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + BAR_HEIGHT + 100 }}>
         <View style={s.titleBox}>
@@ -110,7 +111,7 @@ export default function FolderScreen() {
           </View>
         </View>
 
-        {subfolders.length || canNest ? (
+        {(subfolders.length || canNest) && !notes.picking ? (
           <>
             <SectionLabel
               title="Folders"
@@ -143,14 +144,7 @@ export default function FolderScreen() {
             <SectionLabel title={sec.title} />
             <View style={s.topLine} />
             {sec.notes.map((n) => (
-              <NoteRow
-                key={n.id}
-                title={displayTitle(n)}
-                date={rowDate(n.updatedAt)}
-                preview={previewOf(n)}
-                path={pathFromHere(n.folderId)}
-                onPress={() => router.push({ pathname: '/note', params: { id: n.id, from: name } })}
-              />
+              <NoteListRow key={n.id} note={n} path={pathFromHere(n.folderId)} from={name} actions={notes} />
             ))}
           </View>
         ))}
@@ -162,15 +156,19 @@ export default function FolderScreen() {
         ) : null}
       </ScrollView>
 
-      <QuickPill bottom={insets.bottom + BAR_HEIGHT + 20} folderId={id} from={name || 'Notes'} />
-      <AddButton
-        bottom={insets.bottom + BAR_HEIGHT + 16}
-        noteFolder={name || 'Inbox'}
-        onPick={(choice) => {
-          if (choice === 'note') router.push({ pathname: '/note', params: { folder: id, from: name } });
-          else router.push({ pathname: '/edit', params: { kind: choice } });
-        }}
-      />
+      {notes.picking ? null : (
+        <>
+          <QuickPill bottom={insets.bottom + BAR_HEIGHT + 20} folderId={id} from={name || 'Notes'} />
+          <AddButton
+            bottom={insets.bottom + BAR_HEIGHT + 16}
+            noteFolder={name || 'Inbox'}
+            onPick={(choice) => {
+              if (choice === 'note') router.push({ pathname: '/note', params: { folder: id, from: name } });
+              else router.push({ pathname: '/edit', params: { kind: choice } });
+            }}
+          />
+        </>
+      )}
 
       <PopupMenu
         anchor={menu.rectFor('more')}
@@ -189,6 +187,8 @@ export default function FolderScreen() {
         onClose={hold.close}
       />
       {actions.sheets}
+      {notes.sheets}
+      {notes.bar}
     </View>
   );
 }
@@ -204,7 +204,8 @@ const s = StyleSheet.create({
     paddingLeft: 2,
     paddingRight: 8,
   },
-  back: { flexDirection: 'row', alignItems: 'center', minHeight: 44, maxWidth: 240, paddingRight: 8 },
+  back: { flexDirection: 'row', alignItems: 'center', minHeight: 44, maxWidth: 220, paddingRight: 8 },
+  headRight: { flexDirection: 'row', alignItems: 'center' },
   backText: { flexShrink: 1, marginLeft: -2 },
   iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   titleBox: { paddingHorizontal: SIDE, flexDirection: 'row', alignItems: 'flex-start', gap: 10 },

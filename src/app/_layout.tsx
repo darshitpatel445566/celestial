@@ -11,6 +11,7 @@ import { addPendingListener, addRingListener, getRingState, syncSchedule, takePe
 import { installProblemHandlers, logProblem } from '../lib/problems';
 import { useStore, useUi } from '../lib/store';
 import { QuickNoteHost } from '../notes/QuickNote';
+import { SidePanelEdge, SidePanelHost } from '../notes/SidePanel';
 import { AskAiHost } from '../ui/AskAi';
 import { ErrorScreen } from '../ui/ErrorScreen';
 import { Toast } from '../ui/Toast';
@@ -114,12 +115,15 @@ export default function RootLayout() {
         <Stack.Screen name="lab/phone" />
         <Stack.Screen name="ring" options={{ gestureEnabled: false, animation: 'fade' }} />
       </Stack>
-      {/* Over every screen: the quick note card (once Notes was opened), the search sheet, Read
-          aloud's controls, the Ask AI sheet, toasts. */}
+      {/* Over every screen: the strip that opens the Notes side panel from the left edge, the quick
+          note card (once Notes was opened), the search sheet, Read aloud's controls, the Ask AI
+          sheet, the side panel itself, toasts. */}
+      <SidePanelEdge />
       <QuickNoteHost />
       <WebSearchHost />
       <ReadAloudHost />
       <AskAiHost />
+      <SidePanelHost />
       <Toast />
     </GestureHandlerRootView>
   );

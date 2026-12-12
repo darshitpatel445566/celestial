@@ -29,6 +29,7 @@ import { LinkSheet } from '../notes/LinkSheet';
 import { displayTitle, folderPath, headerDate, uuid } from '../notes/model';
 import { NotePlusButton, NotePlusMenu, type NotePlusChoice } from '../notes/NotePlus';
 import { GOLD_TEXT } from '../notes/rows';
+import { SidePanelButton } from '../notes/SidePanel';
 import {
   createFolder,
   createNote,
@@ -490,6 +491,7 @@ function NoteEditing({
           </T>
         </Pressable>
         <View style={s.headRight}>
+          <SidePanelButton before={typing ? done : undefined} />
           {readOnly ? null : (
             <Pressable
               ref={menu.ref('more')}

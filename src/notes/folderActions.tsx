@@ -6,16 +6,33 @@ import { useUi } from '../lib/store';
 import type { MenuOption } from '../ui/popups';
 import { NewFolderSheet } from './FolderSheet';
 import { depthOf, folderAndInside, MAX_FOLDER_DEPTH, uuid } from './model';
-import { createFolder, deleteFolder, folderCounts, INBOX_ID, undoDeleteFolder, updateFolder, type Folder } from './sql';
+import {
+  createFolder,
+  deleteFolder,
+  folderCounts,
+  INBOX_ID,
+  setFavourite,
+  undoDeleteFolder,
+  updateFolder,
+  type Folder,
+} from './sql';
 import { changeNotes, notesDb } from './store';
 
-export type FolderAction = 'sub' | 'edit' | 'delete';
+export type FolderAction = 'fav' | 'sub' | 'edit' | 'delete';
 
-/** What ⋯ and holding a folder offer: a folder inside it (three levels at most), name and colour, delete. */
+/**
+ * What ⋯ and holding a folder offer: favourite (a tile on Notes home), a folder inside it (three
+ * levels at most), name and colour, delete.
+ */
 export function folderMenuOptions(folder: Folder, folders: Folder[]): MenuOption<FolderAction>[] {
   if (folder.id === INBOX_ID) return [];
   const canNest = depthOf(folders, folder.id) < MAX_FOLDER_DEPTH;
   return [
+    {
+      key: 'fav',
+      label: folder.favourite ? 'Remove from favourites' : 'Add to favourites',
+      icon: folder.favourite ? 'star-off-outline' : 'star-outline',
+    },
     ...(canNest ? [{ key: 'sub' as const, label: 'New folder inside', icon: 'folder-plus-outline' as const }] : []),
     { key: 'edit', label: 'Name and colour', icon: 'palette-outline' },
     { key: 'delete', label: 'Delete folder', icon: 'delete-outline', danger: true, dividerBefore: true },
@@ -71,7 +88,18 @@ export function useFolderActions(folders: Folder[]) {
   /** `onDeleted`: after a delete (the folder's own screen goes back). */
   const run = (folder: Folder, action: FolderAction, onDeleted?: () => void) => {
     if (action === 'delete') confirmDelete(folder, onDeleted).catch((e) => logProblem('Deleting a folder', e));
-    else setSheet({ mode: action, folder });
+    else if (action === 'fav') {
+      const on = !folder.favourite;
+      changeNotes((db) => setFavourite(db, folder.id, on))
+        .then(() =>
+          showToast(
+            on ? `“${folder.name}” is a favourite` : `“${folder.name}” is no longer a favourite`,
+            undefined,
+            on ? 'star-outline' : 'star-off-outline'
+          )
+        )
+        .catch((e) => logProblem('Changing a favourite', e));
+    } else setSheet({ mode: action, folder });
   };
 
   const target = sheet?.folder;

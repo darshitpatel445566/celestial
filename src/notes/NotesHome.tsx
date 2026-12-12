@@ -7,11 +7,14 @@ import { PopupMenu, useAnchor } from '../ui/popups';
 import { TabHeader } from '../ui/TabHeader';
 import { T } from '../ui/Text';
 import { color, SIDE } from '../ui/theme';
+import { FavouriteTiles } from './FavouriteTiles';
 import { folderMenuOptions, useFolderActions, type FolderAction } from './folderActions';
 import { NewFolderSheet } from './FolderSheet';
-import { folderTree, uuid } from './model';
+import { favouriteFolders, folderPath, folderTree, uuid } from './model';
+import { NoteListRow, PickHeader, useNoteActions } from './noteActions';
 import { folderIcon, FolderRow, folderTint, SectionLabel } from './rows';
-import { createFolder, folderCounts, listDeleted, listFolders, type Folder } from './sql';
+import { SidePanelButton } from './SidePanel';
+import { createFolder, folderCounts, listDeleted, listFolders, listPinnedHome, type Folder } from './sql';
 import { changeNotes, useNotesQuery } from './store';
 
 /** Total notes in a folder and the folders inside it. */
@@ -30,13 +33,17 @@ function totals(folders: Folder[], counts: Record<string, number>): Record<strin
   return out;
 }
 
-/** The Notes page: Inbox, your folders (subfolders open in place), Recently deleted. */
+/**
+ * The Notes page: notes pinned here, favourite folders as tiles, then Inbox and your folders
+ * (subfolders open in place), and Recently deleted.
+ */
 export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
   const showToast = useUi((s) => s.showToast);
   const { data } = useNotesQuery('notes-home', async (db) => ({
     folders: await listFolders(db),
     counts: await folderCounts(db),
     deleted: (await listDeleted(db)).length,
+    pinned: await listPinnedHome(db),
   }));
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [naming, setNaming] = useState(false);
@@ -44,9 +51,15 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
   const hold = useAnchor<string>();
 
   const folders = useMemo(() => data?.folders ?? [], [data]);
+  const pinned = useMemo(() => data?.pinned ?? [], [data]);
+  const favourites = useMemo(() => favouriteFolders(folders), [folders]);
   const actions = useFolderActions(folders);
-  const held = hold.openKey ? folders.find((f) => f.id === hold.openKey) : undefined;
+  const notes = useNoteActions({ notes: pinned, folders, scope: { kind: 'home' } });
+  // A folder held in the list, or its tile ("tile:<id>").
+  const heldId = hold.openKey?.replace(/^tile:/, '');
+  const heldFolder = heldId ? folders.find((f) => f.id === heldId) : undefined;
   const sums = useMemo(() => totals(folders, data?.counts ?? {}), [folders, data]);
+  const openFolder = (f: Folder) => router.push({ pathname: '/notes/folder', params: { id: f.id, from: 'Notes' } });
   // A subfolder shows while every folder above it is open.
   const lines = useMemo(() => {
     const tree = folderTree(folders);
@@ -72,47 +85,76 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
 
   return (
     <View style={s.flex}>
-      <TabHeader title="Notes" />
+      {notes.picking ? <PickHeader actions={notes} /> : <TabHeader title="Notes" leading={<SidePanelButton />} />}
       <ScrollView contentContainerStyle={{ paddingBottom: bottomSpace }}>
-        <SectionLabel title="Folders" action="New folder" onAction={() => setNaming(true)} />
-        <View style={s.topLine} />
-        {lines.map((l) => (
-          <FolderRow
-            key={l.folder.id}
-            icon={folderIcon(l.folder)}
-            tint={folderTint(l.folder)}
-            name={l.folder.name}
-            count={sums[l.folder.id] ?? 0}
-            depth={l.depth}
-            open={!!open[l.folder.id]}
-            onToggle={l.hasChildren ? () => setOpen((o) => ({ ...o, [l.folder.id]: !o[l.folder.id] })) : undefined}
-            onPress={() => router.push({ pathname: '/notes/folder', params: { id: l.folder.id, from: 'Notes' } })}
-            rowRef={hold.ref(l.folder.id)}
-            onLongPress={l.folder.kind === 'inbox' ? undefined : () => hold.show(l.folder.id)}
-          />
-        ))}
-        <FolderRow
-          icon="trash-can-outline"
-          name="Recently deleted"
-          count={data?.deleted ?? 0}
-          onPress={() => router.push({ pathname: '/notes/deleted', params: { from: 'Notes' } })}
-        />
-        {data && folders.length <= 1 ? (
-          <T v="foot" c={color.ink2} style={s.hint}>
-            New notes land in Inbox. Make folders to keep them by topic.
-          </T>
+        {pinned.length ? (
+          <>
+            <SectionLabel title="Pinned" />
+            <View style={s.topLine} />
+            {pinned.map((n) => (
+              <NoteListRow key={n.id} note={n} path={folderPath(folders, n.folderId)} from="Notes" actions={notes} />
+            ))}
+          </>
         ) : null}
+
+        {favourites.length && !notes.picking ? (
+          <>
+            <SectionLabel title="Favourites" />
+            <FavouriteTiles
+              folders={favourites}
+              counts={sums}
+              onOpen={openFolder}
+              onHold={(f) => hold.show(`tile:${f.id}`)}
+              tileRef={(id) => hold.ref(`tile:${id}`)}
+            />
+          </>
+        ) : null}
+
+        {notes.picking ? null : (
+          <>
+            <SectionLabel title="Folders" action="New folder" onAction={() => setNaming(true)} />
+            <View style={s.topLine} />
+            {lines.map((l) => (
+              <FolderRow
+                key={l.folder.id}
+                icon={folderIcon(l.folder)}
+                tint={folderTint(l.folder)}
+                name={l.folder.name}
+                count={sums[l.folder.id] ?? 0}
+                depth={l.depth}
+                open={!!open[l.folder.id]}
+                onToggle={l.hasChildren ? () => setOpen((o) => ({ ...o, [l.folder.id]: !o[l.folder.id] })) : undefined}
+                onPress={() => openFolder(l.folder)}
+                rowRef={hold.ref(l.folder.id)}
+                onLongPress={l.folder.kind === 'inbox' ? undefined : () => hold.show(l.folder.id)}
+              />
+            ))}
+            <FolderRow
+              icon="trash-can-outline"
+              name="Recently deleted"
+              count={data?.deleted ?? 0}
+              onPress={() => router.push({ pathname: '/notes/deleted', params: { from: 'Notes' } })}
+            />
+            {data && folders.length <= 1 ? (
+              <T v="foot" c={color.ink2} style={s.hint}>
+                New notes land in Inbox. Make folders to keep them by topic.
+              </T>
+            ) : null}
+          </>
+        )}
       </ScrollView>
       <NewFolderSheet visible={naming} folders={folders} onCreate={makeFolder} onClose={() => setNaming(false)} />
       <PopupMenu
-        anchor={held ? hold.rectFor(held.id) : null}
+        anchor={heldFolder ? (hold.rectFor(heldFolder.id) ?? hold.rectFor(`tile:${heldFolder.id}`)) : null}
         plain
-        width={240}
-        options={held ? folderMenuOptions(held, folders) : []}
-        onSelect={(k: FolderAction) => held && actions.run(held, k)}
+        width={250}
+        options={heldFolder ? folderMenuOptions(heldFolder, folders) : []}
+        onSelect={(k: FolderAction) => heldFolder && actions.run(heldFolder, k)}
         onClose={hold.close}
       />
       {actions.sheets}
+      {notes.sheets}
+      {notes.bar}
     </View>
   );
 }

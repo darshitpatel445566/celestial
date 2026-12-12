@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { tick } from '../../../lib/haptics';
 import { displayTitle, previewOf } from '../../../notes/model';
 import { NoteRow } from '../../../notes/rows';
+import { SidePanelButton } from '../../../notes/SidePanel';
 import { daysLeft, KEEP_DELETED_DAYS, listAllFolders, listDeleted, type NoteItem } from '../../../notes/sql';
 import { useNotesQuery, useRefreshOnFocus } from '../../../notes/store';
 import { BAR_HEIGHT } from '../../../ui/BottomBar';
@@ -61,6 +62,7 @@ export default function DeletedScreen() {
             {from || 'Notes'}
           </T>
         </Pressable>
+        <SidePanelButton />
       </View>
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + BAR_HEIGHT + 40 }}>
         <View style={s.titleBox}>
@@ -102,7 +104,14 @@ export default function DeletedScreen() {
 
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg },
-  header: { height: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 2 },
+  header: {
+    height: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingLeft: 2,
+    paddingRight: 8,
+  },
   back: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingRight: 8 },
   titleBox: { paddingHorizontal: SIDE, gap: 2 },
   gap: { height: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.line },
