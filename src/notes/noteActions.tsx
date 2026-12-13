@@ -9,6 +9,7 @@ import { logProblem } from '../lib/problems';
 import { useUi } from '../lib/store';
 import { BAR_HEIGHT } from '../ui/BottomBar';
 import { Sheet } from '../ui/controls';
+import { readingNow, stopReading } from '../ui/ReadAloud';
 import { Icon, type IconName } from '../ui/Icon';
 import { PopupMenu, useAnchor, type MenuOption } from '../ui/popups';
 import { SwipeRow } from '../ui/SwipeRow';
@@ -110,6 +111,9 @@ export function useNoteActions({ notes, folders, scope }: { notes: NoteItem[]; f
 
   const remove = (list: NoteItem[]) => {
     const ids = list.map((n) => n.id);
+    // A note that goes to Recently deleted stops being read.
+    const reading = readingNow()?.noteId;
+    if (reading && ids.includes(reading)) stopReading();
     changeNotes((db) => trashNotes(db, ids))
       .then(() =>
         showToast(

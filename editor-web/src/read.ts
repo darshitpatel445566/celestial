@@ -15,8 +15,8 @@ import type { CelMessage } from '../../src/notes/editor/protocol';
 
 type Span = { from: number; to: number };
 export type ReadMark = { block: number; sentence: [number, number]; word?: [number, number] };
-type Session = { spans: Span[]; mark: ReadMark | null };
-type Meta = { session: Session | null } | { mark: ReadMark };
+type Session = { spans: Span[]; mark: ReadMark | null; /** Goes up when asked to show the words again */ nudge: number };
+type Meta = { session: Session | null } | { mark: ReadMark } | { nudge: true };
 
 const readKey = new PluginKey<Session | null>('celRead');
 
@@ -77,7 +77,7 @@ export function startReading(editor: Editor, all: boolean, post: (m: CelMessage)
   if (!texts.length) return;
   editor.commands.blur();
   lock(editor);
-  setSession(editor, { spans, mark: null });
+  setSession(editor, { spans, mark: null, nudge: 0 });
   post({ type: 'cel-read', payload: { start, blocks: texts } });
 }
 
@@ -92,7 +92,14 @@ export function resumeReading(editor: Editor, start: number, mark: ReadMark) {
   const { spans } = blocksFrom(editor.state.doc, start);
   if (!spans.length) return;
   lock(editor);
-  setSession(editor, { spans, mark });
+  setSession(editor, { spans, mark, nudge: 0 });
+}
+
+/** Back to the words being said (the reading bar was tapped), following them again. */
+export function followReading(editor: Editor) {
+  if (!readKey.getState(editor.state)) return;
+  const meta: Meta = { nudge: true };
+  editor.view.dispatch(editor.state.tr.setMeta(readKey, meta).setMeta('addToHistory', false));
 }
 
 export function endReading(editor: Editor) {
@@ -123,6 +130,7 @@ export function readPlugin() {
         const meta = tr.getMeta(readKey) as Meta | undefined;
         if (meta && 'session' in meta) return meta.session;
         if (meta && 'mark' in meta) return value ? { ...value, mark: meta.mark } : value;
+        if (meta && 'nudge' in meta) return value ? { ...value, nudge: value.nudge + 1 } : value;
         if (!value || !tr.docChanged) return value;
         const spans = value.spans.map((s) => ({ from: tr.mapping.map(s.from, 1), to: tr.mapping.map(s.to, -1) }));
         return { ...value, spans };
@@ -199,8 +207,12 @@ export function readPlugin() {
             quiet = null;
             return;
           }
-          if (!before) following = true;
-          if (now.mark !== before?.mark) follow();
+          if (!before || now.nudge !== before.nudge) {
+            following = true;
+            if (quiet) clearTimeout(quiet);
+            quiet = null;
+          }
+          if (now.mark !== before?.mark || now.nudge !== before?.nudge) follow();
         },
         destroy() {
           if (quiet) clearTimeout(quiet);

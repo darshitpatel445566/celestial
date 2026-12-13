@@ -50,7 +50,16 @@ import {
 import { changeNotes, notesChanged, notesDb, useNotesQuery } from '../notes/store';
 import { Icon } from '../ui/Icon';
 import { PopupMenu, useAnchor } from '../ui/popups';
-import { hideReadingBar, onReading, readAloud, readingNow, stopReading, useIsReading, useReadingBarSpace } from '../ui/ReadAloud';
+import {
+  hideReadingBar,
+  onReading,
+  readAloud,
+  readingNow,
+  stopReading,
+  useIsReading,
+  useNoteOnScreen,
+  useReadingBarSpace,
+} from '../ui/ReadAloud';
 import { T } from '../ui/Text';
 import { color, font, SIDE } from '../ui/theme';
 
@@ -279,7 +288,14 @@ function NoteEditing({
       case 'cel-read':
         // Read aloud from the page's menu or the ⋯ menu: this note's lines, highlighted as they're said.
         done();
-        readAloud({ noteId: id, ...m.payload });
+        readAloud({
+          noteId: id,
+          title: displayTitle({
+            title: latest.current?.title ?? initial.title,
+            text: latest.current?.text ?? m.payload.blocks.join('\n'),
+          }),
+          ...m.payload,
+        });
         return;
       default:
         handleSharedMessage(m, editor);
@@ -292,6 +308,7 @@ function NoteEditing({
   useEffect(() => listenToNote(editor, (m) => onMessageRef.current(m)), [editor]);
 
   // Read aloud: the words being said light up in this note, and stay lit when it is opened again.
+  useNoteOnScreen(id, from);
   const beingRead = useIsReading(id);
   useEffect(() => {
     if (!state.isReady) return;
@@ -303,6 +320,7 @@ function NoteEditing({
     return onReading((e) => {
       if (e.noteId !== id) return;
       if (e.kind === 'mark') editor.cel({ cmd: 'readMark', ...e.mark });
+      else if (e.kind === 'follow') editor.cel({ cmd: 'readFollow' });
       else editor.cel({ cmd: 'readEnd' });
     });
   }, [state.isReady, editor, id]);
@@ -417,6 +435,8 @@ function NoteEditing({
   };
 
   const del = async () => {
+    // A note that goes to Recently deleted stops being read.
+    if (readingNow()?.noteId === id) stopReading();
     const c = await flush();
     await writes.current;
     live.current.leaving = true;

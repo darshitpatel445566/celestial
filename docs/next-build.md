@@ -410,3 +410,17 @@ their folders from a list).
   photos; its last screen reorders, deletes, crops, turns and filters them. Then a name, Save to
   phone (a folder chosen once, e.g. Documents; Change folder), Share (named copy) and Open.
 - Try phone features: crop after picking or taking a photo; Open for a picked file; Scan to PDF.
+
+## His check of build 22 — built 13 Dec (APK, build 23)
+- Scanner: build 22 still failed with a NullPointerException; the error now named the code, and the
+  APK itself showed why. Release builds shrink code with R8 (on by default in Expo 58), which had
+  stripped ML Kit's `CommonComponentRegistrar` (listed in the manifest, built by reflection) of its
+  constructor and its `ComponentRegistrar` interface; ML Kit registered nothing and the scanner's
+  logger got a null `SharedPrefManager`. `plugins/withKeepRules.js` keeps ML Kit, Firebase
+  components and Google's datatransport, and turns off renaming (`-dontobfuscate`) so error reports
+  keep real names. Build 20's failure was the same.
+- Read aloud bar: ⏯, the note's title ("Reading aloud · tap to see"), the speed as one chip (tap →
+  a list from 2× down to 0.75×, current ticked), ✕. Tapping the title goes back to that note at the
+  words being read: from a tab or another note it opens the note (another note closes first and its
+  Back is kept); inside the note it scrolls back and follows again (`readFollow`). Deleting the note
+  being read (⋯, swipe, hold or select several) stops the reading.

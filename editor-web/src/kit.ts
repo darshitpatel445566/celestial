@@ -26,7 +26,7 @@ import { sendMessage } from '@tentap/webEditorUtils/useTenTap';
 
 import { Indent, indentParagraphs, TABLE_EXTENSIONS, tableControlsPlugin } from './blocks';
 import { FoldHeading, foldPlugin, selectionMenuPlugin, tagPlugin, tagsIn } from './extras';
-import { endReading, markReading, readPlugin, resumeReading, startReading } from './read';
+import { endReading, followReading, markReading, readPlugin, resumeReading, startReading } from './read';
 
 import {
   CEL_BRIDGE,
@@ -852,6 +852,9 @@ function run(editor: Editor, command: CelCommand) {
       return;
     case 'readEnd':
       endReading(editor);
+      return;
+    case 'readFollow':
+      followReading(editor);
       return;
   }
 }

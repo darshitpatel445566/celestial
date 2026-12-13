@@ -70,6 +70,8 @@ export type CelCommand =
   | { cmd: 'readMark'; block: number; sentence: [number, number]; word?: [number, number] }
   /** Reading this note ended: the highlight goes and the note can be edited again. */
   | { cmd: 'readEnd' }
+  /** Scroll back to the words being said, and follow them again. */
+  | { cmd: 'readFollow' }
   /** The note opened again while it is still being read: the same lines from `start`, at this mark. */
   | { cmd: 'readResume'; start: number; block: number; sentence: [number, number]; word?: [number, number] };
 

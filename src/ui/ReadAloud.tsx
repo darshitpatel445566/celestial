@@ -1,4 +1,4 @@
-import { usePathname } from 'expo-router';
+import { router, usePathname } from 'expo-router';
 import * as Speech from 'expo-speech';
 import { useEffect, useState } from 'react';
 import { Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
@@ -27,9 +27,9 @@ function savedRate(): number {
 export type ReadMark = { block: number; sentence: [number, number]; word?: [number, number] };
 
 /** What to read: a note's lines from `start` (a place in the note), or any text (`noteId` null). */
-export type ReadSource = { noteId: string | null; start: number; blocks: string[] };
+export type ReadSource = { noteId: string | null; title?: string; start: number; blocks: string[] };
 
-type Session = { noteId: string | null; start: number; pieces: Piece[] };
+type Session = { noteId: string | null; title: string | null; start: number; pieces: Piece[] };
 
 type Reading = {
   session: Session | null;
@@ -43,6 +43,8 @@ const useReading = create<Reading>()(() => ({ session: null, playing: false, rat
 
 export type ReadEvent =
   | { kind: 'mark'; noteId: string | null; start: number; mark: ReadMark }
+  /** Show the words being said again (the bar's title was tapped while the note is open). */
+  | { kind: 'follow'; noteId: string }
   | { kind: 'end'; noteId: string | null };
 
 const listeners = new Set<(e: ReadEvent) => void>();
@@ -106,7 +108,10 @@ export function readAloud(source: ReadSource) {
     return;
   }
   lastMark = null;
-  useReading.setState({ session: { noteId: source.noteId, start: source.start, pieces }, playing: true });
+  useReading.setState({
+    session: { noteId: source.noteId, title: source.title ?? null, start: source.start, pieces },
+    playing: true,
+  });
   void speakFrom(0, 0);
 }
 
@@ -201,6 +206,58 @@ function setRate(rate: number) {
   void speakFrom(at, wordAt);
 }
 
+/** Notes on screen, oldest first (a note can open over another one from the side panel). */
+const openNotes: { id: string; from: string }[] = [];
+const openAt = (id: string) => openNotes.map((n) => n.id).lastIndexOf(id);
+
+/**
+ * A note screen says it is open (and what its Back goes to), so the bar knows whether to scroll it
+ * or to open it.
+ */
+export function useNoteOnScreen(noteId: string, from: string) {
+  useEffect(() => {
+    const entry = { id: noteId, from };
+    openNotes.push(entry);
+    return () => {
+      const i = openNotes.lastIndexOf(entry);
+      if (i >= 0) openNotes.splice(i, 1);
+    };
+  }, [noteId, from]);
+}
+
+const backLabel = (path: string) =>
+  path === '/' ? 'Alarms' : path === '/tasks' ? 'Tasks' : path.startsWith('/notes') ? 'Notes' : 'Back';
+
+/** Back to the note being read, at the sentence being said. */
+function goToReading(path: string) {
+  const id = useReading.getState().session?.noteId;
+  if (!id) return;
+  const follow = (delay: number) => setTimeout(() => emit({ kind: 'follow', noteId: id }), delay);
+  const at = openAt(id);
+  if (at >= 0) {
+    const above = openNotes.length - 1 - at;
+    if (path === '/note') {
+      // It is the note on screen, or under notes opened over it: those close (they save as they go).
+      if (above > 0) router.dismiss(above);
+      follow(above > 0 ? 450 : 0);
+    } else {
+      // Something else (Settings, Scan to PDF) is over it.
+      router.dismissTo({ pathname: '/note', params: { id } });
+      follow(450);
+    }
+    return;
+  }
+  // Replacing another note keeps that note's Back.
+  const top = openNotes[openNotes.length - 1];
+  const from = path === '/note' && top ? top.from : backLabel(path);
+  const open = () => router.push({ pathname: '/note', params: { id, from } });
+  if (path === '/note' && router.canGoBack()) {
+    // Another note is open: it closes (and saves) first.
+    router.back();
+    setTimeout(open, 60);
+  } else open();
+}
+
 /** Whether this note is the one being read (or anything, with no id). */
 export function useIsReading(noteId?: string): boolean {
   return useReading((s) => !!s.session && (noteId === undefined || s.session.noteId === noteId));
@@ -252,76 +309,130 @@ export function useReadingBarSpace(): number {
 export function ReadAloudHost() {
   const playing = useReading((s) => s.playing);
   const rate = useReading((s) => s.rate);
+  const noteId = useReading((s) => s.session?.noteId ?? null);
+  const title = useReading((s) => s.session?.title ?? null);
   const shown = useBarShown();
   const insets = useSafeAreaInsets();
   const path = usePathname();
+  const [speeds, setSpeeds] = useState(false);
   if (!shown) return null;
   const bottom = insets.bottom + (hasTabs(path) ? BAR_HEIGHT : 0) + GAP;
+  const label = (
+    <>
+      <T v="subMedium" c={color.white} numberOfLines={1}>
+        {title ?? (playing ? 'Reading aloud' : 'Paused')}
+      </T>
+      {title ? (
+        <T v="cap" c={color.ink3} numberOfLines={1}>
+          {playing ? 'Reading aloud' : 'Paused'} · tap to see
+        </T>
+      ) : null}
+    </>
+  );
   return (
-    <View pointerEvents="box-none" style={[s.wrap, { bottom }]}>
-      <Animated.View
-        entering={FadeInDown.duration(200)}
-        exiting={FadeOutDown.duration(160)}
-        style={s.bar}
-        accessibilityLabel={playing ? 'Reading aloud' : 'Reading paused'}>
-        <Pressable
-          onPress={() => {
-            tick();
-            if (playing) pauseReading();
-            else resumeReading();
-          }}
-          style={s.round}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel={playing ? 'Pause reading' : 'Go on reading'}>
-          <Icon name={playing ? 'pause' : 'play'} size={22} c={color.ink} />
-        </Pressable>
-        <View style={s.speeds} accessibilityRole="radiogroup" accessibilityLabel="Reading speed">
-          {RATES.map((r) => {
-            const on = r === rate;
-            return (
-              <Pressable
-                key={r}
-                onPress={() => {
-                  if (on) return;
-                  tick();
-                  setRate(r);
-                }}
-                style={[s.speed, on && s.speedOn]}
-                hitSlop={4}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: on }}
-                accessibilityLabel={`Speed ${rateLabel(r)}`}>
-                <T v="subMedium" c={on ? color.ink : color.white} tabular>
-                  {r}
-                </T>
-              </Pressable>
-            );
-          })}
-        </View>
-        <Pressable
-          onPress={() => {
-            tick();
-            stopReading();
-          }}
-          style={s.close}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel="Stop reading">
-          <Icon name="close" size={22} c={color.white} />
-        </Pressable>
-      </Animated.View>
-    </View>
+    <>
+      {speeds ? (
+        <Pressable style={StyleSheet.absoluteFill} onPress={() => setSpeeds(false)} accessibilityLabel="Close speeds" />
+      ) : null}
+      <View pointerEvents="box-none" style={[s.wrap, { bottom }]}>
+        <Animated.View
+          entering={FadeInDown.duration(200)}
+          exiting={FadeOutDown.duration(160)}
+          style={s.bar}
+          accessibilityLabel={playing ? 'Reading aloud' : 'Reading paused'}>
+          <Pressable
+            onPress={() => {
+              tick();
+              if (playing) pauseReading();
+              else resumeReading();
+            }}
+            style={s.round}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={playing ? 'Pause reading' : 'Go on reading'}>
+            <Icon name={playing ? 'pause' : 'play'} size={22} c={color.ink} />
+          </Pressable>
+          {noteId ? (
+            <Pressable
+              onPress={() => {
+                tick();
+                setSpeeds(false);
+                goToReading(path);
+              }}
+              style={({ pressed }) => [s.label, pressed && s.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel={`${title ?? 'The note'}: show the words being read`}>
+              {label}
+            </Pressable>
+          ) : (
+            <View style={s.label}>{label}</View>
+          )}
+          <Pressable
+            onPress={() => {
+              tick();
+              setSpeeds((o) => !o);
+            }}
+            style={[s.speed, speeds && s.speedOpen]}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: speeds }}
+            accessibilityLabel={`Speed ${rateLabel(rate)}. Change speed`}>
+            <T v="subMedium" c={speeds ? color.ink : color.yellow} tabular>
+              {rateLabel(rate)}
+            </T>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              tick();
+              setSpeeds(false);
+              stopReading();
+            }}
+            style={s.close}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Stop reading">
+            <Icon name="close" size={22} c={color.white} />
+          </Pressable>
+          {speeds ? (
+            <View style={s.speedList} accessibilityRole="radiogroup" accessibilityLabel="Reading speed">
+              {[...RATES].reverse().map((r) => {
+                const on = r === rate;
+                return (
+                  <Pressable
+                    key={r}
+                    onPress={() => {
+                      tick();
+                      setSpeeds(false);
+                      if (!on) setRate(r);
+                    }}
+                    style={({ pressed }) => [s.speedRow, pressed && s.speedRowPressed]}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: on }}
+                    accessibilityLabel={`Speed ${rateLabel(r)}`}>
+                    <T v="body" c={color.ink} tabular>
+                      {rateLabel(r)}
+                    </T>
+                    {on ? <Icon name="check" size={18} c={color.ink} /> : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+        </Animated.View>
+      </View>
+    </>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  wrap: { position: 'absolute', left: 16, right: 16, alignItems: 'center' },
   bar: {
+    width: '100%',
+    maxWidth: 420,
     height: BAR,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     paddingHorizontal: 6,
     borderRadius: BAR / 2,
     backgroundColor: color.ink,
@@ -339,8 +450,31 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  speeds: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  speed: { minWidth: 42, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
-  speedOn: { backgroundColor: color.yellow },
+  label: { flex: 1, minWidth: 0, height: BAR, justifyContent: 'center', paddingHorizontal: 4 },
+  pressed: { opacity: 0.6 },
+  speed: { minWidth: 56, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  speedOpen: { backgroundColor: color.yellow },
   close: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  speedList: {
+    position: 'absolute',
+    right: 40,
+    bottom: BAR + 8,
+    width: 128,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: color.bg,
+    shadowColor: color.ink,
+    shadowOpacity: 0.2,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 10,
+  },
+  speedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 44,
+    paddingHorizontal: 16,
+  },
+  speedRowPressed: { backgroundColor: color.fill },
 });

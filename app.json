@@ -81,7 +81,8 @@
             "ai.perplexity.app.android"
           ]
         }
-      ]
+      ],
+      "./plugins/withKeepRules"
     ],
     "experiments": {
       "typedRoutes": true,
