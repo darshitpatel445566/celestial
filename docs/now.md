@@ -12,8 +12,9 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
 - Fix 354fd5a: removed `-dontobfuscate` (ML Kit keep rules stay) → new APK (fingerprint
   97a1b6c7b42a). Then 4f1033b: ship.yml now goes build → smoke (scripts/smoke-apk.sh on an
   emulator, must still run 25 s later) → release, so a broken APK is never published.
-- Next: when the fix APK's release appears, run try-apk on its tag to confirm, then send Darshit
-  the link (his data is safe: the crash came before any of it was read). Job logs are readable
+- Build 28 (release apk-97a1b6c7b42a, asset 874641125) opened on the emulator: still running 25 s
+  later and after a second open, JS "Running main", no errors. Sent Darshit the link ~18:40 IST;
+  it already contains 4b (attachments). Waiting for his check (test list in the 4b message). Job logs are readable
   with `gh api repos/.../actions/jobs/<id>/logs`; artifacts are NOT (blob host blocked).
 
 ## Agreed 13 Dec (after Darshit checked build 22)
