@@ -3,6 +3,19 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 13 Dec ~18:00: build 26 closed on open (also build 23, which he never installed)
+- Reproduced on an emulator (branch `try-apk`, workflow try-apk.yml: downloads a release APK,
+  opens it on an API 35 emulator, prints the crash; tag in `.github/try-apk-tag.txt`). Cause:
+  `-dontobfuscate` in withKeepRules.js let a class R8 merged into the bundled TagSoup keep the name
+  `org.ccil.cowan.tagsoup.Element`, which Android has in /system/framework/ext.jar; the phone used
+  Android's copy → NoSuchMethodError in expo-updates' Room database → crash before any JS.
+- Fix 354fd5a: removed `-dontobfuscate` (ML Kit keep rules stay) → new APK (fingerprint
+  97a1b6c7b42a). Then 4f1033b: ship.yml now goes build → smoke (scripts/smoke-apk.sh on an
+  emulator, must still run 25 s later) → release, so a broken APK is never published.
+- Next: when the fix APK's release appears, run try-apk on its tag to confirm, then send Darshit
+  the link (his data is safe: the crash came before any of it was read). Job logs are readable
+  with `gh api repos/.../actions/jobs/<id>/logs`; artifacts are NOT (blob host blocked).
+
 ## Agreed 13 Dec (after Darshit checked build 22)
 
 - Scanner: still failing in build 22 (NullPointerException). Cause found in the APK: Android's code
