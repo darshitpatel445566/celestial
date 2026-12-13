@@ -26,7 +26,7 @@ import { preWord, ringWord, skipMenu, skippingLabel, skipToast, upcomingSkipsUnd
 import { useStore, useUi } from '../lib/store';
 import { taskEntries } from '../lib/tasks';
 import type { Item, Kind } from '../lib/types';
-import { AddButton } from '../ui/AddMenu';
+import { AddButton, newNoteParams } from '../ui/AddMenu';
 import { BAR_HEIGHT } from '../ui/BottomBar';
 import { Button, Chip, Switch } from '../ui/controls';
 import { Icon, MISSION_ICONS, PartIcon } from '../ui/Icon';
@@ -318,8 +318,8 @@ export function HomePage({ page }: { page: 'alarms' | 'tasks' }) {
       <AddButton
         bottom={insets.bottom + BAR_HEIGHT + 16}
         onPick={(choice) => {
-          if (choice === 'note') router.push({ pathname: '/note', params: { from: PAGE_NAMES[page] } });
-          else create(choice);
+          if (choice === 'reminder' || choice === 'alarm') create(choice);
+          else router.push({ pathname: '/note', params: { from: PAGE_NAMES[page], ...newNoteParams(choice) } });
         }}
       />
       <PopupMenu

@@ -9,6 +9,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { addPendingListener, addRingListener, getRingState, syncSchedule, takePendingActions } from '../lib/engine';
 import { installProblemHandlers, logProblem } from '../lib/problems';
+import { ensureViews, readWordsSoon, sweepFiles } from '../notes/files';
 import { useStore, useUi } from '../lib/store';
 import { QuickNoteHost } from '../notes/QuickNote';
 import { SidePanelEdge, SidePanelHost } from '../notes/SidePanel';
@@ -82,6 +83,19 @@ export default function RootLayout() {
     };
   }, []);
 
+  // A few seconds after start: files of erased notes go, photos from a restore get their shown
+  // copy, and scans and photos still waiting have their words read for search.
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const id = setTimeout(() => {
+      sweepFiles()
+        .then(ensureViews)
+        .then(readWordsSoon)
+        .catch((e) => logProblem('Tidying notes’ files at start', e));
+    }, 5000);
+    return () => clearTimeout(id);
+  }, []);
+
   // Quietly download a newer version; never while an alarm is ringing.
   useEffect(() => {
     if (Platform.OS === 'web' || __DEV__ || !Updates.isEnabled) return;
@@ -114,6 +128,7 @@ export default function RootLayout() {
         <Stack.Screen name="lab/voice" />
         <Stack.Screen name="lab/phone" />
         <Stack.Screen name="pdf" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="photo" options={{ animation: 'fade' }} />
         <Stack.Screen name="ring" options={{ gestureEnabled: false, animation: 'fade' }} />
       </Stack>
       {/* Over every screen: the strip that opens the Notes side panel from the left edge, the quick

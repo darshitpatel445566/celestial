@@ -994,6 +994,8 @@ export async function purgeNotes(db: SqlDb, ids: string[], now: number = Date.no
     for (const id of ids) {
       await db.run('DELETE FROM notes WHERE id = ?', [id]);
       await db.run('DELETE FROM note_pins WHERE note_id = ?', [id]);
+      // Its photos, scans and voice notes go too (their files are cleared by sweepFiles).
+      await db.run('DELETE FROM attachments WHERE note_id = ?', [id]);
       await db.run("INSERT OR REPLACE INTO tombstones (id, kind, deleted_at) VALUES (?, 'note', ?)", [id, now]);
     }
   });

@@ -9,7 +9,14 @@ import { useReadingBarSpace } from './ReadAloud';
 import { T } from './Text';
 import { color } from './theme';
 
-export type AddChoice = 'note' | 'reminder' | 'alarm';
+export type AddChoice = 'note' | 'voice' | 'photo' | 'reminder' | 'alarm';
+
+/** A new note's page params for a note choice: a voice note opens the recorder, a photo note the camera. */
+export function newNoteParams(choice: 'note' | 'voice' | 'photo'): { attach?: string } {
+  if (choice === 'voice') return { attach: 'record' };
+  if (choice === 'photo') return { attach: 'camera' };
+  return {};
+}
 
 /** Scan to PDF opens its own screen, so the pages that show the + don't handle it. */
 type Choice = AddChoice | 'pdf';
@@ -29,6 +36,22 @@ function rows(noteFolder: string): Row[] {
       bg: color.blueSoft,
     },
     { key: 'alarm', label: 'Alarm', sub: 'Always rings, even on silent', icon: 'alarm', iconColor: color.ink, bg: color.fill },
+    {
+      key: 'voice',
+      label: 'Voice note',
+      sub: `Record; lands in ${noteFolder}`,
+      icon: 'microphone-outline',
+      iconColor: color.ink,
+      bg: color.yellowSoft,
+    },
+    {
+      key: 'photo',
+      label: 'Photo note',
+      sub: `Camera; lands in ${noteFolder}`,
+      icon: 'camera-outline',
+      iconColor: color.ink,
+      bg: color.yellowSoft,
+    },
     {
       key: 'pdf',
       label: 'Scan to PDF',
@@ -92,7 +115,7 @@ export function AddChoices({
   );
 }
 
-/** The yellow + at the bottom right: Note, Reminder or Alarm. Turns into × while open. */
+/** The yellow + at the bottom right: Note, Reminder, Alarm, Voice note, Photo note, Scan to PDF. Turns into × while open. */
 export function AddButton({
   bottom,
   noteFolder = 'Inbox',

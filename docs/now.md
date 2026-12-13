@@ -51,9 +51,12 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
       functions + test (`sql.ts`, notes tests 24 pass), `src/notes/files.ts` (storage, shrinking,
       text-recognition queue), page node + CSS (`editor-web/src/attachments.ts`, page test
       `/tmp/harness/test12.py` ALL OK; caret goes after them; on an empty line they stack above it).
-      Still to do, in this order: note.tsx wiring (+ menu flows, att messages, voice playback,
-      cleanup on leaving) → `/photo` viewer → Search "Has" kinds → capture-panel buttons → Settings
-      switch → sweep at start → zip backups → checks → push. WIP commits go to branch `wip-4b`
+      Done since (WIP on branch `wip-4b`): note.tsx wiring via `src/notes/useNoteAttachments.tsx`
+      (+ menu, page messages, `AttachmentUi.tsx` player/⋯ sheet, `RecordSheet.tsx`,
+      `DictateBar.tsx` + page `dictate.ts`, test13 ALL OK), `/photo` viewer, Search "Has" kinds,
+      yellow + Voice note / Photo note (`attach` param), sweep at start, `lib/phoneFolder.ts`.
+      Still to do: Settings switch → pdf.tsx uses phoneFolder + "Add to a new note" → zip backups
+      → checks → push. WIP commits go to branch `wip-4b`
       (ship.yml only runs on main), so nothing is lost if the conversation restarts.
       My defaults (not asked; say them in the update message):
       + menu rows after Reminder/Alarm/Link: Take a photo (crop), Choose a photo (crop), Choose

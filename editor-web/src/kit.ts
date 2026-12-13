@@ -35,6 +35,7 @@ import {
   setPlayback,
   updateAttachmentAttrs,
 } from './attachments';
+import { dictEnd, dictHeard, dictatePlugin, dictStart, dictType } from './dictate';
 import { find, findEnd, findPlugin, findStep } from './find';
 import { changeHighlight, Highlight, highlightPlugin } from './highlight';
 import { endReading, followReading, markReading, readPlugin, resumeReading, startReading } from './read';
@@ -681,6 +682,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       highlightPlugin(() => this.editor, post),
       findPlugin(post),
       attachmentTapPlugin(post),
+      dictatePlugin(),
       tableControlsPlugin(() => this.editor, () => post({ type: 'cel-haptic' })),
       ...(this.options.mode === 'quick' ? [heightPlugin(() => kitStorage(this.editor).room)] : []),
     ];
@@ -875,8 +877,20 @@ function run(editor: Editor, command: CelCommand) {
     case 'hlNote':
       changeHighlight(editor, command.id, { note: command.note.trim() });
       return;
+    case 'dictStart':
+      dictStart(editor);
+      return;
+    case 'dictHeard':
+      dictHeard(editor, command.text);
+      return;
+    case 'dictType':
+      dictType(editor, command.text);
+      return;
+    case 'dictEnd':
+      dictEnd(editor);
+      return;
     case 'insertAtt':
-      insertAttachments(editor, command.atts);
+      insertAttachments(editor, command.atts, command.afterLine);
       return;
     case 'attData':
       setPicture(command.id, command.url);

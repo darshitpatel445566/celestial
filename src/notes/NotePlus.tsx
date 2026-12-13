@@ -7,8 +7,18 @@ import { Icon, type IconName } from '../ui/Icon';
 import { T } from '../ui/Text';
 import { color } from '../ui/theme';
 
-/** What the note's blue + can do now; attachments are listed greyed until they work. */
-export type NotePlusChoice = 'reminder' | 'alarm' | 'link';
+/** What the note's blue + does: a reminder or alarm about the note, a link, or something attached. */
+export type NotePlusChoice =
+  | 'reminder'
+  | 'alarm'
+  | 'link'
+  | 'camera'
+  | 'photo'
+  | 'photos'
+  | 'scan'
+  | 'file'
+  | 'record'
+  | 'dictate';
 
 type Row = { key: NotePlusChoice; label: string; sub: string; icon: IconName; iconColor: string; bg: string };
 
@@ -39,11 +49,22 @@ const ROWS: Row[] = [
   },
 ];
 
-const COMING: { label: string; icon: IconName }[] = [
-  { label: 'Photo or video', icon: 'image-outline' },
-  { label: 'Scan a page', icon: 'scanner' },
-  { label: 'File or PDF', icon: 'file-pdf-box' },
-  { label: 'Voice note', icon: 'microphone-outline' },
+/** Attachments go in where the caret is. */
+const ATTACH: Row[] = [
+  { key: 'camera', label: 'Take a photo', sub: 'Then crop it', icon: 'camera-outline', iconColor: color.ink, bg: color.yellowSoft },
+  { key: 'photo', label: 'Choose a photo', sub: 'From the gallery, then crop it', icon: 'image-outline', iconColor: color.ink, bg: color.yellowSoft },
+  {
+    key: 'photos',
+    label: 'Choose several photos',
+    sub: 'Added as they are, in the order picked',
+    icon: 'image-multiple-outline',
+    iconColor: color.ink,
+    bg: color.yellowSoft,
+  },
+  { key: 'scan', label: 'Scan pages', sub: 'Becomes a PDF; its words are searchable', icon: 'scanner', iconColor: color.ink, bg: color.fill },
+  { key: 'file', label: 'File or PDF', sub: 'From the phone or Drive', icon: 'paperclip', iconColor: color.ink, bg: color.fill },
+  { key: 'record', label: 'Record a voice note', sub: 'Keeps going with the screen off', icon: 'microphone-outline', iconColor: color.ink, bg: color.fill },
+  { key: 'dictate', label: 'Dictate', sub: 'Speak, and the words are typed here', icon: 'account-voice', iconColor: color.ink, bg: color.fill },
 ];
 
 /**
@@ -59,7 +80,7 @@ export function NotePlusButton({ onPress, style }: { onPress: () => void; style?
       }}
       style={({ pressed }) => [s.plus, style, pressed && s.plusPressed]}
       accessibilityRole="button"
-      accessibilityLabel="Add to this note: reminder, alarm, link">
+      accessibilityLabel="Add to this note: reminder, alarm, link, photo, scan, file or voice">
       <Icon name="plus" size={26} c={color.white} />
     </Pressable>
   );
@@ -93,51 +114,46 @@ export function NotePlusMenu({
             For this note
           </T>
           {ROWS.map((r) => (
-            <Pressable
-              key={r.key}
-              onPress={() => {
-                tick();
-                onClose();
-                onPick(r.key);
-              }}
-              style={({ pressed }) => [s.row, pressed && s.pressed]}
-              accessibilityRole="menuitem">
-              <View style={[s.icon, { backgroundColor: r.bg }]}>
-                <Icon name={r.icon} size={20} c={r.iconColor} />
-              </View>
-              <View style={s.text}>
-                <T v="body">{r.label}</T>
-                <T v="foot" c={color.ink2}>
-                  {r.sub}
-                </T>
-              </View>
-            </Pressable>
+            <MenuRow key={r.key} row={r} onPick={() => {
+              tick();
+              onClose();
+              onPick(r.key);
+            }} />
           ))}
           <View style={s.divider} />
-          {COMING.map((c) => (
-            <View
-              key={c.label}
-              style={[s.row, s.coming]}
-              accessible
-              accessibilityRole="menuitem"
-              accessibilityState={{ disabled: true }}
-              accessibilityLabel={`${c.label}, coming soon`}>
-              <View style={[s.icon, { backgroundColor: color.fill }]}>
-                <Icon name={c.icon} size={20} c={color.ink2} />
-              </View>
-              <View style={s.text}>
-                <T v="body" c={color.ink2}>
-                  {c.label}
-                </T>
-                <T v="foot" c={color.ink3}>
-                  Coming soon
-                </T>
-              </View>
-            </View>
+          <T v="footMedium" c={color.ink2} style={s.head}>
+            Add at the caret
+          </T>
+          {ATTACH.map((r) => (
+            <MenuRow key={r.key} row={r} onPick={() => {
+              tick();
+              onClose();
+              onPick(r.key);
+            }} />
           ))}
         </ScrollView>
       </Animated.View>
     </Modal>
+  );
+}
+
+function MenuRow({ row: r, onPick }: { row: Row; onPick: () => void }) {
+  return (
+    <Pressable
+      onPress={onPick}
+      style={({ pressed }) => [s.row, pressed && s.pressed]}
+      accessibilityRole="menuitem"
+      accessibilityLabel={`${r.label}. ${r.sub}`}>
+      <View style={[s.icon, { backgroundColor: r.bg }]}>
+        <Icon name={r.icon} size={20} c={r.iconColor} />
+      </View>
+      <View style={s.text}>
+        <T v="body">{r.label}</T>
+        <T v="foot" c={color.ink2} numberOfLines={1}>
+          {r.sub}
+        </T>
+      </View>
+    </Pressable>
   );
 }
 

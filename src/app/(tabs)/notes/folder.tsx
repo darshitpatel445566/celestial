@@ -11,7 +11,7 @@ import { FolderRow, SectionLabel, folderIcon, folderTint } from '../../../notes/
 import { SidePanelButton } from '../../../notes/SidePanel';
 import { folderCounts, INBOX_ID, listFolders, listNotes } from '../../../notes/sql';
 import { useNotesQuery, useRefreshOnFocus } from '../../../notes/store';
-import { AddButton } from '../../../ui/AddMenu';
+import { AddButton, newNoteParams } from '../../../ui/AddMenu';
 import { BAR_HEIGHT } from '../../../ui/BottomBar';
 import { Icon } from '../../../ui/Icon';
 import { PopupMenu, useAnchor } from '../../../ui/popups';
@@ -163,8 +163,8 @@ export default function FolderScreen() {
             bottom={insets.bottom + BAR_HEIGHT + 16}
             noteFolder={name || 'Inbox'}
             onPick={(choice) => {
-              if (choice === 'note') router.push({ pathname: '/note', params: { folder: id, from: name } });
-              else router.push({ pathname: '/edit', params: { kind: choice } });
+              if (choice === 'reminder' || choice === 'alarm') router.push({ pathname: '/edit', params: { kind: choice } });
+              else router.push({ pathname: '/note', params: { folder: id, from: name, ...newNoteParams(choice) } });
             }}
           />
         </>

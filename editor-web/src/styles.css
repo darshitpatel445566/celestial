@@ -822,3 +822,36 @@ html.quick [data-not-in-quick] {
   background: rgba(29, 27, 58, 0.55);
   color: #ffffff;
 }
+
+.ProseMirror .att-photo.missing::after {
+  content: 'Photo not found on this phone';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  color: #6b6a80;
+  font-size: 14px;
+  pointer-events: none;
+}
+
+/* Dictation: the words being heard, in grey at the caret, before they are typed. */
+.ProseMirror .dict-live {
+  color: #9a98ab;
+  pointer-events: none;
+}
+.ProseMirror .dict-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.15em;
+  margin-left: 1px;
+  vertical-align: -0.2em;
+  background: #e0a800;
+  animation: dict-blink 1s steps(2, start) infinite;
+}
+@keyframes dict-blink {
+  to {
+    visibility: hidden;
+  }
+}

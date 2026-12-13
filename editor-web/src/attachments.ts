@@ -49,11 +49,9 @@ function render(dom: HTMLElement, a: Attrs) {
   if (a.kind === 'photo') {
     const ratio = a.width && a.height ? `${a.width} / ${a.height}` : '4 / 3';
     const src = pictures.get(a.id);
+    dom.classList.toggle('missing', src === '');
     dom.innerHTML = `<img class="att-img" alt="${esc(a.name)}" style="aspect-ratio:${ratio}"${src ? ` src="${src}"` : ''}><button type="button" class="att-more on-photo" aria-label="More for this photo">${MORE}</button>`;
-    if (!src && !asked.has(a.id)) {
-      asked.add(a.id);
-      postOut({ type: 'cel-att-need', payload: a.id });
-    }
+    if (src === undefined) askWhenNear(dom.querySelector('img') as HTMLElement, a.id);
     return;
   }
   if (a.kind === 'voice') {
@@ -71,6 +69,34 @@ function render(dom: HTMLElement, a: Attrs) {
 }
 
 const attrsOf = (node: PMNode): Attrs => node.attrs as Attrs;
+
+function ask(id: string) {
+  if (asked.has(id)) return;
+  asked.add(id);
+  postOut({ type: 'cel-att-need', payload: id });
+}
+
+let near: IntersectionObserver | null = null;
+/** A photo's picture is asked for when it comes within about a screen and a half of view. */
+function askWhenNear(img: HTMLElement | null, id: string) {
+  if (asked.has(id)) return;
+  if (!img || typeof IntersectionObserver === 'undefined') {
+    ask(id);
+    return;
+  }
+  near ??= new IntersectionObserver(
+    (seen) => {
+      for (const e of seen) {
+        if (!e.isIntersecting) continue;
+        near?.unobserve(e.target);
+        ask((e.target as HTMLElement).dataset.need ?? '');
+      }
+    },
+    { rootMargin: '1200px 0px 1200px 0px' }
+  );
+  img.dataset.need = id;
+  near.observe(img);
+}
 
 export function attachmentNode(post: (m: CelMessage) => void) {
   postOut = post;
@@ -199,7 +225,7 @@ export function attachmentTapPlugin(post: (m: CelMessage) => void) {
  * Puts attachments in the note where the caret is (after the title when it's there), and a line
  * after them to go on writing.
  */
-export function insertAttachments(editor: Editor, atts: AttachmentInfo[]) {
+export function insertAttachments(editor: Editor, atts: AttachmentInfo[], afterLine = false) {
   if (!atts.length) return;
   const { state } = editor;
   const first = state.doc.firstChild;
@@ -210,8 +236,11 @@ export function insertAttachments(editor: Editor, atts: AttachmentInfo[]) {
   // them (the line they went above, or the rest of a split line); 'line' = an empty line after
   // them (made if there isn't one), to keep writing.
   let pos: number;
-  let then: 'next' | 'line' = 'line';
-  if (!inLine) pos = $at.pos <= titleEnd ? titleEnd : $at.pos;
+  let then: 'next' | 'line' | 'stay' = 'line';
+  if (afterLine && inLine) {
+    pos = $at.after();
+    then = 'stay';
+  } else if (!inLine) pos = $at.pos <= titleEnd ? titleEnd : $at.pos;
   else if ($at.parent.content.size === 0) {
     pos = $at.before(); // an empty line: above it, and the caret stays on it
     then = 'next';
@@ -230,6 +259,11 @@ export function insertAttachments(editor: Editor, atts: AttachmentInfo[]) {
   const end = last.pos + last.node.nodeSize;
   const tr = editor.state.tr;
   const next = tr.doc.nodeAt(end);
+  if (then === 'stay') {
+    // The caret stays where it was; a line to write on after them if they ended the note.
+    if (!next) editor.view.dispatch(tr.insert(end, editor.schema.nodes.paragraph.create()));
+    return;
+  }
   const keep =
     !!next && next.isTextblock && (then === 'next' || (next.type.name === 'paragraph' && next.content.size === 0));
   if (!keep) tr.insert(end, editor.schema.nodes.paragraph.create());
@@ -237,10 +271,13 @@ export function insertAttachments(editor: Editor, atts: AttachmentInfo[]) {
   editor.view.dispatch(tr.scrollIntoView());
 }
 
+/** The picture for a photo ('' when its file isn't on this phone). */
 export function setPicture(id: string, url: string) {
   pictures.set(id, url);
-  document.querySelectorAll<HTMLImageElement>(`.att[data-att="${CSS.escape(id)}"] img.att-img`).forEach((img) => {
-    img.src = url;
+  document.querySelectorAll<HTMLElement>(`.att[data-att="${CSS.escape(id)}"]`).forEach((el) => {
+    el.classList.toggle('missing', !url);
+    const img = el.querySelector<HTMLImageElement>('img.att-img');
+    if (img && url) img.src = url;
   });
 }
 

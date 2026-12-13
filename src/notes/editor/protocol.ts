@@ -75,11 +75,17 @@ export type CelCommand =
   /** The note on a highlight (empty removes it). */
   | { cmd: 'hlNote'; id: string; note: string }
   /** Attachments: put these where the caret is; a photo's picture; a voice note's playback; remove; change. */
-  | { cmd: 'insertAtt'; atts: AttachmentInfo[] }
+  // afterLine: after the caret's line, the caret staying put (a dictation's recording).
+  | { cmd: 'insertAtt'; atts: AttachmentInfo[]; afterLine?: boolean }
   | { cmd: 'attData'; id: string; url: string }
   | { cmd: 'attPlayback'; id: string; pos: number; dur: number; playing: boolean }
   | { cmd: 'attRemove'; id: string }
   | { cmd: 'attUpdate'; id: string; attrs: Partial<AttachmentInfo> }
+  // Dictation: start (caret marked), words being heard (grey), a finished phrase (typed), stop.
+  | { cmd: 'dictStart' }
+  | { cmd: 'dictHeard'; text: string }
+  | { cmd: 'dictType'; text: string }
+  | { cmd: 'dictEnd' }
   /** Find in note: light up these words (the page answers `cel-find`); next / previous; close. */
   | { cmd: 'find'; query: string }
   | { cmd: 'findStep'; dir: 1 | -1 }

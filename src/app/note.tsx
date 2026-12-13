@@ -29,6 +29,7 @@ import { lastKeyboardHeight, useKeyboardOverlap } from '../notes/keyboard';
 import { HighlightNoteSheet } from '../notes/HighlightNoteSheet';
 import { LinkSheet } from '../notes/LinkSheet';
 import { displayTitle, folderPath, headerDate, uuid } from '../notes/model';
+import { dropUnused, eraseFilesOf } from '../notes/files';
 import { NotePlusButton, NotePlusMenu, type NotePlusChoice } from '../notes/NotePlus';
 import { GOLD_TEXT } from '../notes/rows';
 import { SidePanelButton } from '../notes/SidePanel';
@@ -50,6 +51,7 @@ import {
   type NoteRow,
 } from '../notes/sql';
 import { changeNotes, notesChanged, notesDb, useNotesQuery } from '../notes/store';
+import { useNoteAttachments } from '../notes/useNoteAttachments';
 import { Icon } from '../ui/Icon';
 import { PopupMenu, useAnchor } from '../ui/popups';
 import {
@@ -66,7 +68,8 @@ import { T } from '../ui/Text';
 import { color, font, SIDE } from '../ui/theme';
 
 // focus=end: opened from the quick card's ⤢, so the caret goes back to the end of the writing.
-type Params = { id?: string; folder?: string; from?: string; deleted?: string; focus?: string; find?: string };
+// attach=record|camera: a voice note or photo note from the yellow +, the recorder or camera opening first.
+type Params = { id?: string; folder?: string; from?: string; deleted?: string; focus?: string; find?: string; attach?: string };
 
 /** A note: new from + (lands in Inbox or the folder it was made in), or one from a list. */
 export default function NoteScreen() {
@@ -108,6 +111,7 @@ export default function NoteScreen() {
         from={from}
         folders={folders}
         initial={{ title: '', html: '', folderId, font: 'sans', updatedAt: start.now }}
+        attach={params.attach === 'record' || params.attach === 'camera' ? params.attach : undefined}
       />
     );
   }
@@ -147,6 +151,7 @@ function NoteEditing({
   deletedAt = null,
   focusEnd = false,
   findFirst,
+  attach,
 }: {
   id: string;
   isNew: boolean;
@@ -159,6 +164,8 @@ function NoteEditing({
   focusEnd?: boolean;
   /** Opened from Search: Find in note shows these words */
   findFirst?: string;
+  /** A voice note or photo note: the recorder or camera opens first */
+  attach?: 'record' | 'camera';
 }) {
   const readOnly = deletedAt !== null;
   const insets = useSafeAreaInsets();
@@ -210,6 +217,27 @@ function NoteEditing({
   }) as NoteEditor;
   const state = useBridgeState(editor) as NoteEditorState;
 
+  // Photos, scans, files and voice notes. A voice note or photo note from the yellow + opens the
+  // recorder or camera first; backing out of it with nothing added leaves the empty note.
+  const attachFlow = useRef(!!attach);
+  const att = useNoteAttachments({
+    noteId: id,
+    editor,
+    blur: done,
+    latestHtml: () => latest.current?.html ?? initial.html,
+    onFlowEnd: (added) => {
+      if (!attachFlow.current) return;
+      attachFlow.current = false;
+      if (added === 0 && isNew && !live.current.created) router.back();
+    },
+  });
+  const attachedOnce = useRef(false);
+  useEffect(() => {
+    if (!attach || readOnly || !state.isReady || attachedOnce.current) return;
+    attachedOnce.current = true;
+    att.start(attach);
+  }, [attach, readOnly, state.isReady, att]);
+
   // The chip follows moves and renames.
   const chip = folderPath(folders, folderId);
   useEffect(() => {
@@ -220,11 +248,11 @@ function NoteEditing({
   // size goes on at the end.
   const focusedOnce = useRef(false);
   useEffect(() => {
-    if ((isNew || focusEnd) && state.isReady && !focusedOnce.current) {
+    if ((isNew || focusEnd) && !attach && state.isReady && !focusedOnce.current) {
       focusedOnce.current = true;
       editor.focus(isNew ? 'start' : 'end');
     }
-  }, [isNew, focusEnd, state.isReady, editor]);
+  }, [isNew, focusEnd, attach, state.isReady, editor]);
 
   // Reminders and alarms made from this note show as blue chips beside its folder.
   const allItems = useStore((st) => st.items);
@@ -272,6 +300,7 @@ function NoteEditing({
     });
 
   const onMessage = (m: CelMessage) => {
+    if (att.handle(m)) return;
     switch (m.type) {
       case 'cel-content': {
         const { flushId, ...content } = m.payload;
@@ -371,12 +400,16 @@ function NoteEditing({
     await writes.current;
     try {
       if (c && isEmptyDraft(c)) {
+        // Nothing kept: files added and then removed go too.
+        await eraseFilesOf([id]);
         if (live.current.created) {
           const db = await notesDb();
           await purgeNotes(db, [id]);
         }
-      } else if (isNew && live.current.created) {
-        showToast(`Saved in ${label(live.current.folderId)}`, undefined, 'check');
+      } else {
+        // Files removed from the note go now (Undo worked until here).
+        if (c) await dropUnused(id, c.html);
+        if (isNew && live.current.created) showToast(`Saved in ${label(live.current.folderId)}`, undefined, 'check');
       }
     } catch (e) {
       logProblem('Closing a note', e);
@@ -490,6 +523,7 @@ function NoteEditing({
         'delete-outline'
       );
     } else if (live.current.created) {
+      await eraseFilesOf([id]);
       await changeNotes((db) => purgeNotes(db, [id]));
     }
     router.back();
@@ -508,6 +542,7 @@ function NoteEditing({
         text: 'Delete for good',
         style: 'destructive',
         onPress: async () => {
+          await eraseFilesOf([id]);
           await changeNotes((db) => purgeNotes(db, [id]));
           showToast('Deleted for good', undefined, 'delete-outline');
           router.back();
@@ -539,7 +574,11 @@ function NoteEditing({
       setLinking(true);
       return;
     }
-    remindAbout(choice).catch((e) => logProblem('Adding a reminder to a note', e));
+    if (choice === 'reminder' || choice === 'alarm') {
+      remindAbout(choice).catch((e) => logProblem('Adding a reminder to a note', e));
+      return;
+    }
+    att.start(choice);
   };
 
   const addLink = (url: string, text?: string) => {
@@ -558,9 +597,9 @@ function NoteEditing({
   const keyboardUp = overlap > 0 && !panel;
   // The Read aloud bar steps aside while typing (the bar and keyboard need the bottom).
   useEffect(() => {
-    hideReadingBar(typing);
+    hideReadingBar(typing || att.dictating);
     return () => hideReadingBar(false);
-  }, [typing]);
+  }, [typing, att.dictating]);
   const barSpace = useReadingBarSpace();
   const panelHeight = Math.max(240, lastKeyboardHeight() - insets.bottom);
 
@@ -622,6 +661,8 @@ function NoteEditing({
           onRecover={recover}
           onDelete={eraseNow}
         />
+      ) : att.dictating ? (
+        att.bar
       ) : typing ? (
         <EditorBar
           formatOpen={panel}
@@ -713,6 +754,7 @@ function NoteEditing({
         onCreate={makeFolder}
         onClose={() => setNaming(false)}
       />
+      {att.ui}
       <NotePlusMenu
         visible={plusOpen}
         bottom={typing ? (keyboardUp ? overlap : insets.bottom) + BAR_H + 8 : insets.bottom + 16 + 52 + 10 + barSpace}

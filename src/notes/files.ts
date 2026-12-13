@@ -56,6 +56,13 @@ export function stamp(t = Date.now()): string {
   return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+/** "IMG_2041.HEIC" → "IMG_2041"; picker temp names (long ids) are dropped. */
+function baseName(name?: string | null): string {
+  if (!name) return '';
+  const base = name.split('/').pop()?.replace(/\.[a-z0-9]{1,8}$/i, '') ?? '';
+  return /^[0-9a-f-]{24,}$/i.test(base) ? '' : base;
+}
+
 const extOf = (name: string, fallback: string) => {
   const m = /\.([a-z0-9]{1,8})$/i.exec(name);
   return (m ? m[1] : fallback).toLowerCase();
@@ -98,7 +105,7 @@ export async function addPhoto(
     id,
     noteId,
     kind: 'photo',
-    name: picked.fileName || `Photo ${stamp()}.${ext}`,
+    name: original && picked.fileName ? picked.fileName : `${baseName(picked.fileName) || `Photo ${stamp()}`}.${ext}`,
     mime: original ? picked.mimeType || 'image/jpeg' : 'image/jpeg',
     ext,
     size: target.size ?? 0,
@@ -238,6 +245,47 @@ export async function dropUnused(noteId: string, html: string): Promise<void> {
   }
 }
 
+/** Before notes are erased for good: their attachments and files go now. */
+export async function eraseFilesOf(noteIds: string[]): Promise<void> {
+  try {
+    const db = await notesDb();
+    const ids = new Set(noteIds);
+    const gone = (await listAttachments(db)).filter((a) => ids.has(a.noteId));
+    if (!gone.length) return;
+    await removeAttachments(db, gone.map((a) => a.id));
+    for (const a of gone) deleteFilesOf(a);
+  } catch (e) {
+    logProblem('Erasing a note’s files', e);
+  }
+}
+
+/** The files a backup carries for an attachment: the file itself, and a scan's read words. */
+export function backupFilesOf(a: Pick<Attachment, 'id' | 'ext'>): File[] {
+  return [fileOf(a), wordsOf(a.id)].filter((f) => f.exists);
+}
+
+/** Where a backup's file goes back to (its name inside the backup is the same). */
+export function restoreTarget(name: string): File | null {
+  if (!/^a[0-9a-z]{8,40}\.(?:words\.json|[a-z0-9]{1,8})$/i.test(name)) return null;
+  return new File(dir(), name);
+}
+
+/** Photos brought back from a backup get their smaller copy for showing in notes. */
+export async function ensureViews(): Promise<void> {
+  try {
+    const db = await notesDb();
+    for (const a of await listAttachments(db)) {
+      if (a.kind !== 'photo' || viewOf(a.id).exists) continue;
+      const f = fileOf(a);
+      if (!f.exists) continue;
+      const view = await shrink(f.uri, a.width ?? VIEW_PX, a.height ?? VIEW_PX, VIEW_PX, 0.72);
+      await new File(view.uri).move(viewOf(a.id));
+    }
+  } catch (e) {
+    logProblem('Making photos’ copies after a restore', e);
+  }
+}
+
 /**
  * Attachments whose note is gone (erased for good, or never saved) go too, and stray files with
  * no attachment. Run at start and after erasing.
@@ -256,7 +304,7 @@ export async function sweepFiles(): Promise<void> {
     for (const item of dir().list()) {
       if (!(item instanceof File)) continue;
       const id = item.name.split('.')[0];
-      const old = Date.now() - (item.creationTime ?? item.modificationTime ?? Date.now()) > 60 * 60_000;
+      const old = Date.now() - (item.creationTime ?? item.modificationTime ?? Date.now()) > 10 * 60_000;
       if (!known.has(id) && old) deleteQuietly(item);
     }
   } catch (e) {

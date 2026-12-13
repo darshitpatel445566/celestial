@@ -9,7 +9,7 @@ import { GOLD_TEXT, SectionLabel } from '../../../notes/rows';
 import { SidePanelButton } from '../../../notes/SidePanel';
 import { listFolders, listTagged } from '../../../notes/sql';
 import { useNotesQuery, useRefreshOnFocus } from '../../../notes/store';
-import { AddButton } from '../../../ui/AddMenu';
+import { AddButton, newNoteParams } from '../../../ui/AddMenu';
 import { BAR_HEIGHT } from '../../../ui/BottomBar';
 import { Icon } from '../../../ui/Icon';
 import { T } from '../../../ui/Text';
@@ -82,8 +82,8 @@ export default function TagScreen() {
         <AddButton
           bottom={insets.bottom + BAR_HEIGHT + 16}
           onPick={(choice) => {
-            if (choice === 'note') router.push({ pathname: '/note', params: { from: title } });
-            else router.push({ pathname: '/edit', params: { kind: choice } });
+            if (choice === 'reminder' || choice === 'alarm') router.push({ pathname: '/edit', params: { kind: choice } });
+            else router.push({ pathname: '/note', params: { from: title, ...newNoteParams(choice) } });
           }}
         />
       )}

@@ -31,6 +31,10 @@ const HAS: { key: NoteHas; label: string; icon: IconName }[] = [
   { key: 'highlight', label: 'Highlight', icon: 'marker' },
   { key: 'table', label: 'Table', icon: 'table' },
   { key: 'linked', label: 'Reminder or alarm', icon: 'bell-outline' },
+  { key: 'photo', label: 'Photo', icon: 'image-outline' },
+  { key: 'pdf', label: 'PDF or scan', icon: 'file-pdf-box' },
+  { key: 'voice', label: 'Voice note', icon: 'microphone-outline' },
+  { key: 'file', label: 'Other file', icon: 'paperclip' },
 ];
 
 const SORTS: { key: Sort; label: string }[] = [
