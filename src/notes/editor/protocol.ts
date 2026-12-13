@@ -63,9 +63,19 @@ export type CelCommand =
   /** The reminders and alarms made from this note (blue chips). */
   | { cmd: 'links'; items: LinkedItem[] }
   /** Quick card: the tallest it can grow, in CSS pixels; past that the writing scrolls inside. */
-  | { cmd: 'room'; height: number };
+  | { cmd: 'room'; height: number }
+  /** Read aloud from the caret or selection to the end (`all`: the whole note); the page answers `cel-read`. */
+  | { cmd: 'read'; all?: boolean }
+  /** What is being said now: offsets into a block's text from `cel-read` (sentence, and the word when known). */
+  | { cmd: 'readMark'; block: number; sentence: [number, number]; word?: [number, number] }
+  /** Reading this note ended: the highlight goes and the note can be edited again. */
+  | { cmd: 'readEnd' }
+  /** The note opened again while it is still being read: the same lines from `start`, at this mark. */
+  | { cmd: 'readResume'; start: number; block: number; sentence: [number, number]; word?: [number, number] };
 
 export const CEL_COMMAND = 'cel';
+
+export type ReadRequest = { start: number; blocks: string[] };
 
 /** What a note's content looks like when the page sends it. */
 export type NoteContent = {
@@ -97,8 +107,11 @@ export type CelMessage =
   | { type: 'cel-paste'; payload: { plain: boolean } }
   /** Search the web for the selected words (the app opens its search sheet). */
   | { type: 'cel-search'; payload: string }
-  /** Read aloud: the note's text from the selection or caret to the end, one block per line. */
-  | { type: 'cel-read'; payload: string }
+  /**
+   * Read aloud: the note's lines (text blocks) from `start`, the note position reading begins at,
+   * to the end. Empty lines are left out; marks refer to these blocks by index.
+   */
+  | { type: 'cel-read'; payload: ReadRequest }
   /** Ask an AI app about the selected words. */
   | { type: 'cel-ask'; payload: string }
   /** Quick card only: how tall the writing is, in CSS pixels, so the card can grow with it. */

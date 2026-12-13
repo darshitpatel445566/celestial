@@ -9,6 +9,7 @@ import { tick } from '../lib/haptics';
 import { logProblem } from '../lib/problems';
 import { useUi } from '../lib/store';
 import { Icon } from '../ui/Icon';
+import { useReadingBarSpace } from '../ui/ReadAloud';
 import { T } from '../ui/Text';
 import { color } from '../ui/theme';
 import { BAR_H, EditorBar, FormatPanel } from './EditorBar';
@@ -34,7 +35,9 @@ import { changeNotes, useNotesQuery } from './store';
  * "Write a quick note…" on Notes home (lands in Inbox) and in a folder (lands there). Opening the
  * Notes tab gets the card ready, so tapping this opens it at once with the keyboard up.
  */
-export function QuickPill({ bottom, folderId, from }: { bottom: number; folderId: string; from: string }) {
+export function QuickPill({ bottom: base, folderId, from }: { bottom: number; folderId: string; from: string }) {
+  // Above the Read aloud bar while something is being read.
+  const bottom = base + useReadingBarSpace();
   const warmUp = useQuick((s) => s.warmUp);
   const show = useQuick((s) => s.show);
   const preview = useQuick((s) => s.preview);
@@ -252,9 +255,9 @@ function QuickCard() {
     editor.focus(null);
   };
 
-  const makeFolder = async (name: string, _parent: string | null, folderColor?: string) => {
+  const makeFolder = async (name: string, parent: string | null, folderColor?: string) => {
     setNaming(false);
-    const f = await changeNotes((db) => createFolder(db, name, null, uuid(), { color: folderColor }));
+    const f = await changeNotes((db) => createFolder(db, name, parent, uuid(), { color: folderColor }));
     rememberFolder(f.id);
     pick(f.id);
   };

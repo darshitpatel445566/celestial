@@ -113,6 +113,7 @@ export default function RootLayout() {
         <Stack.Screen name="lab/editors" />
         <Stack.Screen name="lab/voice" />
         <Stack.Screen name="lab/phone" />
+        <Stack.Screen name="pdf" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="ring" options={{ gestureEnabled: false, animation: 'fade' }} />
       </Stack>
       {/* Over every screen: the strip that opens the Notes side panel from the left edge, the quick

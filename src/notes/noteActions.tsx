@@ -8,6 +8,7 @@ import { tick } from '../lib/haptics';
 import { logProblem } from '../lib/problems';
 import { useUi } from '../lib/store';
 import { BAR_HEIGHT } from '../ui/BottomBar';
+import { Sheet } from '../ui/controls';
 import { Icon, type IconName } from '../ui/Icon';
 import { PopupMenu, useAnchor, type MenuOption } from '../ui/popups';
 import { SwipeRow } from '../ui/SwipeRow';
@@ -15,14 +16,14 @@ import { T } from '../ui/Text';
 import { color, SIDE } from '../ui/theme';
 import { FolderSheet, NewFolderSheet, rememberFolder } from './FolderSheet';
 import { displayTitle, previewOf, rowDate, uuid } from './model';
-import { GOLD_TEXT, NoteRow } from './rows';
+import { folderTint, GOLD_TEXT, NoteRow } from './rows';
 import { createFolder, INBOX_ID, moveNotes, pinNotes, recoverNotes, trashNotes, type Folder, type NoteItem } from './sql';
 import { changeNotes } from './store';
 
 /** Where a list of notes is: a folder (Inbox too), the pinned notes on Notes home, or a #tag. */
 export type NoteScope = { kind: 'folder'; folderId: string } | { kind: 'home' } | { kind: 'tag'; tag: string };
 
-type Action = 'pinFolder' | 'pinHome' | 'move' | 'share' | 'select' | 'delete';
+type Action = 'pin' | 'pinHome' | 'move' | 'share' | 'select' | 'delete';
 
 const plural = (n: number) => `${n} ${n === 1 ? 'note' : 'notes'}`;
 
@@ -40,10 +41,23 @@ export function useNoteActions({ notes, folders, scope }: { notes: NoteItem[]; f
   const [moving, setMoving] = useState<NoteItem[] | null>(null);
   const [naming, setNaming] = useState(false);
   const [picked, setPicked] = useState<Set<string> | null>(null);
+  // The note whose folder pins are being chosen (a note inside a subfolder).
+  const [pinning, setPinning] = useState<string | null>(null);
 
   const byId = useMemo(() => new Map(notes.map((n) => [n.id, n])), [notes]);
   const held = hold.openKey ? byId.get(hold.openKey) : undefined;
   const nameOf = (id: string) => folders.find((f) => f.id === id)?.name ?? 'Inbox';
+  /** A folder and every folder above it, nearest first. */
+  const chainOf = (folderId: string): Folder[] => {
+    const chain: Folder[] = [];
+    let at = folders.find((f) => f.id === folderId);
+    while (at && !chain.includes(at)) {
+      chain.push(at);
+      const parent: string | null = at.parentId;
+      at = parent ? folders.find((f) => f.id === parent) : undefined;
+    }
+    return chain;
+  };
   // Picked notes that still exist (one deleted elsewhere drops out).
   const pickedNotes = picked ? [...picked].map((id) => byId.get(id)).filter((n): n is NoteItem => !!n) : [];
 
@@ -67,15 +81,29 @@ export function useNoteActions({ notes, folders, scope }: { notes: NoteItem[]; f
     showToast('That didn’t work. Try again.', undefined, 'alert-circle-outline');
   };
 
-  const pin = (list: NoteItem[], where: 'folder' | 'home', on: boolean) => {
+  /** Pins in a folder (by id) or on Notes home ('home'), or unpins. */
+  const pin = (list: NoteItem[], where: string, on: boolean) => {
     const ids = list.map((n) => n.id);
     changeNotes((db) => pinNotes(db, ids, where, on))
       .then(() => {
         tick();
         const what = list.length === 1 ? 'Pinned' : `${plural(list.length)} pinned`;
         if (where === 'home') showToast(on ? `${what} to Notes home` : 'Unpinned from Notes home', undefined, 'pin-outline');
-        else if (!on) showToast('Unpinned', undefined, 'pin-off-outline');
-        else showToast(list.length === 1 ? `${what} in ${nameOf(list[0].folderId)}` : `${what} in their folders`, undefined, 'pin-outline');
+        else showToast(on ? `${what} in ${nameOf(where)}` : `Unpinned from ${nameOf(where)}`, undefined, on ? 'pin-outline' : 'pin-off-outline');
+      })
+      .catch(fail('Pinning notes'));
+  };
+
+  /** Pins each note in its own folder (from a tag's list). */
+  const pinOwn = (list: NoteItem[], on: boolean) => {
+    const groups = new Map<string, string[]>();
+    for (const n of list) groups.set(n.folderId, [...(groups.get(n.folderId) ?? []), n.id]);
+    changeNotes(async (db) => {
+      for (const [folderId, ids] of groups) await pinNotes(db, ids, folderId, on);
+    })
+      .then(() => {
+        tick();
+        showToast(on ? `${plural(list.length)} pinned in their folders` : 'Unpinned', undefined, 'pin-outline');
       })
       .catch(fail('Pinning notes'));
   };
@@ -127,12 +155,16 @@ export function useNoteActions({ notes, folders, scope }: { notes: NoteItem[]; f
     if (message.trim()) Share.share({ message }).catch(() => {});
   };
 
+  // A note in a top-level folder pins with one tap; one inside a subfolder picks where.
+  const ownPinned = (n: NoteItem) => n.pinnedIn.includes(n.folderId);
   const options = (n: NoteItem): MenuOption<Action>[] => [
-    {
-      key: 'pinFolder',
-      label: n.pinFolder ? 'Unpin in folder' : 'Pin in folder',
-      icon: n.pinFolder ? 'pin-off-outline' : 'pin-outline',
-    },
+    chainOf(n.folderId).length > 1
+      ? { key: 'pin', label: 'Pin in folder…', icon: 'pin-outline' }
+      : {
+          key: 'pin',
+          label: ownPinned(n) ? 'Unpin in folder' : 'Pin in folder',
+          icon: ownPinned(n) ? 'pin-off-outline' : 'pin-outline',
+        },
     {
       key: 'pinHome',
       label: n.pinHome ? 'Unpin from Notes home' : 'Pin to Notes home',
@@ -145,7 +177,10 @@ export function useNoteActions({ notes, folders, scope }: { notes: NoteItem[]; f
   ];
 
   const run = (n: NoteItem, action: Action) => {
-    if (action === 'pinFolder') pin([n], 'folder', !n.pinFolder);
+    if (action === 'pin') {
+      if (chainOf(n.folderId).length > 1) setPinning(n.id);
+      else pin([n], n.folderId, !ownPinned(n));
+    }
     else if (action === 'pinHome') pin([n], 'home', !n.pinHome);
     else if (action === 'move') setMoving([n]);
     else if (action === 'share') share([n]);
@@ -167,18 +202,31 @@ export function useNoteActions({ notes, folders, scope }: { notes: NoteItem[]; f
   const allPicked = notes.length > 0 && pickedNotes.length === notes.length;
   const pickAll = () => setPicked(allPicked ? new Set() : new Set(notes.map((n) => n.id)));
 
-  // Pin in the bar: pins in their folders (on Notes home: unpins from it); Unpin when all are pinned.
+  // Pin in the bar: in the folder being viewed (from a tag: their own folders; on Notes home it
+  // unpins from there). Unpin when all of them are pinned already.
+  const here = scope.kind === 'folder' ? scope.folderId : null;
+  const allPinned =
+    pickedNotes.length > 0 && pickedNotes.every((n) => (here ? n.pinnedIn.includes(here) : ownPinned(n)));
   const barPin =
     scope.kind === 'home'
       ? { label: 'Unpin', icon: 'pin-off-outline' as IconName, run: () => pin(pickedNotes, 'home', false) }
-      : pickedNotes.length > 0 && pickedNotes.every((n) => n.pinFolder)
-        ? { label: 'Unpin', icon: 'pin-off-outline' as IconName, run: () => pin(pickedNotes, 'folder', false) }
-        : { label: 'Pin', icon: 'pin-outline' as IconName, run: () => pin(pickedNotes, 'folder', true) };
+      : {
+          label: allPinned ? 'Unpin' : 'Pin',
+          icon: (allPinned ? 'pin-off-outline' : 'pin-outline') as IconName,
+          run: () => (here ? pin(pickedNotes, here, !allPinned) : pinOwn(pickedNotes, !allPinned)),
+        };
 
   const sameFolder = moving && moving.every((n) => n.folderId === moving[0]?.folderId) ? moving[0]?.folderId : undefined;
 
+  const pinningNote = pinning ? byId.get(pinning) : undefined;
   const sheets = (
     <>
+      <PinSheet
+        note={pinningNote}
+        chain={pinningNote ? chainOf(pinningNote.folderId) : []}
+        onToggle={(folderId, on) => pinningNote && pin([pinningNote], folderId, on)}
+        onClose={() => setPinning(null)}
+      />
       <PopupMenu
         anchor={held ? hold.rectFor(held.id) : null}
         plain
@@ -199,10 +247,10 @@ export function useNoteActions({ notes, folders, scope }: { notes: NoteItem[]; f
       <NewFolderSheet
         visible={naming}
         folders={folders}
-        onCreate={async (name, _parent, folderColor) => {
+        onCreate={async (name, parent, folderColor) => {
           setNaming(false);
           try {
-            const f = await changeNotes((db) => createFolder(db, name, null, uuid(), { color: folderColor }));
+            const f = await changeNotes((db) => createFolder(db, name, parent, uuid(), { color: folderColor }));
             moveTo(f.id);
           } catch (e) {
             fail('Making a folder')(e);
@@ -292,6 +340,54 @@ export function NoteListRow({
   );
 }
 
+/**
+ * Where a note inside a subfolder is pinned: its own folder and every folder above it, each with
+ * its own pin (tap to pin or unpin there). The top folder comes first.
+ */
+function PinSheet({
+  note,
+  chain,
+  onToggle,
+  onClose,
+}: {
+  note: NoteItem | undefined;
+  chain: Folder[];
+  onToggle: (folderId: string, on: boolean) => void;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet visible={!!note} onClose={onClose} title="Pin in folder">
+      <T v="foot" c={color.ink2} style={s.sheetNote}>
+        “{note ? displayTitle(note) : ''}” shows at the top of each folder you pin it in.
+      </T>
+      {[...chain].reverse().map((f, i) => {
+        const on = !!note?.pinnedIn.includes(f.id);
+        const own = f.id === note?.folderId;
+        return (
+          <Pressable
+            key={f.id}
+            onPress={() => onToggle(f.id, !on)}
+            style={({ pressed }) => [s.pinRow, { paddingLeft: SIDE + i * 18 }, pressed && s.pinPressed]}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={`Pin in ${f.name}${own ? ', its folder' : ''}`}>
+            <Icon name="folder-outline" size={22} c={folderTint(f)} />
+            <View style={s.flex}>
+              <T v="body">{f.name}</T>
+              {own ? (
+                <T v="foot" c={color.ink2}>
+                  Its folder
+                </T>
+              ) : null}
+            </View>
+            <Icon name={on ? 'pin' : 'pin-outline'} size={24} c={on ? GOLD_TEXT : color.ink3} />
+          </Pressable>
+        );
+      })}
+    </Sheet>
+  );
+}
+
 /** The header while picking several: Done, how many, Select all. */
 export function PickHeader({ actions }: { actions: NoteActions }) {
   return (
@@ -346,6 +442,10 @@ function PickBar({ count, actions, onDone }: { count: number; actions: BarAction
 }
 
 const s = StyleSheet.create({
+  flex: { flex: 1 },
+  sheetNote: { marginBottom: 6 },
+  pinRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, marginHorizontal: -SIDE, paddingRight: SIDE },
+  pinPressed: { backgroundColor: color.fill },
   pickHeader: { height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: SIDE - 8 },
   pickSide: { minWidth: 96, minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
   pickRight: { alignItems: 'flex-end' },

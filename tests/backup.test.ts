@@ -202,7 +202,7 @@ test('notes and folders travel in the backup; broken ones are left out; old back
           tags: '',
           checks: 0,
           checked: 0,
-          pinFolder: true,
+          pinnedIn: ['p'],
           pinHome: false,
           createdAt: 5,
           updatedAt: 6,
@@ -219,6 +219,10 @@ test('notes and folders travel in the backup; broken ones are left out; old back
   assert.deepEqual(parsed.data.notes, data.notes);
   assert.equal(parsed.skipped, 1);
   assert.equal(countsLine(parsed.data), '1 alarm · 1 reminder · 1 tag · 1 note · 1 folder');
+  // Backups from before Update 22 marked a note pinned in its own folder.
+  const legacy = text.replace('"pinnedIn":["p"]', '"pinFolder":true');
+  const fromLegacy = parseBackup(legacy);
+  assert.ok(fromLegacy.ok && fromLegacy.data.notes?.notes[0].pinnedIn[0] === 'p');
   const old = JSON.parse(makeBackup(sample(), NOW));
   old.version = 1;
   const parsedOld = parseBackup(JSON.stringify(old));

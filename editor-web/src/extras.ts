@@ -10,6 +10,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { EditorView } from '@tiptap/pm/view';
 
 import type { CelMessage } from '../../src/notes/editor/protocol';
+import { startReading } from './read';
 
 // ── Folding under headings ──────────────────────────────────────────────────
 
@@ -194,12 +195,26 @@ type MenuItem = { label: string; icon?: string; text?: string };
 const ICON = (path: string) =>
   `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 
+// Cut, Copy, Paste and Select all use the usual signs: scissors, two sheets, a clipboard (with a T
+// for words only, no formatting) and a dashed box.
+const CLIPBOARD = '<path d="M9 4.5H7.5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-12a2 2 0 0 0-2-2H15"/><rect x="9" y="3" width="6" height="3.2" rx="1"/>';
 const ITEMS: Record<string, MenuItem> = {
-  cut: { label: 'Cut', text: 'Cut' },
-  copy: { label: 'Copy', text: 'Copy' },
-  paste: { label: 'Paste', text: 'Paste' },
-  pastePlain: { label: 'Paste without formatting', text: 'Paste plain' },
-  selectAll: { label: 'Select all', text: 'Select all' },
+  cut: {
+    label: 'Cut',
+    icon: ICON('<circle cx="6" cy="6.5" r="2.6"/><circle cx="6" cy="17.5" r="2.6"/><path d="M8.3 8.1L20 18.5M8.3 15.9L20 5.5"/>'),
+  },
+  copy: {
+    label: 'Copy',
+    icon: ICON(
+      '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>',
+    ),
+  },
+  paste: { label: 'Paste', icon: ICON(CLIPBOARD) },
+  pastePlain: { label: 'Paste without formatting', icon: ICON(`${CLIPBOARD}<path d="M9.5 10.5h5M12 10.5V17"/>`) },
+  selectAll: {
+    label: 'Select all',
+    icon: ICON('<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 2.4"/><rect x="9" y="9" width="6" height="6" rx="1"/>'),
+  },
   bold: { label: 'Bold', icon: '<b class="glyph">B</b>' },
   italic: { label: 'Italic', icon: '<i class="glyph serif">I</i>' },
   underline: { label: 'Underline', icon: '<u class="glyph">U</u>' },
@@ -238,10 +253,12 @@ function buildMenu(rows: string[][], label: string, onPress: (key: string) => vo
   for (const row of rows) {
     const line = document.createElement('div');
     line.className = 'sel-row';
-    for (const key of row) {
+    for (const [at, key] of row.entries()) {
       if (key === '|') {
         const sep = document.createElement('span');
         sep.className = 'sel-sep';
+        // A divider that only stands before Read at the end of its row goes with it.
+        if (row[at + 1] === 'read' && at + 2 === row.length) sep.dataset.notInQuick = '';
         line.append(sep);
         continue;
       }
@@ -250,6 +267,8 @@ function buildMenu(rows: string[][], label: string, onPress: (key: string) => vo
       b.type = 'button';
       b.className = item.text ? 'sel-btn text' : 'sel-btn';
       b.setAttribute('aria-label', item.label);
+      // The quick card has no Read aloud: it is for jotting; a note reads aloud from its own page.
+      if (key === 'read') b.dataset.notInQuick = '';
       if (item.text) b.textContent = item.text;
       else b.innerHTML = item.icon ?? '';
       // A finger that slid away (scrolling) doesn't press the button.
@@ -394,13 +413,11 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
             hideAll();
             return;
           }
-          case 'read': {
-            // From the selection (or caret) to the end of the note, one block per line.
-            const text = doc.textBetween(from, doc.content.size, '\n', '\n');
-            if (text.trim()) post({ type: 'cel-read', payload: text });
+          case 'read':
+            // From the selection (or caret) to the end of the note.
             hideAll();
+            startReading(ed, false, post);
             return;
-          }
           case 'ask': {
             const text = doc.textBetween(from, to, '\n', '\n').trim();
             if (text) post({ type: 'cel-ask', payload: text.slice(0, 20000) });

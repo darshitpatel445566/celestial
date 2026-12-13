@@ -193,6 +193,10 @@ export function NewFolderSheet({
   const [name, setName] = useState(initial);
   const [pickedColor, setPickedColor] = useState(suggested);
   const [dragging, setDragging] = useState(false);
+  // A new folder can go at the top level or inside any folder with room for one more level.
+  const making = initialColor === undefined;
+  const [where, setWhere] = useState<string | null>(parent ?? null);
+  const [choosingWhere, setChoosingWhere] = useState(false);
   // Fresh each time it opens.
   const [shown, setShown] = useState(visible);
   if (visible !== shown) {
@@ -200,9 +204,17 @@ export function NewFolderSheet({
     if (visible) {
       setName(initial);
       setPickedColor(suggested);
+      setWhere(parent ?? null);
+      setChoosingWhere(false);
     }
   }
-  const inside = parent && parent !== 'inbox' && depthOf(folders, parent) < MAX_FOLDER_DEPTH ? parent : null;
+  const canHold = (id: string) => id !== 'inbox' && depthOf(folders, id) < MAX_FOLDER_DEPTH;
+  const inside = where && canHold(where) ? where : null;
+  const places = useMemo(
+    () => folderTree(folders).filter((l) => l.folder.kind !== 'inbox' && canHold(l.folder.id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [folders]
+  );
   const clean = name.trim();
   const taken = folders.some(
     (f) => (f.parentId ?? null) === inside && f.name.trim().toLowerCase() === clean.toLowerCase()
@@ -242,7 +254,59 @@ export function NewFolderSheet({
           </Pressable>
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" bounces={false} scrollEnabled={!dragging}>
-          {inside ? (
+          {making ? (
+            <>
+              <Pressable
+                onPress={() => setChoosingWhere((c) => !c)}
+                style={({ pressed }) => [s.whereRow, pressed && s.pressedRow]}
+                accessibilityRole="button"
+                accessibilityLabel={`Where: ${inside ? folderPath(folders, inside) : 'top level'}. Change`}>
+                <T v="sub" c={color.ink2}>
+                  In
+                </T>
+                <T v="body" numberOfLines={1} style={s.flex}>
+                  {inside ? folderPath(folders, inside) : 'Notes (top level)'}
+                </T>
+                <Icon name={choosingWhere ? 'chevron-up' : 'chevron-down'} size={22} c={color.ink2} />
+              </Pressable>
+              {choosingWhere ? (
+                <View style={s.places}>
+                  {[null, ...places.map((l) => l.folder.id)].map((id) => {
+                    const line = id ? places.find((l) => l.folder.id === id) : undefined;
+                    const chosen = (inside ?? null) === id;
+                    return (
+                      <Pressable
+                        key={id ?? 'top'}
+                        onPress={() => {
+                          tick();
+                          setWhere(id);
+                          setChoosingWhere(false);
+                          // Back to typing the name.
+                          input.current?.focus();
+                        }}
+                        style={({ pressed }) => [
+                          s.place,
+                          { paddingLeft: SIDE + (line ? line.depth * 18 : 0) },
+                          pressed && s.pressedRow,
+                        ]}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: chosen }}>
+                        <Icon
+                          name={line ? folderIcon(line.folder) : 'notebook-outline'}
+                          size={20}
+                          c={line ? folderTint(line.folder) : color.ink2}
+                        />
+                        <T v="body" numberOfLines={1} style={s.flex}>
+                          {line ? line.folder.name : 'Notes (top level)'}
+                        </T>
+                        {chosen ? <Icon name="check" size={20} c={GOLD_TEXT} /> : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </>
+          ) : inside ? (
             <T v="foot" c={color.ink2} style={s.where}>
               Inside {folderPath(folders, inside)}
             </T>
@@ -344,6 +408,10 @@ const s = StyleSheet.create({
   pressed: { backgroundColor: color.fill },
   none: { paddingHorizontal: SIDE, paddingVertical: 14 },
   where: { paddingHorizontal: SIDE, paddingTop: 10 },
+  whereRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: SIDE },
+  pressedRow: { backgroundColor: color.fill },
+  places: { borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: color.line },
+  place: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingRight: SIDE },
   nameRow: {
     flexDirection: 'row',
     alignItems: 'center',

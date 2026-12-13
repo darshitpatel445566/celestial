@@ -627,3 +627,24 @@ html.quick .chip-row {
 html.quick .ProseMirror .note-title {
   padding-right: 40px;
 }
+
+/* The quick card's menus leave out Read aloud (and the divider before it). */
+html.quick [data-not-in-quick] {
+  display: none;
+}
+
+/* ── Read aloud: the sentence being said, and the word ──────────────────────── */
+.ProseMirror .read-sentence {
+  background: rgba(255, 201, 61, 0.22);
+  border-radius: 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.ProseMirror .read-word {
+  background: rgba(255, 201, 61, 0.7);
+  border-radius: 3px;
+}
+/* Room under the last line, so it can scroll above the reading bar. */
+.page.reading {
+  padding-bottom: 180px;
+}

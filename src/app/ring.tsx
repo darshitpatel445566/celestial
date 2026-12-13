@@ -37,6 +37,7 @@ import { useStore, useUi } from '../lib/store';
 import type { Item, Line } from '../lib/types';
 import { MissionRunner } from '../missions/Missions';
 import { Icon, MISSION_ICONS, type IconName } from '../ui/Icon';
+import { stopReading } from '../ui/ReadAloud';
 import { SlideToConfirm } from '../ui/SlideToConfirm';
 import { T } from '../ui/Text';
 import { color, font } from '../ui/theme';
@@ -173,6 +174,11 @@ export default function RingScreen() {
     releaseLockScreen(true);
     if (router.canGoBack()) router.back();
     else router.replace('/');
+  }, []);
+
+  // An alarm outranks Read aloud: reading stops when it rings.
+  useEffect(() => {
+    stopReading();
   }, []);
 
   // Nothing ringing: go home (back to the tabs when they're underneath, so they stay as they were).

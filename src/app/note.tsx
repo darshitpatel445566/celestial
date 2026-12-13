@@ -50,6 +50,7 @@ import {
 import { changeNotes, notesChanged, notesDb, useNotesQuery } from '../notes/store';
 import { Icon } from '../ui/Icon';
 import { PopupMenu, useAnchor } from '../ui/popups';
+import { hideReadingBar, onReading, readAloud, readingNow, stopReading, useIsReading, useReadingBarSpace } from '../ui/ReadAloud';
 import { T } from '../ui/Text';
 import { color, font, SIDE } from '../ui/theme';
 
@@ -275,6 +276,11 @@ function NoteEditing({
         done();
         handleSharedMessage(m, editor);
         return;
+      case 'cel-read':
+        // Read aloud from the page's menu or the ⋯ menu: this note's lines, highlighted as they're said.
+        done();
+        readAloud({ noteId: id, ...m.payload });
+        return;
       default:
         handleSharedMessage(m, editor);
     }
@@ -284,6 +290,22 @@ function NoteEditing({
     onMessageRef.current = onMessage;
   });
   useEffect(() => listenToNote(editor, (m) => onMessageRef.current(m)), [editor]);
+
+  // Read aloud: the words being said light up in this note, and stay lit when it is opened again.
+  const beingRead = useIsReading(id);
+  useEffect(() => {
+    if (!state.isReady) return;
+    const now = readingNow();
+    if (now && now.noteId === id) {
+      const mark = now.mark ?? { block: 0, sentence: [0, 0] as [number, number] };
+      editor.cel({ cmd: 'readResume', start: now.start, ...mark });
+    }
+    return onReading((e) => {
+      if (e.noteId !== id) return;
+      if (e.kind === 'mark') editor.cel({ cmd: 'readMark', ...e.mark });
+      else editor.cel({ cmd: 'readEnd' });
+    });
+  }, [state.isReady, editor, id]);
 
   /** Leaving: the last words are saved; an empty note disappears; a new one says where it went. */
   const finish = async () => {
@@ -381,9 +403,9 @@ function NoteEditing({
     showToast(isNew ? `This note now saves to ${label(fid)}.` : `Moved to ${label(fid)}`, undefined, 'folder-outline');
   };
 
-  const makeFolder = async (name: string, folderColor: string) => {
+  const makeFolder = async (name: string, parent: string | null, folderColor: string) => {
     setNaming(false);
-    const f = await changeNotes((db) => createFolder(db, name, null, uuid(), { color: folderColor }));
+    const f = await changeNotes((db) => createFolder(db, name, parent, uuid(), { color: folderColor }));
     rememberFolder(f.id);
     await moveTo(f.id);
   };
@@ -474,6 +496,12 @@ function NoteEditing({
 
   const typing = !readOnly && (!!state.isFocused || panel);
   const keyboardUp = overlap > 0 && !panel;
+  // The Read aloud bar steps aside while typing (the bar and keyboard need the bottom).
+  useEffect(() => {
+    hideReadingBar(typing);
+    return () => hideReadingBar(false);
+  }, [typing]);
+  const barSpace = useReadingBarSpace();
   const panelHeight = Math.max(240, lastKeyboardHeight() - insets.bottom);
 
   return (
@@ -543,7 +571,7 @@ function NoteEditing({
         />
       ) : (
         <ReadButtons
-          bottom={insets.bottom + 16}
+          bottom={insets.bottom + 16 + barSpace}
           onShare={share}
           plus={<NotePlusButton onPress={() => setPlusOpen(true)} style={s.readPlus} />}
         />
@@ -566,12 +594,19 @@ function NoteEditing({
         plain
         width={230}
         options={[
+          beingRead
+            ? { key: 'read', label: 'Stop reading', icon: 'stop-circle-outline' }
+            : { key: 'read', label: 'Read aloud', icon: 'volume-high' },
           { key: 'move', label: 'Move to folder', icon: 'folder-move-outline' },
           { key: 'share', label: 'Share', icon: 'share-variant-outline' },
           { key: 'delete', label: 'Delete', icon: 'delete-outline', danger: true, dividerBefore: true },
         ]}
         onSelect={(k) => {
-          if (k === 'move') openMove();
+          if (k === 'read') {
+            // The whole note, from its title.
+            if (beingRead) stopReading();
+            else editor.cel({ cmd: 'read', all: true });
+          } else if (k === 'move') openMove();
           else if (k === 'share') share();
           else del();
         }}
@@ -592,12 +627,12 @@ function NoteEditing({
       <NewFolderSheet
         visible={naming}
         folders={folders}
-        onCreate={(name, _parent, folderColor) => makeFolder(name, folderColor)}
+        onCreate={makeFolder}
         onClose={() => setNaming(false)}
       />
       <NotePlusMenu
         visible={plusOpen}
-        bottom={typing ? (keyboardUp ? overlap : insets.bottom) + BAR_H + 8 : insets.bottom + 16 + 52 + 10}
+        bottom={typing ? (keyboardUp ? overlap : insets.bottom) + BAR_H + 8 : insets.bottom + 16 + 52 + 10 + barSpace}
         onPick={pickPlus}
         onClose={() => setPlusOpen(false)}
       />

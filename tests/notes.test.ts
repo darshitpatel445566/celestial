@@ -46,7 +46,9 @@ import {
   saveNote,
   listTagged,
   listTags,
+  moveNotes,
   pinNotes,
+  searchAll,
   setFavourite,
   tagsOf,
   trashNotes,
@@ -179,16 +181,66 @@ async function main() {
     const db = nodeDb();
     await migrate(db, NOW);
     for (const id of ['a', 'b', 'c']) await createNote(db, { id, folderId: INBOX_ID, font: 'sans', ...draft(id) }, NOW);
-    await pinNotes(db, ['a', 'b'], 'folder', true);
+    await pinNotes(db, ['a', 'b'], INBOX_ID, true);
     await pinNotes(db, ['b'], 'home', true);
     const notes = await listNotes(db, [INBOX_ID]);
-    const pinned = (id: string) => notes.find((n) => n.id === id)!;
-    assert.deepEqual([pinned('a').pinFolder, pinned('b').pinFolder, pinned('c').pinFolder], [true, true, false]);
+    const pinned = (id: string) => notes.find((n) => n.id === id)!.pinnedIn.includes(INBOX_ID);
+    assert.deepEqual([pinned('a'), pinned('b'), pinned('c')], [true, true, false]);
     assert.deepEqual((await listPinnedHome(db)).map((n) => n.id), ['b']);
-    await pinNotes(db, ['a', 'b'], 'folder', false);
-    assert.ok((await listNotes(db, [INBOX_ID])).every((n) => !n.pinFolder));
+    await pinNotes(db, ['a', 'b'], INBOX_ID, false);
+    assert.ok((await listNotes(db, [INBOX_ID])).every((n) => n.pinnedIn.length === 0));
     await pinNotes(db, [], 'home', false);
     assert.deepEqual((await listPinnedHome(db)).map((n) => n.id), ['b']);
+  });
+
+  await test('organise: a note in a subfolder pins in its folder and the ones above; moving drops pins that no longer apply', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    await createFolder(db, 'Philosophy', null, 'phil', { now: NOW });
+    await createFolder(db, 'Stoicism', 'phil', 'stoic', { now: NOW });
+    await createFolder(db, 'Mill', null, 'mill', { now: NOW });
+    await createNote(db, { id: 'm', folderId: 'stoic', font: 'sans', ...draft('m') }, NOW);
+    await pinNotes(db, ['m'], 'phil', true);
+    await pinNotes(db, ['m'], 'stoic', true);
+    await pinNotes(db, ['m'], 'mill', true); // not where it lives: ignored
+    const pins = async () => (await listNotes(db, ['phil', 'stoic', 'mill']))[0]?.pinnedIn.sort() ?? [];
+    assert.deepEqual(await pins(), ['phil', 'stoic']);
+    await pinNotes(db, ['m'], 'stoic', false);
+    assert.deepEqual(await pins(), ['phil']);
+    await pinNotes(db, ['m'], 'stoic', true);
+    await moveNotes(db, ['m'], 'phil');
+    assert.deepEqual(await pins(), ['phil']);
+    await moveNotes(db, ['m'], 'mill');
+    assert.deepEqual(await pins(), []);
+  });
+
+  await test('organise: pins made before Update 22 carry over', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    await createNote(db, { id: 'old', folderId: INBOX_ID, font: 'sans', ...draft('old') }, NOW);
+    await db.exec('DROP TABLE note_pins');
+    await db.run('UPDATE notes SET pin_folder = 1');
+    await db.exec('PRAGMA user_version = 1');
+    await migrate(db, NOW);
+    assert.deepEqual((await listNotes(db, [INBOX_ID]))[0].pinnedIn, [INBOX_ID]);
+  });
+
+  await test('search: word starts in notes, folder and tag names; deleted notes left out', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    await createFolder(db, 'Habit lab', null, 'hl', { now: NOW });
+    const note = (id: string, title: string, text: string) =>
+      createNote(db, { id, folderId: INBOX_ID, font: 'sans', title, html: '', text, checks: 0, checked: 0 }, NOW);
+    await note('n1', 'Morning plan', 'Walk at six #habits');
+    await note('n2', 'Broker call', 'Paddy rates for the mill');
+    await note('n3', 'Old', 'habitual stuff');
+    await trashNotes(db, ['n3'], NOW);
+    const found = await searchAll(db, 'hab');
+    assert.deepEqual(found.notes.map((n) => n.id), ['n1']);
+    assert.deepEqual(found.folders.map((f) => f.id), ['hl']);
+    assert.deepEqual(found.tags, ['habits']);
+    assert.deepEqual((await searchAll(db, 'paddy MILL')).notes.map((n) => n.id), ['n2']);
+    assert.deepEqual((await searchAll(db, '   ')).notes, []);
   });
 
   await test('organise: favourite folders keep the order they were added in; Inbox is never one', async () => {
@@ -318,7 +370,7 @@ async function main() {
       tags: '',
       checks: 0,
       checked: 0,
-      pinFolder: pin,
+      pinnedIn: pin ? [INBOX_ID] : [],
       pinHome: false,
       createdAt: at.getTime(),
       updatedAt: at.getTime(),
@@ -333,7 +385,7 @@ async function main() {
       n('oct', new Date(2026, 9, 2, 9)),
       n('old', new Date(2025, 4, 2, 9)),
     ];
-    const folder = sectionsOf(notes, { now, pinned: (x) => x.pinFolder });
+    const folder = sectionsOf(notes, { now, pinned: (x) => x.pinnedIn.length > 0 });
     assert.deepEqual(
       folder.map((s) => `${s.title}:${s.notes.map((x) => x.id).join(',')}`),
       ['Pinned:pinned', 'Today:today', 'Yesterday:yday', 'Previous 7 days:thu', 'Previous 30 days:nov20', 'October:oct', '2025:old']

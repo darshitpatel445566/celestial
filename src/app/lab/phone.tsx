@@ -1,5 +1,6 @@
 import { setStringAsync, StringFormat } from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
+import { File } from 'expo-file-system';
 import {
   RecordingPresets,
   requestRecordingPermissionsAsync,
@@ -28,7 +29,7 @@ import { T } from '../../ui/Text';
 import { color, SIDE } from '../../ui/theme';
 
 const SAMPLE_READ =
-  'This is Celestial reading aloud.\nKal subah milte hain, phir baat karte hain.\nमुझे कल ऑफिस जाना है।\nTap the speed to change it, or pause and go on.';
+  'This is Celestial reading aloud. Each sentence is read on its own.\nKal subah milte hain, phir baat karte hain.\nमुझे कल ऑफिस जाना है।\nPick a speed on the bar below, or pause and go on.';
 
 const SAMPLE_HTML =
   '<p><b>Bold words</b>, <i>slanted words</i> and a <a href="https://example.com">link</a>.</p><ul><li>First point</li><li>Second point</li></ul>';
@@ -46,6 +47,7 @@ export default function PhoneFeatures() {
   const [photo, setPhoto] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [file, setFile] = useState('');
+  const [picked, setPicked] = useState<{ uri: string; type: string } | null>(null);
   const [pdf, setPdf] = useState('');
   const [copied, setCopied] = useState('');
 
@@ -83,7 +85,8 @@ export default function PhoneFeatures() {
           return;
         }
       }
-      const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8 };
+      // After choosing, the phone's crop screen opens (free shape; rotate too).
+      const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8, allowsEditing: true };
       const r = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
       if (r.canceled || !r.assets[0]) {
         setPhoto('Closed without a photo.');
@@ -107,9 +110,21 @@ export default function PhoneFeatures() {
       }
       const a = r.assets[0];
       setFile(`${a.name}${a.size ? `, ${Math.round(a.size / 1024)} KB` : ''}.`);
+      setPicked({ uri: a.uri, type: a.mimeType ?? 'application/octet-stream' });
     } catch (e) {
       logProblem('Trying files', e);
       setFile(`Didn’t work: ${why(e)}`);
+    }
+  };
+
+  /** Opens the picked file in the phone's own app for it (a PDF viewer, Photos, Docs…). */
+  const openFile = async () => {
+    if (!picked) return;
+    try {
+      await new File(picked.uri).preview({ mimeType: picked.type });
+    } catch (e) {
+      logProblem('Opening a picked file', e);
+      setFile(`Couldn’t open it: ${why(e)}`);
     }
   };
 
@@ -198,7 +213,10 @@ export default function PhoneFeatures() {
         </Part>
 
         <Part icon="file-outline" title="Files and PDFs" note="Pick any file from the phone or Google Drive.">
-          <Button label="Pick a file" kind="secondary" onPress={doFile} />
+          <View style={s.pair}>
+            <Button label="Pick a file" kind="secondary" onPress={doFile} style={s.flex} />
+            <Button label="Open it" kind="secondary" disabled={!picked} onPress={openFile} style={s.flex} />
+          </View>
           <Result text={file} />
         </Part>
 
@@ -227,7 +245,14 @@ export default function PhoneFeatures() {
           <Result text={voice} />
         </Part>
 
-        <Part icon="file-pdf-box" title="Make a PDF" note="Turns a page into a PDF and opens the share sheet.">
+        <Part
+          icon="file-pdf-box"
+          title="Scan to PDF"
+          note="Pages from the camera or photos; reorder, delete, filter, then name, save, share. Also in the + menu.">
+          <Button label="Scan to PDF" kind="secondary" onPress={() => router.push('/pdf')} />
+        </Part>
+
+        <Part icon="file-document-outline" title="A note as a PDF" note="Turns text into a PDF and opens the share sheet.">
           <Button label="Make a PDF" kind="secondary" onPress={doPdf} />
           <Result text={pdf} />
         </Part>
@@ -238,7 +263,11 @@ export default function PhoneFeatures() {
         </Part>
 
         <Part icon="volume-high" title="Read aloud" note="English, Hinglish and Hindi lines, each in its own voice.">
-          <Button label="Read a sample" kind="secondary" onPress={() => readAloud(SAMPLE_READ)} />
+          <Button
+            label="Read a sample"
+            kind="secondary"
+            onPress={() => readAloud({ noteId: null, start: 0, blocks: SAMPLE_READ.split('\n') })}
+          />
         </Part>
 
         <Part icon="content-paste" title="Paste with formatting" note="Copies formatted words to try Paste in a note.">

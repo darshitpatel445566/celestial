@@ -2,32 +2,66 @@ package expo.modules.celestialscan
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.content.IntentSender
 import android.net.Uri
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult.Companion.ACTION_INTENT_SENDER_REQUEST
+import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult.Companion.EXTRA_INTENT_SENDER_REQUEST
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import expo.modules.kotlin.Promise
-import expo.modules.kotlin.exception.Exceptions
-import expo.modules.kotlin.functions.Queues
+import expo.modules.kotlin.activityresult.AppContextActivityResultContract
+import expo.modules.kotlin.activityresult.AppContextActivityResultLauncher
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
+import java.io.Serializable
 
-private const val SCAN_REQUEST = 4417
+class ScanInput : Serializable
+
+class ScanOutcome(val finished: Boolean, val result: GmsDocumentScanningResult?)
+
+/**
+ * Opens Google's scanner screen through the app's activity-result registry, the same way Expo's
+ * own camera module does (an IntentSender wrapped in an IntentSenderRequest).
+ */
+class ScanContract(private val sender: () -> IntentSender?) : AppContextActivityResultContract<ScanInput, ScanOutcome> {
+  override fun createIntent(context: Context, input: ScanInput): Intent {
+    val ready = sender() ?: throw IllegalStateException("The scanner wasn't ready to open")
+    val request = IntentSenderRequest.Builder(ready).build()
+    return Intent(ACTION_INTENT_SENDER_REQUEST).putExtra(EXTRA_INTENT_SENDER_REQUEST, request)
+  }
+
+  override fun parseResult(input: ScanInput, resultCode: Int, intent: Intent?): ScanOutcome {
+    if (resultCode != Activity.RESULT_OK) return ScanOutcome(false, null)
+    return ScanOutcome(true, GmsDocumentScanningResult.fromActivityResultIntent(intent))
+  }
+}
 
 /**
  * Scans paper with Google's document scanner (from Google Play services): it finds the page's
- * edges, straightens and cleans it, and can take several pages. The pages come back as JPEG files
- * and one PDF, copied into Celestial's own cache so JavaScript can keep or move them.
+ * edges, straightens and cleans it, takes several pages (or picks them from photos), and lets the
+ * person reorder, delete, crop, rotate and filter them. The pages come back as JPEG files and one
+ * PDF, copied into Celestial's own cache so JavaScript can keep or move them.
  */
 class CelestialScanModule : Module() {
-  private val context: Context
-    get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
-
+  private var sender: IntentSender? = null
   private var pending: Promise? = null
+  private lateinit var launcher: AppContextActivityResultLauncher<ScanInput, ScanOutcome>
 
   override fun definition() = ModuleDefinition {
     Name("CelestialScan")
+
+    RegisterActivityContracts {
+      launcher = registerForActivityResult(ScanContract { sender }) { _, _ ->
+        // Android rebuilt Celestial's screen while the scanner was open: that scan is lost.
+        sender = null
+        pending?.reject("ERR_SCAN_LOST", "Celestial restarted while the scanner was open. Please scan again.", null)
+        pending = null
+      }
+    }
 
     // Resolves { pages, pdf, pageCount }, or null when the person backs out.
     AsyncFunction("scan") { pageLimit: Int, fromGallery: Boolean, promise: Promise ->
@@ -40,64 +74,81 @@ class CelestialScanModule : Module() {
         promise.reject("ERR_SCAN_NO_SCREEN", "Celestial isn't on screen", null)
         return@AsyncFunction
       }
-      val options = GmsDocumentScannerOptions.Builder()
-        .setGalleryImportAllowed(fromGallery)
-        .setPageLimit(pageLimit.coerceIn(1, 50))
-        .setResultFormats(
-          GmsDocumentScannerOptions.RESULT_FORMAT_JPEG,
-          GmsDocumentScannerOptions.RESULT_FORMAT_PDF
-        )
-        .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
-        .build()
       pending = promise
-      GmsDocumentScanning.getClient(options)
-        .getStartScanIntent(activity)
-        .addOnSuccessListener { sender ->
-          try {
-            activity.startIntentSenderForResult(sender, SCAN_REQUEST, null, 0, 0, 0)
-          } catch (e: Exception) {
-            pending = null
-            promise.reject("ERR_SCAN_START", e.message ?: "The scanner didn't open", e)
+      try {
+        val options = GmsDocumentScannerOptions.Builder()
+          .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+          .setGalleryImportAllowed(fromGallery)
+          .setPageLimit(pageLimit.coerceIn(1, 50))
+          .setResultFormats(
+            GmsDocumentScannerOptions.RESULT_FORMAT_JPEG,
+            GmsDocumentScannerOptions.RESULT_FORMAT_PDF
+          )
+          .build()
+        GmsDocumentScanning.getClient(options)
+          .getStartScanIntent(activity)
+          .addOnSuccessListener { intentSender ->
+            try {
+              sender = intentSender
+              launcher.launch(ScanInput()) { outcome -> finish(outcome) }
+            } catch (e: Throwable) {
+              fail("ERR_SCAN_START", "The scanner didn't open", e)
+            }
           }
-        }
-        .addOnFailureListener { e ->
-          pending = null
-          promise.reject("ERR_SCAN_UNAVAILABLE", e.message ?: "The scanner isn't available on this phone", e)
-        }
+          .addOnFailureListener { e ->
+            fail("ERR_SCAN_UNAVAILABLE", "The scanner isn't available on this phone", e)
+          }
+      } catch (e: Throwable) {
+        fail("ERR_SCAN_START", "The scanner didn't open", e)
+      }
       Unit
-    }.runOnQueue(Queues.MAIN)
+    }
+  }
 
-    OnActivityResult { _, payload ->
-      if (payload.requestCode != SCAN_REQUEST) return@OnActivityResult
-      val promise = pending ?: return@OnActivityResult
+  /** Rejects with what went wrong in full (the kind of error, its message and where), for the problem log. */
+  private fun fail(code: String, what: String, e: Throwable) {
+    sender = null
+    val promise = pending ?: return
+    pending = null
+    val where = e.stackTrace.take(6).joinToString(" ← ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+    promise.reject(code, "$what: ${e.javaClass.simpleName}${e.message?.let { " ($it)" } ?: ""} at $where", e)
+  }
+
+  private fun finish(outcome: ScanOutcome) {
+    sender = null
+    val promise = pending ?: return
+    val result = outcome.result
+    if (!outcome.finished || result == null) {
       pending = null
-      if (payload.resultCode != Activity.RESULT_OK) {
-        promise.resolve()
-        return@OnActivityResult
-      }
-      val result = GmsDocumentScanningResult.fromActivityResultIntent(payload.data)
-      if (result == null) {
-        promise.resolve()
-        return@OnActivityResult
-      }
+      promise.resolve(null)
+      return
+    }
+    val context = appContext.reactContext
+    if (context == null) {
+      fail("ERR_SCAN_SAVE", "The scan couldn't be saved", IllegalStateException("Celestial was closed"))
+      return
+    }
+    // Copying a few photos takes a moment: not on the screen's thread.
+    Thread {
       try {
         val dir = File(context.cacheDir, "scans/${System.currentTimeMillis()}")
         dir.mkdirs()
         val pages = result.pages.orEmpty().mapIndexed { i, page ->
-          saveCopy(page.imageUri, File(dir, "page-${i + 1}.jpg"))
+          saveCopy(context, page.imageUri, File(dir, "page-${i + 1}.jpg"))
         }
         val pdf = result.pdf
-        val pdfPath = if (pdf != null) saveCopy(pdf.uri, File(dir, "scan.pdf")) else null
+        val pdfPath = if (pdf != null) saveCopy(context, pdf.uri, File(dir, "scan.pdf")) else null
         val pageCount = pdf?.pageCount ?: pages.size
+        pending = null
         promise.resolve(mapOf("pages" to pages, "pdf" to pdfPath, "pageCount" to pageCount))
-      } catch (e: Exception) {
-        promise.reject("ERR_SCAN_SAVE", e.message ?: "The scan couldn't be saved", e)
+      } catch (e: Throwable) {
+        fail("ERR_SCAN_SAVE", "The scan couldn't be saved", e)
       }
-    }
+    }.start()
   }
 
   /** Copies a scanner file into our cache and returns its file:// address. */
-  private fun saveCopy(from: Uri, to: File): String {
+  private fun saveCopy(context: Context, from: Uri, to: File): String {
     val input = context.contentResolver.openInputStream(from)
       ?: throw IllegalStateException("Couldn't read the scan")
     input.use { source -> to.outputStream().use { target -> source.copyTo(target) } }

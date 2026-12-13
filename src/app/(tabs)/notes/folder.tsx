@@ -45,7 +45,7 @@ export default function FolderScreen() {
     [folders, id]
   );
   const sections = useMemo(
-    () => sectionsOf(data?.notes ?? [], { byDay: isInbox, pinned: (n) => n.pinFolder && n.folderId === id }),
+    () => sectionsOf(data?.notes ?? [], { byDay: isInbox, pinned: (n) => n.pinnedIn.includes(id) }),
     [data, isInbox, id]
   );
   const count = data?.notes.length ?? 0;

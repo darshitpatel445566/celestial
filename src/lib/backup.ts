@@ -235,7 +235,11 @@ export function normalizeNotes(v: unknown): { notes: NotesBackup; skipped: numbe
       tags: isStr(n.tags) ? n.tags : '',
       checks: isNum(n.checks) ? Math.max(0, Math.round(n.checks)) : 0,
       checked: isNum(n.checked) ? Math.max(0, Math.round(n.checked)) : 0,
-      pinFolder: n.pinFolder === true,
+      pinnedIn: Array.isArray(n.pinnedIn)
+        ? n.pinnedIn.filter(isStr)
+        : n.pinFolder === true
+          ? [n.folderId]
+          : [],
       pinHome: n.pinHome === true,
       createdAt: isNum(n.createdAt) ? n.createdAt : n.updatedAt,
       updatedAt: n.updatedAt,

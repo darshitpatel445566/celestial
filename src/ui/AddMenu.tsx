@@ -1,15 +1,20 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 
 import { bump, tick } from '../lib/haptics';
 import { Icon, type IconName } from './Icon';
+import { useReadingBarSpace } from './ReadAloud';
 import { T } from './Text';
 import { color } from './theme';
 
 export type AddChoice = 'note' | 'reminder' | 'alarm';
 
-type Row = { key: AddChoice; label: string; sub: string; icon: IconName; iconColor: string; bg: string };
+/** Scan to PDF opens its own screen, so the pages that show the + don't handle it. */
+type Choice = AddChoice | 'pdf';
+
+type Row = { key: Choice; label: string; sub: string; icon: IconName; iconColor: string; bg: string };
 
 /** Where a new note will land, shown under "Note". */
 function rows(noteFolder: string): Row[] {
@@ -24,6 +29,14 @@ function rows(noteFolder: string): Row[] {
       bg: color.blueSoft,
     },
     { key: 'alarm', label: 'Alarm', sub: 'Always rings, even on silent', icon: 'alarm', iconColor: color.ink, bg: color.fill },
+    {
+      key: 'pdf',
+      label: 'Scan to PDF',
+      sub: 'From the camera or photos',
+      icon: 'file-pdf-box',
+      iconColor: color.ink,
+      bg: color.fill,
+    },
   ];
 }
 
@@ -40,7 +53,7 @@ export function AddChoices({
   /** Distance of the card's bottom edge from the screen's bottom */
   bottom: number;
   noteFolder: string;
-  onPick: (choice: AddChoice) => void;
+  onPick: (choice: Choice) => void;
   onClose: () => void;
   /** Drawn on top of the dimmed screen, e.g. the + button turned into × */
   children?: React.ReactNode;
@@ -91,9 +104,11 @@ export function AddButton({
   onPick: (choice: AddChoice) => void;
 }) {
   const [open, setOpen] = useState(false);
+  // Above the Read aloud bar while something is being read.
+  const lifted = bottom + useReadingBarSpace();
   const button = (isOpen: boolean) => (
     <Plus
-      bottom={bottom}
+      bottom={lifted}
       open={isOpen}
       onPress={() => {
         bump();
@@ -104,7 +119,12 @@ export function AddButton({
   return (
     <>
       {button(false)}
-      <AddChoices visible={open} bottom={bottom + 72} noteFolder={noteFolder} onPick={onPick} onClose={() => setOpen(false)}>
+      <AddChoices
+        visible={open}
+        bottom={lifted + 72}
+        noteFolder={noteFolder}
+        onPick={(c) => (c === 'pdf' ? router.push('/pdf') : onPick(c))}
+        onClose={() => setOpen(false)}>
         {button(true)}
       </AddChoices>
     </>

@@ -376,3 +376,37 @@ Settings.
   folders, tags and Recently deleted (not inside a note, where it would catch taps at the start of
   lines); with Android's swipe navigation the system keeps that edge for Back, so the button is the
   way in there.
+
+## His check of build 20 + Update 21 — built 13 Dec (APK, build 22 or later)
+Agreed 13 Dec (Read aloud keeps going when you leave the note; PDFs save to a phone folder or are
+shared, saving inside a note comes with attachments; Scan to PDF in the + menu; nested pins pick
+their folders from a list).
+- Text menu: Cut, Copy, Paste, Paste without formatting (clipboard with a T) and Select all (dashed
+  box) are icons now. The quick card's menus leave out Read aloud.
+- Read aloud v2: ⋯ → Read aloud reads the whole note (title first); the menu's speaker reads from the
+  words or caret to the end. One sentence at a time, the next handed over as one starts (no gaps).
+  The sentence being said is lit softly and the word strongly; the page keeps them about a third down
+  the screen. Touching or scrolling the note stops that; 4 quiet seconds later it goes back. The note
+  can't be edited while it is read; ✕ ends it. Leaving the note keeps it reading; opening the note
+  again shows the highlight where it is. A bar at the bottom (above the Alarms/Tasks/Notes bar on
+  those pages, which lifts the + and the quick-note pill): ⏯, speeds 0.75 1 1.25 1.5 2, ✕. It
+  steps aside while typing or with the keyboard up; an alarm ringing stops reading.
+  Page: `editor-web/src/read.ts` (commands `read`, `readMark`, `readResume`, `readEnd`; message
+  `cel-read {start, blocks}`). App: `src/lib/readAloud.ts` (sentences, and where each spoken
+  character is in its line), `src/ui/ReadAloud.tsx` (engine and bar).
+- Pins: a note in a subfolder can be pinned in its own folder and/or any folder above it (hold →
+  "Pin in folder…" lists them with a pin each; top-level notes still pin with one tap). Stored in
+  `note_pins` (database version 2; old pins carry over; moving a note drops pins in folders that no
+  longer hold it). Backups carry `pinnedIn`; older backups' `pinFolder` still restores.
+- Side panel: folders start closed every time the app starts and stay as you leave them while it
+  runs (the same on Notes home); Tags is a closed section; a search box at the top finds notes (word
+  starts in title, words and tags), folders and tags (attachments join in Stage 4; filters in 3c).
+- New folder asks where: "In Notes (top level)" or any folder with room for one more level; it
+  starts at the folder you are in.
+- Scanner rewritten the way Expo's own camera module opens Google's scanner (activity-result
+  registry); a failure now says what failed and where. Build 20's scan failed with a bare
+  NullPointerException when opening.
+- Scan to PDF (+ menu → Scan to PDF, `src/app/pdf.tsx`): the scanner takes pages from the camera or
+  photos; its last screen reorders, deletes, crops, turns and filters them. Then a name, Save to
+  phone (a folder chosen once, e.g. Documents; Change folder), Share (named copy) and Open.
+- Try phone features: crop after picking or taking a photo; Open for a picked file; Scan to PDF.

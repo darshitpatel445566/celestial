@@ -63,7 +63,8 @@ export function handleSharedMessage(m: CelMessage, editor: CelInstance): boolean
       openWebSearch(m.payload);
       return true;
     case 'cel-read':
-      readAloud(m.payload);
+      // The quick card (a note screen reads with its own id and highlight).
+      readAloud({ noteId: null, ...m.payload });
       return true;
     case 'cel-ask':
       openAskAi(m.payload);

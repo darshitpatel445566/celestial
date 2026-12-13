@@ -10,8 +10,9 @@ import { color, SIDE } from '../ui/theme';
 import { FavouriteTiles } from './FavouriteTiles';
 import { folderMenuOptions, useFolderActions, type FolderAction } from './folderActions';
 import { NewFolderSheet } from './FolderSheet';
-import { favouriteFolders, folderPath, folderTree, uuid } from './model';
+import { favouriteFolders, folderPath, uuid } from './model';
 import { NoteListRow, PickHeader, useNoteActions } from './noteActions';
+import { useOpenFolders, visibleTree } from './openFolders';
 import { folderIcon, FolderRow, folderTint, SectionLabel } from './rows';
 import { SidePanelButton } from './SidePanel';
 import { createFolder, folderCounts, listDeleted, listFolders, listPinnedHome, type Folder } from './sql';
@@ -45,7 +46,8 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
     deleted: (await listDeleted(db)).length,
     pinned: await listPinnedHome(db),
   }));
-  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const open = useOpenFolders((o) => o.folders);
+  const toggleFolder = useOpenFolders((o) => o.toggleFolder);
   const [naming, setNaming] = useState(false);
   // Holding a folder: its options pop up beside it.
   const hold = useAnchor<string>();
@@ -60,26 +62,11 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
   const heldFolder = heldId ? folders.find((f) => f.id === heldId) : undefined;
   const sums = useMemo(() => totals(folders, data?.counts ?? {}), [folders, data]);
   const openFolder = (f: Folder) => router.push({ pathname: '/notes/folder', params: { id: f.id, from: 'Notes' } });
-  // A subfolder shows while every folder above it is open.
-  const lines = useMemo(() => {
-    const tree = folderTree(folders);
-    const shown: typeof tree = [];
-    const hiddenUnder: (string | null)[] = [];
-    for (const l of tree) {
-      hiddenUnder.length = l.depth;
-      if (hiddenUnder.some(Boolean)) {
-        hiddenUnder.push(l.folder.id);
-        continue;
-      }
-      shown.push(l);
-      hiddenUnder.push(l.hasChildren && !open[l.folder.id] ? l.folder.id : null);
-    }
-    return shown;
-  }, [folders, open]);
+  const lines = useMemo(() => visibleTree(folders, open), [folders, open]);
 
-  const makeFolder = async (name: string, _parent: string | null, folderColor: string) => {
+  const makeFolder = async (name: string, parent: string | null, folderColor: string) => {
     setNaming(false);
-    const f = await changeNotes((db) => createFolder(db, name, null, uuid(), { color: folderColor }));
+    const f = await changeNotes((db) => createFolder(db, name, parent, uuid(), { color: folderColor }));
     showToast(`Folder “${f.name}” made`, undefined, 'folder-outline');
   };
 
@@ -123,7 +110,7 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
                 count={sums[l.folder.id] ?? 0}
                 depth={l.depth}
                 open={!!open[l.folder.id]}
-                onToggle={l.hasChildren ? () => setOpen((o) => ({ ...o, [l.folder.id]: !o[l.folder.id] })) : undefined}
+                onToggle={l.hasChildren ? () => toggleFolder(l.folder.id) : undefined}
                 onPress={() => openFolder(l.folder)}
                 rowRef={hold.ref(l.folder.id)}
                 onLongPress={l.folder.kind === 'inbox' ? undefined : () => hold.show(l.folder.id)}

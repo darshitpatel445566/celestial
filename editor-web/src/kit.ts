@@ -26,6 +26,7 @@ import { sendMessage } from '@tentap/webEditorUtils/useTenTap';
 
 import { Indent, indentParagraphs, TABLE_EXTENSIONS, tableControlsPlugin } from './blocks';
 import { FoldHeading, foldPlugin, selectionMenuPlugin, tagPlugin, tagsIn } from './extras';
+import { endReading, markReading, readPlugin, resumeReading, startReading } from './read';
 
 import {
   CEL_BRIDGE,
@@ -663,6 +664,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       foldPlugin(),
       tagPlugin(),
       selectionMenuPlugin(() => this.editor, post),
+      readPlugin(),
       tableControlsPlugin(() => this.editor, () => post({ type: 'cel-haptic' })),
       ...(this.options.mode === 'quick' ? [heightPlugin(() => kitStorage(this.editor).room)] : []),
     ];
@@ -838,6 +840,18 @@ function run(editor: Editor, command: CelCommand) {
     case 'focus':
       if (command.where === 'title') editor.commands.focus(1);
       else editor.commands.focus();
+      return;
+    case 'read':
+      startReading(editor, command.all ?? false, post);
+      return;
+    case 'readMark':
+      markReading(editor, { block: command.block, sentence: command.sentence, word: command.word });
+      return;
+    case 'readResume':
+      resumeReading(editor, command.start, { block: command.block, sentence: command.sentence, word: command.word });
+      return;
+    case 'readEnd':
+      endReading(editor);
       return;
   }
 }

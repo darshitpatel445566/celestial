@@ -50,7 +50,9 @@ reminders and alarms linked to the note, and holding a folder for its options. U
 on every tab. The APK of 12 Dec carries the rest of the selection menu (Android's bar hidden, Cut /
 Paste with formatting / Select all, Ask AI apps, Read aloud) and Stage 4's native parts (pickers,
 scanner, voice recording, PDFs); see `next-build.md`. 3b (organise: swipes, hold menu, select
-several, pins, favourite tiles, side panel) followed as a quick update the same day. Next: 3c.
+several, pins, favourite tiles, side panel) followed as a quick update the same day. 13 Dec: his
+check of those (text menu icons, Read aloud v2 with highlight and bottom bar, pins in folders above,
+panel search and folding, New folder "where", the scanner fixed, Scan to PDF) as one APK. Next: 3c.
 
 Later, not designed yet: home-screen widgets, energy check-ins and zones, revision cards,
 Google Calendar, iPhone and web.

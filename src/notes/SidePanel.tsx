@@ -1,6 +1,6 @@
 import { router, usePathname } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture, type PanGestureActiveEvent } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,11 +12,12 @@ import { logProblem } from '../lib/problems';
 import { useUi } from '../lib/store';
 import { Icon, type IconName } from '../ui/Icon';
 import { T } from '../ui/Text';
-import { color, SIDE } from '../ui/theme';
+import { color, font, SIDE } from '../ui/theme';
 import { NewFolderSheet } from './FolderSheet';
-import { displayTitle, favouriteFolders, folderTree, uuid } from './model';
+import { displayTitle, favouriteFolders, folderPath, uuid } from './model';
+import { useOpenFolders, visibleTree } from './openFolders';
 import { folderIcon, folderTint, GOLD_TEXT } from './rows';
-import { createFolder, listFolders, listPinnedHome, listTags, type Folder } from './sql';
+import { createFolder, listFolders, listPinnedHome, listTags, searchAll, type Folder } from './sql';
 import { changeNotes, useNotesQuery } from './store';
 
 type Panel = { open: boolean; show: () => void; hide: () => void };
@@ -126,7 +127,22 @@ function SidePanel({ onClose }: { onClose: () => void }) {
   }));
   const folders = useMemo(() => data?.folders ?? [], [data]);
   const favourites = useMemo(() => favouriteFolders(folders), [folders]);
-  const tree = useMemo(() => folderTree(folders), [folders]);
+  // Folders start closed when the app starts; what you open stays open while it runs.
+  const open = useOpenFolders((o) => o.folders);
+  const toggleFolder = useOpenFolders((o) => o.toggleFolder);
+  const tagsOpen = useOpenFolders((o) => o.tags);
+  const toggleTags = useOpenFolders((o) => o.toggleTags);
+  const lines = useMemo(() => visibleTree(folders, open), [folders, open]);
+
+  // Search: notes, folders and tags (attachments join when they arrive).
+  const [query, setQuery] = useState('');
+  const [asked, setAsked] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setAsked(query.trim()), 160);
+    return () => clearTimeout(t);
+  }, [query]);
+  const { data: found } = useNotesQuery(`side-panel-search:${asked}`, (db) => searchAll(db, asked));
+  const searching = query.trim().length > 0;
 
   const x = useSharedValue(-panelW);
   const closeRef = useRef(onClose);
@@ -182,10 +198,10 @@ function SidePanel({ onClose }: { onClose: () => void }) {
     go(to, path);
   };
 
-  const makeFolder = async (name: string, _parent: string | null, folderColor: string) => {
+  const makeFolder = async (name: string, parent: string | null, folderColor: string) => {
     setNaming(false);
     try {
-      const f = await changeNotes((db) => createFolder(db, name, null, uuid(), { color: folderColor }));
+      const f = await changeNotes((db) => createFolder(db, name, parent, uuid(), { color: folderColor }));
       showToast(`Folder “${f.name}” made`, undefined, 'folder-outline');
     } catch (e) {
       logProblem('Making a folder', e);
@@ -207,63 +223,93 @@ function SidePanel({ onClose }: { onClose: () => void }) {
               <Icon name="close" size={24} c={color.ink2} />
             </Pressable>
           </View>
-          <ScrollView contentContainerStyle={{ paddingBottom: 12 }}>
-            {data && data.pinned.length ? (
+          <View style={s.search}>
+            <Icon name="magnify" size={20} c={color.ink2} />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search notes, folders, tags"
+              placeholderTextColor={color.ink2}
+              style={s.input}
+              autoCorrect={false}
+              returnKeyType="search"
+              accessibilityLabel="Search notes, folders and tags"
+            />
+            {query ? (
+              <Pressable onPress={() => setQuery('')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear the search">
+                <Icon name="close-circle" size={20} c={color.ink3} />
+              </Pressable>
+            ) : null}
+          </View>
+          <ScrollView contentContainerStyle={{ paddingBottom: 12 }} keyboardShouldPersistTaps="handled">
+            {searching ? (
+              <Results
+                query={query.trim()}
+                found={asked === query.trim() ? found : undefined}
+                folders={folders}
+                onPick={pick}
+              />
+            ) : (
               <>
-                <Label title="Pinned" />
-                {data.pinned.map((n) => (
-                  <Line
-                    key={n.id}
-                    icon="pin-outline"
-                    tint={color.ink2}
-                    label={displayTitle(n)}
-                    onPress={() => pick({ kind: 'note', id: n.id })}
+                {data && data.pinned.length ? (
+                  <>
+                    <Label title="Pinned" />
+                    {data.pinned.map((n) => (
+                      <Line
+                        key={n.id}
+                        icon="pin-outline"
+                        tint={color.ink2}
+                        label={displayTitle(n)}
+                        onPress={() => pick({ kind: 'note', id: n.id })}
+                      />
+                    ))}
+                  </>
+                ) : null}
+
+                {favourites.length ? (
+                  <>
+                    <Label title="Favourites" />
+                    {favourites.map((f) => (
+                      <FolderLine key={f.id} folder={f} depth={0} onPress={() => pick({ kind: 'folder', id: f.id })} />
+                    ))}
+                  </>
+                ) : null}
+
+                <Label title="Folders" action="New folder" onAction={() => setNaming(true)} />
+                {lines.map((l) => (
+                  <FolderLine
+                    key={l.folder.id}
+                    folder={l.folder}
+                    depth={l.depth}
+                    open={!!open[l.folder.id]}
+                    onToggle={l.hasChildren ? () => toggleFolder(l.folder.id) : undefined}
+                    onPress={() => pick({ kind: 'folder', id: l.folder.id })}
                   />
                 ))}
-              </>
-            ) : null}
 
-            {favourites.length ? (
-              <>
-                <Label title="Favourites" />
-                {favourites.map((f) => (
-                  <FolderLine key={f.id} folder={f} depth={0} onPress={() => pick({ kind: 'folder', id: f.id })} />
-                ))}
-              </>
-            ) : null}
-
-            <Label title="Folders" action="New folder" onAction={() => setNaming(true)} />
-            {tree.map((l) => (
-              <FolderLine
-                key={l.folder.id}
-                folder={l.folder}
-                depth={l.depth}
-                onPress={() => pick({ kind: 'folder', id: l.folder.id })}
-              />
-            ))}
-
-            {data && data.tags.length ? (
-              <>
-                <Label title="Tags" />
-                <View style={s.tags}>
-                  {data.tags.map((t) => (
+                {data && data.tags.length ? (
+                  <>
                     <Pressable
-                      key={t}
-                      onPress={() => pick({ kind: 'tag', tag: t })}
-                      style={({ pressed }) => [s.tag, pressed && s.pressed]}
+                      onPress={toggleTags}
+                      style={({ pressed }) => [s.label, pressed && s.linePressed]}
                       accessibilityRole="button"
-                      accessibilityLabel={`Notes tagged ${t}`}>
-                      <T v="subMedium" c={GOLD_TEXT}>
-                        #{t}
+                      accessibilityState={{ expanded: tagsOpen }}
+                      accessibilityLabel={tagsOpen ? 'Tags. Hide them' : 'Tags. Show them'}>
+                      <T v="footMedium" c={color.ink2}>
+                        Tags
                       </T>
+                      <View style={s.labelAction}>
+                        <Icon name={tagsOpen ? 'chevron-down' : 'chevron-right'} size={20} c={color.ink2} />
+                      </View>
                     </Pressable>
-                  ))}
-                </View>
-              </>
-            ) : null}
+                    {tagsOpen ? <TagChips tags={data.tags} onPick={(t) => pick({ kind: 'tag', tag: t })} /> : null}
+                  </>
+                ) : null}
 
-            <View style={s.rule} />
-            <Line icon="trash-can-outline" label="Recently deleted" onPress={() => pick({ kind: 'deleted' })} />
+                <View style={s.rule} />
+                <Line icon="trash-can-outline" label="Recently deleted" onPress={() => pick({ kind: 'deleted' })} />
+              </>
+            )}
           </ScrollView>
           <View style={[s.foot, { paddingBottom: insets.bottom + 6 }]}>
             <Line icon="cog-outline" label="Settings" onPress={() => pick({ kind: 'settings' })} />
@@ -319,9 +365,136 @@ function Line({
   );
 }
 
-function FolderLine({ folder, depth, onPress }: { folder: Folder; depth: number; onPress: () => void }) {
+function FolderLine({
+  folder,
+  depth,
+  open,
+  onToggle,
+  onPress,
+  detail,
+}: {
+  folder: Folder;
+  depth: number;
+  /** Has folders inside: the arrow shows or hides them; the name opens the folder */
+  open?: boolean;
+  onToggle?: () => void;
+  onPress: () => void;
+  detail?: string;
+}) {
   return (
-    <Line icon={folderIcon(folder)} tint={folderTint(folder)} label={folder.name} indent={depth * 22} onPress={onPress} />
+    <View style={s.folderLine}>
+      <Pressable
+        onPress={onPress}
+        style={({ pressed }) => [s.line, s.flex, { paddingLeft: SIDE + depth * 22 }, pressed && s.linePressed]}
+        accessibilityRole="button"
+        accessibilityLabel={detail ? `${folder.name}, in ${detail}` : folder.name}>
+        <Icon name={folderIcon(folder)} size={20} c={folderTint(folder)} />
+        <View style={s.flex}>
+          <T v="body" numberOfLines={1}>
+            {folder.name}
+          </T>
+          {detail ? (
+            <T v="foot" c={color.ink2} numberOfLines={1}>
+              {detail}
+            </T>
+          ) : null}
+        </View>
+      </Pressable>
+      {onToggle ? (
+        <Pressable
+          onPress={onToggle}
+          style={({ pressed }) => [s.toggle, pressed && s.linePressed]}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: !!open }}
+          accessibilityLabel={open ? `Hide folders inside ${folder.name}` : `Show folders inside ${folder.name}`}>
+          <Icon name={open ? 'chevron-down' : 'chevron-right'} size={20} c={color.ink2} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+function TagChips({ tags, onPick }: { tags: string[]; onPick: (tag: string) => void }) {
+  return (
+    <View style={s.tags}>
+      {tags.map((t) => (
+        <Pressable
+          key={t}
+          onPress={() => onPick(t)}
+          style={({ pressed }) => [s.tag, pressed && s.pressed]}
+          accessibilityRole="button"
+          accessibilityLabel={`Notes tagged ${t}`}>
+          <T v="subMedium" c={GOLD_TEXT}>
+            #{t}
+          </T>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/** What a search found: notes (newest first), then folders, then tags. */
+function Results({
+  query,
+  found,
+  folders,
+  onPick,
+}: {
+  query: string;
+  found: Awaited<ReturnType<typeof searchAll>> | undefined;
+  folders: Folder[];
+  onPick: (to: Go) => void;
+}) {
+  if (!found) return null;
+  const { notes, folders: hits, tags } = found;
+  if (!notes.length && !hits.length && !tags.length) {
+    return (
+      <T v="sub" c={color.ink2} style={s.empty}>
+        Nothing found for “{query}”.
+      </T>
+    );
+  }
+  const parentPath = (f: Folder) => (f.parentId ? folderPath(folders, f.parentId) : undefined);
+  return (
+    <>
+      {notes.length ? (
+        <>
+          <Label title="Notes" />
+          {notes.map((n) => (
+            <Pressable
+              key={n.id}
+              onPress={() => onPick({ kind: 'note', id: n.id })}
+              style={({ pressed }) => [s.line, { paddingLeft: SIDE }, pressed && s.linePressed]}
+              accessibilityRole="button"
+              accessibilityLabel={`${displayTitle(n)}, in ${folderPath(folders, n.folderId)}`}>
+              <Icon name="note-text-outline" size={20} c={color.ink2} />
+              <View style={s.flex}>
+                <T v="body" numberOfLines={1}>
+                  {displayTitle(n)}
+                </T>
+                <T v="foot" c={color.ink2} numberOfLines={1}>
+                  {folderPath(folders, n.folderId)}
+                </T>
+              </View>
+            </Pressable>
+          ))}
+        </>
+      ) : null}
+      {hits.length ? (
+        <>
+          <Label title="Folders" />
+          {hits.map((f) => (
+            <FolderLine key={f.id} folder={f} depth={0} detail={parentPath(f)} onPress={() => onPick({ kind: 'folder', id: f.id })} />
+          ))}
+        </>
+      ) : null}
+      {tags.length ? (
+        <>
+          <Label title="Tags" />
+          <TagChips tags={tags} onPick={(t) => onPick({ kind: 'tag', tag: t })} />
+        </>
+      ) : null}
+    </>
   );
 }
 
@@ -365,6 +538,22 @@ const s = StyleSheet.create({
   },
   labelAction: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 8 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingRight: SIDE },
+  folderLine: { flexDirection: 'row', alignItems: 'stretch' },
+  toggle: { width: 48, alignItems: 'center', justifyContent: 'center' },
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 42,
+    marginHorizontal: SIDE,
+    marginTop: 2,
+    marginBottom: 4,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: color.fill,
+  },
+  input: { flex: 1, minWidth: 0, fontFamily: font.regular, fontSize: 16, color: color.ink, paddingVertical: 0 },
+  empty: { paddingHorizontal: SIDE, paddingTop: 18 },
   linePressed: { backgroundColor: color.fill },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: SIDE, paddingTop: 4 },
   tag: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16, backgroundColor: color.yellowSoft },

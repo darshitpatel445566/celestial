@@ -46,7 +46,8 @@ export type NoteRow = {
   tags: string;
   checks: number;
   checked: number;
-  pinFolder: boolean;
+  /** Folders whose Pinned section shows it: its own and/or folders above it */
+  pinnedIn: string[];
   pinHome: boolean;
   createdAt: number;
   updatedAt: number;
@@ -98,6 +99,15 @@ CREATE TABLE IF NOT EXISTS tombstones (
 );
 `;
 
+const SCHEMA_V2 = `
+CREATE TABLE IF NOT EXISTS note_pins (
+  note_id TEXT NOT NULL,
+  folder_id TEXT NOT NULL,
+  PRIMARY KEY (note_id, folder_id)
+);
+CREATE INDEX IF NOT EXISTS note_pins_folder ON note_pins (folder_id);
+`;
+
 /** The search index. Kept apart: an SQLite built without FTS5 still keeps notes (search then scans). */
 const SEARCH_INDEX = `
 CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
@@ -125,6 +135,14 @@ export async function migrate(db: SqlDb, now: number = Date.now()): Promise<void
     await db.tx(async () => {
       await db.exec(SCHEMA_V1);
       await db.exec('PRAGMA user_version = 1');
+    });
+  }
+  if (version < 2) {
+    // A note can be pinned in its own folder and in folders above it; old pins carry over.
+    await db.tx(async () => {
+      await db.exec(SCHEMA_V2);
+      await db.exec('INSERT OR IGNORE INTO note_pins (note_id, folder_id) SELECT id, folder_id FROM notes WHERE pin_folder = 1');
+      await db.exec('PRAGMA user_version = 2');
     });
   }
   if (!(await hasSearchIndex(db))) {
@@ -171,8 +189,9 @@ type NoteSql = {
   tags: string;
   checks: number;
   checked: number;
-  pin_folder: number;
   pin_home: number;
+  /** Space-separated folder ids from note_pins */
+  pins?: string | null;
   created_at: number;
   updated_at: number;
   deleted_at: number | null;
@@ -204,7 +223,7 @@ function toItem(r: NoteSql): NoteItem {
     tags: r.tags,
     checks: r.checks,
     checked: r.checked,
-    pinFolder: !!r.pin_folder,
+    pinnedIn: r.pins ? r.pins.split(' ').filter(Boolean) : [],
     pinHome: !!r.pin_home,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -216,8 +235,10 @@ function toNote(r: NoteSql): NoteRow {
   return { ...toItem(r), html: r.html ?? '' };
 }
 
-const ITEM_COLUMNS =
-  'id, folder_id, title, text, font, tags, checks, checked, pin_folder, pin_home, created_at, updated_at, deleted_at';
+/** Where a note is pinned, from note_pins (the old pin_folder column is no longer read). */
+const PINS = "(SELECT group_concat(folder_id, ' ') FROM note_pins WHERE note_pins.note_id = notes.id) AS pins";
+
+const ITEM_COLUMNS = `id, folder_id, title, text, font, tags, checks, checked, pin_home, created_at, updated_at, deleted_at, ${PINS}`;
 
 // ── Folders ─────────────────────────────────────────────────────────────────
 
@@ -314,6 +335,7 @@ export type FolderDeletion = { folders: string[]; notes: string[]; at: number };
  * the returned record undoes it all.
  */
 export async function deleteFolder(db: SqlDb, id: string, now: number = Date.now()): Promise<FolderDeletion> {
+  await db.run('DELETE FROM note_pins WHERE folder_id = ?', [id]);
   const none = { folders: [], notes: [], at: now };
   if (id === INBOX_ID) return none;
   const all = await listFolders(db);
@@ -445,18 +467,107 @@ export async function setNoteFont(db: SqlDb, id: string, font: NoteFont): Promis
   await db.run('UPDATE notes SET font = ? WHERE id = ?', [font, id]);
 }
 
+/** A folder and every folder above it, nearest first. */
+async function chainOf(db: SqlDb, folderId: string): Promise<string[]> {
+  const chain: string[] = [];
+  let at: string | null = folderId;
+  while (at && !chain.includes(at)) {
+    chain.push(at);
+    const row: { parent_id: string | null } | null = await db.get('SELECT parent_id FROM folders WHERE id = ?', [at]);
+    at = row?.parent_id ?? null;
+  }
+  return chain;
+}
+
+/** Moves notes; a pin in a folder that no longer holds them (directly or inside) goes. */
 export async function moveNotes(db: SqlDb, ids: string[], folderId: string): Promise<void> {
   if (ids.length === 0) return;
   const marks = ids.map(() => '?').join(', ');
-  await db.run(`UPDATE notes SET folder_id = ? WHERE id IN (${marks})`, [folderId, ...ids]);
+  const keep = await chainOf(db, folderId);
+  await db.tx(async () => {
+    await db.run(`UPDATE notes SET folder_id = ? WHERE id IN (${marks})`, [folderId, ...ids]);
+    await db.run(
+      `DELETE FROM note_pins WHERE note_id IN (${marks}) AND folder_id NOT IN (${keep.map(() => '?').join(', ')})`,
+      [...ids, ...keep]
+    );
+  });
 }
 
-/** Pins notes at the top of their folder ('folder') or on Notes home ('home'), or unpins them. */
-export async function pinNotes(db: SqlDb, ids: string[], where: 'folder' | 'home', on: boolean): Promise<void> {
+/**
+ * Pins notes in a folder (its Pinned section) or on Notes home ('home'), or unpins them. A folder
+ * pin is only kept where the note lives: that folder or one inside it.
+ */
+export async function pinNotes(db: SqlDb, ids: string[], where: string, on: boolean): Promise<void> {
   if (ids.length === 0) return;
   const marks = ids.map(() => '?').join(', ');
-  const column = where === 'folder' ? 'pin_folder' : 'pin_home';
-  await db.run(`UPDATE notes SET ${column} = ? WHERE id IN (${marks})`, [on ? 1 : 0, ...ids]);
+  if (where === 'home') {
+    await db.run(`UPDATE notes SET pin_home = ? WHERE id IN (${marks})`, [on ? 1 : 0, ...ids]);
+    return;
+  }
+  await db.tx(async () => {
+    for (const id of ids) {
+      if (!on) {
+        await db.run('DELETE FROM note_pins WHERE note_id = ? AND folder_id = ?', [id, where]);
+        continue;
+      }
+      const note = await db.get<{ folder_id: string }>('SELECT folder_id FROM notes WHERE id = ?', [id]);
+      if (note && (await chainOf(db, note.folder_id)).includes(where)) {
+        await db.run('INSERT OR IGNORE INTO note_pins (note_id, folder_id) VALUES (?, ?)', [id, where]);
+      }
+    }
+  });
+}
+
+export type Found = { notes: NoteItem[]; folders: Folder[]; tags: string[] };
+
+/** Words as typed: each must match the start of a word. */
+function ftsQuery(q: string): string {
+  return q
+    .split(/\s+/)
+    .map((w) => w.replace(/["*^():]/g, '').trim())
+    .filter(Boolean)
+    .map((w) => `"${w}"*`)
+    .join(' ');
+}
+
+/**
+ * Search across Notes: notes whose title, words or tags start with what was typed (newest first),
+ * folders and tags whose names contain it. Without the search index, notes are scanned instead.
+ */
+export async function searchAll(db: SqlDb, query: string, limit = 30): Promise<Found> {
+  const q = query.trim();
+  if (!q) return { notes: [], folders: [], tags: [] };
+  const lower = q.toLowerCase().replace(/^#/, '');
+  let notes: NoteItem[] = [];
+  const match = ftsQuery(q);
+  if (match && (await hasSearchIndex(db))) {
+    try {
+      notes = (
+        await db.all<NoteSql>(
+          `SELECT ${ITEM_COLUMNS} FROM notes WHERE deleted_at IS NULL AND seq IN
+             (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?)
+           ORDER BY updated_at DESC LIMIT ?`,
+          [match, limit]
+        )
+      ).map(toItem);
+    } catch {
+      notes = [];
+    }
+  }
+  if (notes.length === 0) {
+    const like = `%${lower.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+    notes = (
+      await db.all<NoteSql>(
+        `SELECT ${ITEM_COLUMNS} FROM notes WHERE deleted_at IS NULL AND
+           (lower(title) LIKE ? ESCAPE '\\' OR lower(text) LIKE ? ESCAPE '\\')
+         ORDER BY updated_at DESC LIMIT ?`,
+        [like, like, limit]
+      )
+    ).map(toItem);
+  }
+  const folders = (await listFolders(db)).filter((f) => f.name.toLowerCase().includes(lower));
+  const tags = (await listTags(db)).filter((t) => t.includes(lower));
+  return { notes, folders, tags };
 }
 
 /** Every #tag on notes outside Recently deleted, A to Z. */
@@ -509,6 +620,7 @@ export async function purgeNotes(db: SqlDb, ids: string[], now: number = Date.no
   await db.tx(async () => {
     for (const id of ids) {
       await db.run('DELETE FROM notes WHERE id = ?', [id]);
+      await db.run('DELETE FROM note_pins WHERE note_id = ?', [id]);
       await db.run("INSERT OR REPLACE INTO tombstones (id, kind, deleted_at) VALUES (?, 'note', ?)", [id, now]);
     }
   });
@@ -547,7 +659,7 @@ export type NotesBackup = { folders: Folder[]; notes: NoteRow[] };
 /** Everything, Recently deleted included. */
 export async function exportAll(db: SqlDb): Promise<NotesBackup> {
   const folders = (await db.all<FolderSql>('SELECT * FROM folders WHERE deleted_at IS NULL')).map(toFolder);
-  const notes = (await db.all<NoteSql>('SELECT * FROM notes')).map(toNote);
+  const notes = (await db.all<NoteSql>(`SELECT *, ${PINS} FROM notes`)).map(toNote);
   return { folders, notes };
 }
 
@@ -577,13 +689,12 @@ export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number>
       if (here && here.updated_at >= n.updatedAt) continue;
       const folderId = folders.has(n.folderId) ? n.folderId : INBOX_ID;
       await db.run(
-        `INSERT INTO notes (id, folder_id, title, html, text, font, tags, checks, checked, pin_folder, pin_home, created_at, updated_at, deleted_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO notes (id, folder_id, title, html, text, font, tags, checks, checked, pin_home, created_at, updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            folder_id = excluded.folder_id, title = excluded.title, html = excluded.html, text = excluded.text,
            font = excluded.font, tags = excluded.tags, checks = excluded.checks, checked = excluded.checked,
-           pin_folder = excluded.pin_folder, pin_home = excluded.pin_home,
-           updated_at = excluded.updated_at, deleted_at = excluded.deleted_at`,
+           pin_home = excluded.pin_home, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at`,
         [
           n.id,
           folderId,
@@ -594,13 +705,17 @@ export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number>
           tagsOf(`${n.title}\n${n.text}`),
           n.checks,
           n.checked,
-          n.pinFolder ? 1 : 0,
           n.pinHome ? 1 : 0,
           n.createdAt,
           n.updatedAt,
           n.deletedAt,
         ]
       );
+      await db.run('DELETE FROM note_pins WHERE note_id = ?', [n.id]);
+      const chain = await chainOf(db, folderId);
+      for (const f of n.pinnedIn) {
+        if (chain.includes(f)) await db.run('INSERT OR IGNORE INTO note_pins (note_id, folder_id) VALUES (?, ?)', [n.id, f]);
+      }
       added += 1;
     }
   });
