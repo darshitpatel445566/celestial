@@ -61,7 +61,7 @@ The editor's web views get `menuItems={QUIET_MENU}` on Android: our patched reac
 (`patches/`, applied by `patch-package` on every install) then shows no Android text bar and calls
 `window.celNativeMenu(true|false)` in the page, which draws its own menus (`editor-web/src/extras.ts`).
 A patch is native code: changing it changes the fingerprint and needs a new APK. Local native
-modules live in `modules/` (celestial-alarm, celestial-text, celestial-scan).
+modules live in `modules/` (celestial-alarm, celestial-text, celestial-scan, celestial-ocr).
 
 ## Rules
 

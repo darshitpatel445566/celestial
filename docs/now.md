@@ -38,13 +38,32 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
    them); sort best match / newest; bold matched words in a snippet; recent searches. Searches
    titles, text, tags and highlight notes (FTS `extra` column, database version 3). Find in note
    (⋯) with next/previous; opening a note from Search opens Find with the query.
-4. [ ] Stage 4 (build 24 APK + quick updates). Decided 13 Dec: files sit inside the text at the
-   caret; voice both Record (audio, screen can be off) and Dictate (live words + recording kept);
-   backups become one .zip with notes and files; text recognition of scans if small (ML Kit via
-   Play services, a few hundred KB) — English and Hindi; NO video at all (no video thumbnails).
-   Defaults stated, not objected: photos shrunk to ~2000 px (Settings switch keeps originals),
-   files erased with the note after 30 days, + menu gets Voice note and Photo note, Home gets a
-   Notes card (search box, last 3 notes, voice/photo/scan buttons). Unclear: whether he wants
-   photo thumbnails in note lists ("Dont need to create thumbnail feature or all") — treat as no,
-   and say so. Native for build 24: expo-image-manipulator (shrink), ML Kit text recognition
-   (Latin + Devanagari, Play services versions, keep rules!), the note page showing phone files.
+4. [ ] Stage 4. Decided 13 Dec: files sit inside the text at the caret; voice both Record (audio,
+   screen can be off) and Dictate (live words + recording kept); backups become one .zip with notes
+   and files; text recognition (English + Hindi, Play-services models, ~260 KB each); NO video at
+   all; no thumbnails in note lists (his "Dont need to create thumbnail feature"). Home-screen
+   widgets stay in the later Widgets stage (build-plan); the + menu gets Voice note and Photo note.
+   a. [~] Build 24 APK = native parts only: `modules/celestial-ocr` (ML Kit text recognition, Latin +
+      Devanagari, unbundled) and `expo-image-manipulator` (shrink photos), plus a lab test
+      "Read words in a picture". Pushed 13 Dec ~17:15 IST; verify in the APK that
+      `com.google.mlkit.vision.text` classes and `TextRegistrar`-like registrars keep <init>.
+   b. [ ] Attachments core (quick updates on build 24):
+      - notes.db version 4: table `attachments(id, note_id, kind photo|pdf|file|voice, name, mime,
+        size, width, height, duration, pages, text, created_at)`; files in
+        `Paths.document/notes-files/<id>.<ext>` (+ `<id>.view.jpg` 1200 px for photos).
+      - Editor page: an `attachment` block node (atom) `<div data-att data-kind data-name ...>`;
+        photos show from data URLs the app sends (`cel-att-need` → `{cmd:'attData'}`), cards for
+        PDF/file/voice; tap → `cel-att-open` (photo viewer, PDF → phone app until 4c, voice plays
+        inline with progress `{cmd:'attPlayback'}`).
+      - Note's + menu: Photo (take / choose one, crop / choose several, no crop), Scan (one PDF card,
+        words read for search), File or PDF, Voice note (Record), Dictate (live words at the caret,
+        recording kept, English (India) or Hindi in Roman letters).
+      - Picture viewer (`/photo`): swipe, pinch zoom, share, remove from the note.
+      - Search: Has photo / PDF / voice / file; file names and read words in `extra`.
+      - Files are removed when a note is erased for good, and when leaving a note that no longer
+        uses them (undo keeps working until then).
+      - Backups: one .zip (backup JSON + files) via the share sheet; restore takes .zip or old text.
+      - + menu (capture panel): Voice note, Photo note. Scan to PDF page: "Add to a new note".
+   c. [ ] PDF viewer in Celestial (pdf.js in a WebView) with highlights saved inside the PDF
+      (pdf-lib Highlight annotations with colour and note); scanned PDFs get their read words as an
+      invisible text layer so they can be selected, highlighted and searched in any app.

@@ -460,3 +460,13 @@ after it, tap to read or edit. PDF highlights come with Stage 4's PDF viewer, sa
   there (`editor-web/src/find.ts`, commands `find` / `findStep` / `findEnd`, message `cel-find`).
 - Saving: recolouring a highlight or folding a heading isn't an edit (the note doesn't jump to the
   top); writing a note on a highlight is.
+
+## Stage 4's native parts — built 13 Dec (APK, build 24)
+- `modules/celestial-ocr`: Google's text recognition on the phone (ML Kit, the Google Play services
+  versions: the Latin and Devanagari readers download through Play services on first use, about
+  260 KB each in the app). `read(uri, 'latin' | 'devanagari')` gives the text and every line and
+  word with its box; while Play services is still fetching a reader it rejects with
+  `ERR_OCR_UNAVAILABLE` (try again later). Kept from the code shrinker by `com.google.mlkit.**`.
+- `expo-image-manipulator` (~58.0.16): photos in notes are shrunk to about 2000 px.
+- Try phone features → "Read words in a picture": picks a picture, shrinks it (sizes before and
+  after) and reads it with both readers (time and the first words of each).

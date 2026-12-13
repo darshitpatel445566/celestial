@@ -1,0 +1,22 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.celestialocr'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.celestialocr"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+}
+
+dependencies {
+  // Google's text recognition, the Google Play services versions: the reading models download
+  // through Play services on first use, so each adds only about 260 KB to the app.
+  implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1'
+  implementation 'com.google.android.gms:play-services-mlkit-text-recognition-devanagari:16.0.1'
+}

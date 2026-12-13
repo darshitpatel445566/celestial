@@ -9,6 +9,7 @@ import {
   useAudioRecorder,
   useAudioRecorderState,
 } from 'expo-audio';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import * as Print from 'expo-print';
 import { router } from 'expo-router';
@@ -17,6 +18,7 @@ import { useState, type ReactNode } from 'react';
 import { Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import CelestialOcr from '../../../modules/celestial-ocr';
 import CelestialScan from '../../../modules/celestial-scan';
 import CelestialText from '../../../modules/celestial-text';
 import { AI_APPS } from '../../lib/aiApps';
@@ -73,6 +75,58 @@ export default function PhoneFeatures() {
     } catch (e) {
       logProblem('Trying the scanner', e);
       setScan(`Didn’t work: ${why(e)}`);
+    }
+  };
+
+  /**
+   * Build 24: reads the words in a picture (English, then Hindi) and shrinks it the way photos in
+   * notes will be (2000 px on the long side).
+   */
+  const [words, setWords] = useState('');
+  const doWords = async () => {
+    setWords('');
+    try {
+      const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+      if (r.canceled || !r.assets[0]) return;
+      const a = r.assets[0];
+      const lines: string[] = [];
+      const before = new File(a.uri).size ?? 0;
+      const img = await ImageManipulator.manipulate(a.uri)
+        .resize(a.width >= a.height ? { width: Math.min(2000, a.width) } : { height: Math.min(2000, a.height) })
+        .renderAsync();
+      const saved = await img.saveAsync({ compress: 0.8, format: SaveFormat.JPEG });
+      const after = new File(saved.uri).size ?? 0;
+      lines.push(
+        `Shrunk: ${a.width}×${a.height}, ${Math.round(before / 1024)} KB → ${saved.width}×${saved.height}, ${Math.round(after / 1024)} KB.`
+      );
+      if (!CelestialOcr) {
+        setWords(`${lines.join('\n')}\nReading words needs the app file from build 24.`);
+        return;
+      }
+      for (const script of ['latin', 'devanagari'] as const) {
+        const t0 = Date.now();
+        try {
+          const o = await CelestialOcr.read(saved.uri, script);
+          const said = o.text.replace(/\s+/g, ' ').trim();
+          lines.push(
+            `${script === 'latin' ? 'English' : 'Hindi'} reader (${((Date.now() - t0) / 1000).toFixed(1)} s, ${o.lines.length} lines): ${said ? said.slice(0, 300) : '(no words)'}`
+          );
+        } catch (e) {
+          const code = (e as { code?: string }).code;
+          lines.push(
+            `${script === 'latin' ? 'English' : 'Hindi'} reader: ${
+              code === 'ERR_OCR_UNAVAILABLE'
+                ? 'Google Play services is still fetching it; try again in a minute.'
+                : `didn’t work: ${why(e)}`
+            }`
+          );
+          if (code !== 'ERR_OCR_UNAVAILABLE') logProblem('Reading words in a picture', e);
+        }
+      }
+      setWords(lines.join('\n'));
+    } catch (e) {
+      logProblem('Reading words in a picture', e);
+      setWords(`Didn’t work: ${why(e)}`);
     }
   };
 
@@ -201,6 +255,14 @@ export default function PhoneFeatures() {
           <Button label="Scan" kind="secondary" onPress={doScan} />
           <Result text={scan} />
           {scanPage ? <Image source={{ uri: scanPage }} style={s.thumb} resizeMode="contain" /> : null}
+        </Part>
+
+        <Part
+          icon="text-recognition"
+          title="Read words in a picture"
+          note="Build 24: English and Hindi words read on the phone; the picture is also shrunk like note photos.">
+          <Button label="Pick a picture" kind="secondary" onPress={doWords} />
+          <Result text={words} />
         </Part>
 
         <Part icon="image-outline" title="Photos" note="From the gallery, or straight from the camera.">
