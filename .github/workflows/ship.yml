@@ -5,7 +5,8 @@
 #   2. If an APK for that fingerprint already exists (a GitHub Release tagged apk-<hash>, or a
 #      line in .github/known-apks.txt), publish a quick update (EAS Update, channel "preview").
 #      The installed app downloads it.
-#   3. If not (native code changed), build a new APK here on GitHub and publish it as a Release.
+#   3. If not (native code changed), build a new APK here on GitHub, open it on an Android emulator
+#      (it must still be running 25 s later), then publish it as a Release.
 #
 # Add [apk] to a commit message to also build an APK when native code did not change.
 # Docs-only pushes run nothing. Expo's own workflow (.eas/workflows) no longer runs on main,
@@ -191,6 +192,62 @@ jobs:
             --platform android --profile preview --local --non-interactive \
             --output "$RUNNER_TEMP/celestial.apk"
 
+      - name: Keep the APK for the open-on-an-emulator check
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: ${{ runner.temp }}/celestial.apk
+          retention-days: 7
+
+  # Every APK is opened on an Android emulator before it is published: one that closes on open
+  # never reaches the phone (builds 23 and 26 did).
+  smoke:
+    name: Open the APK on an emulator
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: apk
+
+      - name: Open it
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash scripts/smoke-apk.sh apk/celestial.apk
+
+      - name: Keep what the emulator saw
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke
+          path: out/
+          retention-days: 7
+
+  release:
+    name: Publish the APK
+    needs: [check, build, smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: ${{ runner.temp }}
+
       - name: Publish the APK as a release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -206,18 +263,18 @@ jobs:
           [ -n "$msg" ] || msg="Manual build"
           title="Celestial build $RUN_NUMBER"
           notes=$(printf '%s\n\n%s\n\n%s\n%s\n%s\n' \
-            "To install: open this page on your phone, tap celestial-build-$RUN_NUMBER.apk below, then open the downloaded file." \
+            "To install: open this page on your phone, tap celestial-build-$RUN_NUMBER.apk below, then open the downloaded file. (Opened on an Android emulator before publishing: it starts.)" \
             "What changed: $msg" \
             "Made: $(date -u '+%d %b %Y, %H:%M UTC')" \
             "Commit: ${GITHUB_SHA:0:7}" \
             "Fingerprint: $FINGERPRINT")
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            for asset in $(gh release view "$TAG" --json assets --jq '.assets[].name'); do
-              gh release delete-asset "$TAG" "$asset" -y
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            for asset in $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'); do
+              gh release delete-asset "$TAG" "$asset" -y --repo "$GITHUB_REPOSITORY"
             done
-            gh release upload "$TAG" "$apk"
-            gh release edit "$TAG" --title "$title" --notes "$notes" --latest
+            gh release upload "$TAG" "$apk" --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --title "$title" --notes "$notes" --latest --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" "$apk" --title "$title" --notes "$notes" --latest --target "$GITHUB_SHA"
+            gh release create "$TAG" "$apk" --title "$title" --notes "$notes" --latest --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY"
           fi
           echo "Published $title: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
