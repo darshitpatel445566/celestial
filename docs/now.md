@@ -58,9 +58,10 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
       Then: Settings switch, pdf.tsx (phoneFolder + "Add to a new note"), zip backups
       (`src/lib/zip.ts`, tests/zip.test.ts 6 pass), attachments named in a note's plain text,
       attach at the end when the caret was never placed. All checks pass; web walkthrough
-      screenshots in /tmp/web4b. Next: push to main (quick update on build 26), then send Darshit
-      the build 26 APK (release apk-d7704852cfd4, asset 874389191; checked: ML Kit text classes
-      and registrars intact) with one test list. WIP commits go to branch `wip-4b`
+      screenshots in /tmp/web4b. Pushed 74db4c0 13 Dec ~17:50 IST; quick update published on
+      build 26. Sent Darshit the build 26 APK (release apk-d7704852cfd4, asset 874389191; checked:
+      ML Kit text classes and registrars intact) with one test list. Waiting for his check.
+      (Branch `wip-4b` couldn't be deleted through the proxy: harmless, ship.yml ignores it.) WIP commits go to branch `wip-4b`
       (ship.yml only runs on main), so nothing is lost if the conversation restarts.
       My defaults (not asked; say them in the update message):
       + menu rows after Reminder/Alarm/Link: Take a photo (crop), Choose a photo (crop), Choose
