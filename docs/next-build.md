@@ -424,3 +424,18 @@ their folders from a list).
   words being read: from a tab or another note it opens the note (another note closes first and its
   Back is kept); inside the note it scrolls back and follows again (`readFollow`). Deleting the note
   being read (⋯, swipe, hold or select several) stops the reading.
+
+## Highlights in notes — built 13 Dec (quick update on build 23)
+Agreed 13 Dec: yellow first, four more to switch to; a note on a highlight shows as a small mark
+after it, tap to read or edit. PDF highlights come with Stage 4's PDF viewer, saved inside the PDF.
+- The text menu's first row starts with a highlighter (greyed in the title; not in the quick card).
+  Tapping it marks the words yellow, puts the caret after them, and opens the highlight's menu:
+  five colour dots (yellow, green, blue, pink, purple), Note, Remove.
+- Tapping a highlight opens that menu. While reading (not typing) the tap doesn't raise the keyboard;
+  while typing the caret goes there first. A deleted note's highlights don't open a menu.
+- A highlight with a note gets a small round mark in its colour after its last word; tapping it (or
+  Note in the menu) opens a sheet with the highlighted words and the note to write, edit or delete
+  (read-only in a deleted note). An empty note removes it.
+- A highlight across several lines is one highlight (its parts share an id); pasted highlights get
+  new ids. Saved in the note's HTML as `<mark class="hl" data-hl data-color data-note>`
+  (`editor-web/src/highlight.ts`; sheet `src/notes/HighlightNoteSheet.tsx`).

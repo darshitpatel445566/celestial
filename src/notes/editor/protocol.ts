@@ -72,12 +72,17 @@ export type CelCommand =
   | { cmd: 'readEnd' }
   /** Scroll back to the words being said, and follow them again. */
   | { cmd: 'readFollow' }
+  /** The note on a highlight (empty removes it). */
+  | { cmd: 'hlNote'; id: string; note: string }
   /** The note opened again while it is still being read: the same lines from `start`, at this mark. */
   | { cmd: 'readResume'; start: number; block: number; sentence: [number, number]; word?: [number, number] };
 
 export const CEL_COMMAND = 'cel';
 
 export type ReadRequest = { start: number; blocks: string[] };
+
+/** A highlight's note, for the sheet that shows it: the highlighted words, its colour and note. */
+export type HighlightNote = { id: string; text: string; note: string; color: string; editable: boolean };
 
 /** What a note's content looks like when the page sends it. */
 export type NoteContent = {
@@ -116,6 +121,8 @@ export type CelMessage =
   | { type: 'cel-read'; payload: ReadRequest }
   /** Ask an AI app about the selected words. */
   | { type: 'cel-ask'; payload: string }
+  /** Open the note on a highlight (to write, read or edit it). */
+  | { type: 'cel-hl-note'; payload: HighlightNote }
   /** Quick card only: how tall the writing is, in CSS pixels, so the card can grow with it. */
   | { type: 'cel-height'; payload: number }
   /** A blue reminder or alarm chip was tapped: its id. */
@@ -131,6 +138,7 @@ export const CEL_MESSAGES = [
   'cel-search',
   'cel-read',
   'cel-ask',
+  'cel-hl-note',
   'cel-height',
   'cel-item',
 ] as const;

@@ -17,6 +17,7 @@ import {
   QUIET_MENU,
   titleHtml,
   type CelMessage,
+  type HighlightNote,
   type LinkedItem,
   type NoteContent,
   type NoteFont,
@@ -25,6 +26,7 @@ import {
 import { handleSharedMessage } from '../notes/editor/shared';
 import { FolderSheet, NewFolderSheet, rememberFolder } from '../notes/FolderSheet';
 import { lastKeyboardHeight, useKeyboardOverlap } from '../notes/keyboard';
+import { HighlightNoteSheet } from '../notes/HighlightNoteSheet';
 import { LinkSheet } from '../notes/LinkSheet';
 import { displayTitle, folderPath, headerDate, uuid } from '../notes/model';
 import { NotePlusButton, NotePlusMenu, type NotePlusChoice } from '../notes/NotePlus';
@@ -165,6 +167,7 @@ function NoteEditing({
   const [naming, setNaming] = useState(false);
   const [plusOpen, setPlusOpen] = useState(false);
   const [linking, setLinking] = useState(false);
+  const [hlNote, setHlNote] = useState<HighlightNote | null>(null);
   const menu = useAnchor<'more'>();
   const { box, overlap } = useKeyboardOverlap();
 
@@ -284,6 +287,11 @@ function NoteEditing({
         // The keyboard makes way for the sheet.
         done();
         handleSharedMessage(m, editor);
+        return;
+      case 'cel-hl-note':
+        // The note on a highlight: the keyboard makes way for its sheet.
+        done();
+        setHlNote(m.payload);
         return;
       case 'cel-read':
         // Read aloud from the page's menu or the ⋯ menu: this note's lines, highlighted as they're said.
@@ -643,6 +651,14 @@ function NoteEditing({
           setNaming(true);
         }}
         onClose={() => setMoving(false)}
+      />
+      <HighlightNoteSheet
+        note={hlNote}
+        onSave={(hid, text) => {
+          editor.cel({ cmd: 'hlNote', id: hid, note: text });
+          setHlNote(null);
+        }}
+        onClose={() => setHlNote(null)}
       />
       <NewFolderSheet
         visible={naming}

@@ -648,3 +648,55 @@ html.quick [data-not-in-quick] {
 .page.reading {
   padding-bottom: 180px;
 }
+
+/* ── Highlights: five colours, and a small note mark after one with a note ──── */
+.ProseMirror mark.hl {
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.ProseMirror mark.hl[data-color='yellow'],
+.hl-dot.c-yellow { background: #fff0a3; }
+.ProseMirror mark.hl[data-color='green'],
+.hl-dot.c-green { background: #c9eec0; }
+.ProseMirror mark.hl[data-color='blue'],
+.hl-dot.c-blue { background: #cde2ff; }
+.ProseMirror mark.hl[data-color='pink'],
+.hl-dot.c-pink { background: #ffd2e1; }
+.ProseMirror mark.hl[data-color='purple'],
+.hl-dot.c-purple { background: #e3d4ff; }
+.ProseMirror .hl-note {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin: 0 1px 0 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  vertical-align: 0.35em;
+  color: #1d1b3a;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.ProseMirror .hl-note.c-yellow { background: #f5d86a; }
+.ProseMirror .hl-note.c-green { background: #9fdc90; }
+.ProseMirror .hl-note.c-blue { background: #a9cbff; }
+.ProseMirror .hl-note.c-pink { background: #ffadc9; }
+.ProseMirror .hl-note.c-purple { background: #cbb3ff; }
+/* The colour dots in a highlight's menu (on the dark menu). */
+.sel-menu .hl-dot {
+  width: 26px;
+  height: 26px;
+  margin: 6px;
+  padding: 0;
+  border-radius: 13px;
+  border: 2px solid transparent;
+  box-sizing: border-box;
+}
+.sel-menu .hl-dot.on {
+  box-shadow: 0 0 0 2px #1d1b3a, 0 0 0 4px #ffffff;
+}

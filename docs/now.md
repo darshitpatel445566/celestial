@@ -29,5 +29,6 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
    Push, wait for CI (~25 min), download the APK (`gh api -H "Accept: application/octet-stream"
    repos/darshitpatel445566/celestial/releases/assets/<id>`), confirm `CommonComponentRegistrar`
    has `<init>` and implements `ComponentRegistrar`, then send him the link.
-2. [ ] Highlights in notes → quick update on build 23.
+2. [~] Highlights in notes → quick update on build 23. Code done and checked (page test10 all pass);
+   push after build 23's release exists (pushing earlier just queues behind it, which is fine).
 3. [ ] 3c + Stage 4: write the plan, ask questions, then build.

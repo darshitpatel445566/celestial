@@ -10,6 +10,8 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { EditorView } from '@tiptap/pm/view';
 
 import type { CelMessage } from '../../src/notes/editor/protocol';
+import { addHighlight, openHighlightMenu } from './highlight';
+import { place } from './menuPlace';
 import { startReading } from './read';
 
 // ── Folding under headings ──────────────────────────────────────────────────
@@ -211,6 +213,10 @@ const ITEMS: Record<string, MenuItem> = {
   },
   paste: { label: 'Paste', icon: ICON(CLIPBOARD) },
   pastePlain: { label: 'Paste without formatting', icon: ICON(`${CLIPBOARD}<path d="M9.5 10.5h5M12 10.5V17"/>`) },
+  highlight: {
+    label: 'Highlight',
+    icon: ICON('<path d="M15 4l5 5-8.5 8.5H7v-4.5z"/><path d="M13.5 5.5l5 5"/><path d="M4 20h9"/>'),
+  },
   selectAll: {
     label: 'Select all',
     icon: ICON('<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 2.4"/><rect x="9" y="9" width="6" height="6" rx="1"/>'),
@@ -237,7 +243,7 @@ const FORMAT_KEYS = ['bold', 'italic', 'underline', 'strike', 'quote'] as const;
 
 /** The menu for selected words, row by row; '|' is a divider. */
 const SELECTION_ROWS = [
-  ['cut', 'copy', 'paste', 'pastePlain', 'selectAll'],
+  ['highlight', '|', 'cut', 'copy', 'paste', 'pastePlain', 'selectAll'],
   ['bold', 'italic', 'underline', 'strike', 'quote', '|', 'search', 'read', 'ask'],
 ];
 
@@ -257,8 +263,10 @@ function buildMenu(rows: string[][], label: string, onPress: (key: string) => vo
       if (key === '|') {
         const sep = document.createElement('span');
         sep.className = 'sel-sep';
-        // A divider that only stands before Read at the end of its row goes with it.
-        if (row[at + 1] === 'read' && at + 2 === row.length) sep.dataset.notInQuick = '';
+        // A divider that only stands beside an item the quick card leaves out goes with it.
+        if ((row[at + 1] === 'read' && at + 2 === row.length) || (row[at - 1] === 'highlight' && at === 1)) {
+          sep.dataset.notInQuick = '';
+        }
         line.append(sep);
         continue;
       }
@@ -267,8 +275,8 @@ function buildMenu(rows: string[][], label: string, onPress: (key: string) => vo
       b.type = 'button';
       b.className = item.text ? 'sel-btn text' : 'sel-btn';
       b.setAttribute('aria-label', item.label);
-      // The quick card has no Read aloud: it is for jotting; a note reads aloud from its own page.
-      if (key === 'read') b.dataset.notInQuick = '';
+      // The quick card is for jotting: Read aloud and Highlight live in the note's own page.
+      if (key === 'read' || key === 'highlight') b.dataset.notInQuick = '';
       if (item.text) b.textContent = item.text;
       else b.innerHTML = item.icon ?? '';
       // A finger that slid away (scrolling) doesn't press the button.
@@ -302,33 +310,6 @@ function buildMenu(rows: string[][], label: string, onPress: (key: string) => vo
   // The buttons never take focus, so the words stay selected and the keyboard stays up.
   menu.addEventListener('mousedown', (e) => e.preventDefault());
   return { menu, buttons };
-}
-
-/** Above the words when there's room (like Android's own bar), else below them, else at the bottom. */
-function place(menu: HTMLElement, host: HTMLElement, view: EditorView, from: number, to: number) {
-  const start = view.coordsAtPos(from);
-  const end = view.coordsAtPos(to);
-  const box = host.getBoundingClientRect();
-  menu.classList.remove('docked');
-  menu.classList.add('shown');
-  const w = menu.offsetWidth;
-  const h = menu.offsetHeight;
-  const viewTop = Math.max(0, box.top);
-  const viewBottom = Math.min(window.innerHeight, box.bottom);
-  const center = (Math.min(start.left, end.left) + Math.max(start.right, end.right)) / 2;
-  const left = Math.max(8, Math.min(window.innerWidth - w - 8, center - w / 2));
-  const above = start.top - h - 10;
-  // Below leaves room for the selection handles under the words.
-  const below = end.bottom + 34;
-  const top = above > viewTop + 8 ? above : below + h < viewBottom - 8 ? below : null;
-  if (top === null) {
-    menu.classList.add('docked');
-    menu.style.top = '';
-    menu.style.left = `${left}px`;
-    return;
-  }
-  menu.style.top = `${top - box.top + host.scrollTop}px`;
-  menu.style.left = `${left - box.left}px`;
 }
 
 type NativeMenuWindow = { celNativeMenu?: (shown: boolean) => void };
@@ -407,6 +388,16 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
             dropCaret();
             ed.commands.selectAll();
             return;
+          case 'highlight': {
+            // Yellow at first; its own menu opens to switch colour, write a note or remove it.
+            const id = addHighlight(ed);
+            hideAll();
+            if (id) {
+              post({ type: 'cel-haptic' });
+              setTimeout(() => openHighlightMenu(id), 30);
+            }
+            return;
+          }
           case 'search': {
             const words = doc.textBetween(from, to, ' ', ' ').replace(/\s+/g, ' ').trim();
             if (words) post({ type: 'cel-search', payload: words.slice(0, 300) });
@@ -441,6 +432,8 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
           b.classList.toggle('on', !inTitle && ed.isActive(k === 'quote' ? 'blockquote' : k));
           b.disabled = inTitle;
         }
+        // The title can't be highlighted.
+        sel.buttons.get('highlight')!.disabled = inTitle;
         place(sel.menu, host, view, s.from, s.to);
       };
 
