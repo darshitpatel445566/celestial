@@ -159,7 +159,7 @@ function Plus({ bottom, open, onPress }: { bottom: number; open: boolean; onPres
   return (
     <Pressable
       onPress={onPress}
-      accessibilityLabel={open ? 'Close' : 'New note, reminder or alarm'}
+      accessibilityLabel={open ? 'Close' : 'New note, reminder, alarm, voice note, photo note or PDF scan'}
       accessibilityRole="button"
       style={({ pressed }) => [s.fab, { bottom }, pressed && s.fabPressed]}>
       <Animated.View style={turn}>

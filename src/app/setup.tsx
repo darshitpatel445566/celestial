@@ -1,17 +1,29 @@
 import { router, useFocusEffect } from 'expo-router';
+import type { File } from 'expo-file-system';
 import * as Updates from 'expo-updates';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, AppState, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Permissions } from '../../modules/celestial-alarm';
-import { lastSharedAt, restoreUndoAt, shareBackup, undoRestore } from '../lib/dataActions';
+import {
+  lastSharedAt,
+  makeBackupFile,
+  restoreUndoAt,
+  saveBackupToPhone,
+  shareBackupFile,
+  undoRestore,
+} from '../lib/dataActions';
 import { wallClock } from '../lib/dates';
 import { getPermissions, hasEngine, openSettings, requestNotifications, testRing } from '../lib/engine';
 import { success } from '../lib/haptics';
 import { clearProblems, fmtStamp, logProblem, problemReport, useProblems, versionInfo } from '../lib/problems';
+import { isCancel } from '../lib/phoneFolder';
+import { appStorage } from '../lib/storage';
 import { useUi } from '../lib/store';
-import { Button, Divider } from '../ui/controls';
+import { sizeText } from '../notes/AttachmentUi';
+import { KEEP_ORIGINALS_KEY, keepOriginals } from '../notes/files';
+import { Button, Divider, Sheet, Switch } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { T } from '../ui/Text';
 import { color, SIDE } from '../ui/theme';
@@ -46,6 +58,10 @@ export default function Setup() {
   const setUpdateReady = useUi((s) => s.setUpdateReady);
   const showToast = useUi((s) => s.showToast);
   const problems = useProblems();
+  const [keepOriginal, setKeepOriginal] = useState(keepOriginals);
+  // Backing up: what is happening while the file is made, then the file waiting for Share or Save.
+  const [backing, setBacking] = useState<string | null>(null);
+  const [made, setMade] = useState<File | null>(null);
 
   const refresh = useCallback(() => {
     setPerms(getPermissions());
@@ -116,12 +132,42 @@ export default function Setup() {
   };
 
   const backUp = async () => {
+    if (backing) return;
+    setBacking('Making the backup…');
     try {
-      await shareBackup();
+      setMade(await makeBackupFile(setBacking));
+    } catch (e) {
+      logProblem('Making the backup', e);
+      showToast(`Couldn’t make the backup: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBacking(null);
+    }
+  };
+
+  const shareMade = async () => {
+    if (!made) return;
+    try {
+      await shareBackupFile(made);
       setLastShared(lastSharedAt());
+      setMade(null);
     } catch (e) {
       logProblem('Sharing the backup', e);
       showToast('Could not open sharing. Try again.');
+    }
+  };
+
+  const saveMade = async (choose: boolean) => {
+    if (!made) return;
+    try {
+      const where = await saveBackupToPhone(made, choose);
+      setLastShared(lastSharedAt());
+      setMade(null);
+      success();
+      showToast(`Backup saved in ${where}`, undefined, 'check');
+    } catch (e) {
+      if (isCancel(e)) return;
+      logProblem('Saving the backup to the phone', e);
+      showToast(`Couldn’t save there: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
@@ -264,15 +310,44 @@ export default function Setup() {
         </View>
 
         <T v="footMedium" c={color.ink2} style={s.section}>
+          Notes
+        </T>
+        <View style={s.switchRow}>
+          <View style={s.flex}>
+            <T v="body">Keep original photos</T>
+            <T v="foot" c={color.ink2}>
+              {keepOriginal
+                ? 'Photos are kept exactly as taken (often 3–8 MB each).'
+                : 'Photos are made smaller (2000 pixels on the long side, still sharp to read), about a tenth of the space.'}
+            </T>
+          </View>
+          <Switch
+            value={keepOriginal}
+            label="Keep original photos"
+            onChange={(v) => {
+              appStorage.setItem(KEEP_ORIGINALS_KEY, v ? '1' : '0');
+              setKeepOriginal(v);
+            }}
+          />
+        </View>
+
+        <T v="footMedium" c={color.ink2} style={s.section}>
           Your data
         </T>
         <T v="foot" c={color.ink2} style={s.pad}>
-          Back up sends all your alarms, reminders, tags and notes as one message. Send it to yourself on WhatsApp or
-          save it to Google Drive. Restore brings them back from that message. Notes live only on this phone for now, so
-          back up after writing ones you want to keep.
+          Back up makes one file with all your alarms, reminders, tags and notes, and the notes’ photos, scans, files and
+          voice notes. Share it to Google Drive or WhatsApp yourself, or save it in a folder on the phone. Restore brings
+          everything back from that file (older backups saved as a message work too). Notes live only on this phone for
+          now, so back up after writing ones you want to keep.
         </T>
         <View style={[s.tests, s.rowGap]}>
-          <Button label="Back up" icon="export-variant" onPress={backUp} style={s.flex} />
+          <Button
+            label={backing ? 'Backing up…' : 'Back up'}
+            icon="export-variant"
+            onPress={backUp}
+            disabled={!!backing}
+            style={s.flex}
+          />
           <Button
             label="Restore"
             icon="backup-restore"
@@ -282,7 +357,7 @@ export default function Setup() {
           />
         </View>
         <T v="foot" c={color.ink2} style={s.pad}>
-          {lastShared ? `Last backup shared ${fmtStamp(lastShared)}` : 'No backup shared yet'}
+          {backing ?? (lastShared ? `Last backup shared ${fmtStamp(lastShared)}` : 'No backup shared yet')}
         </T>
         {undoAt ? (
           <View style={s.undoRow}>
@@ -353,6 +428,20 @@ export default function Setup() {
           ) : null}
         </View>
       </ScrollView>
+      <Sheet visible={!!made} onClose={() => setMade(null)} title="Backup ready">
+        <T v="foot" c={color.ink2} style={s.sheetText}>
+          {made ? `${made.name} · ${sizeText(made.size ?? 0)}` : ''}
+        </T>
+        <View style={[s.tests, s.rowGap]}>
+          <Button label="Share" icon="share-variant-outline" onPress={shareMade} style={s.flex} />
+          <Button label="Save to phone" icon="folder-download-outline" kind="secondary" onPress={() => saveMade(false)} style={s.flex} />
+        </View>
+        <Pressable onPress={() => saveMade(true)} style={s.changeFolder} accessibilityRole="button">
+          <T v="subMedium" c={color.ink2}>
+            Save in another folder
+          </T>
+        </Pressable>
+      </Sheet>
     </View>
   );
 }
@@ -378,4 +467,7 @@ const s = StyleSheet.create({
   problem: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: SIDE, paddingVertical: 10 },
   tests: { flexDirection: 'row', gap: 12, paddingHorizontal: SIDE },
   updateText: { marginTop: 8, textAlign: 'center' },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: SIDE, paddingVertical: 8 },
+  sheetText: { paddingHorizontal: SIDE },
+  changeFolder: { alignSelf: 'center', paddingVertical: 12, marginTop: 4 },
 });

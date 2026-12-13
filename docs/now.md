@@ -43,11 +43,11 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
    and files; text recognition (English + Hindi, Play-services models, ~260 KB each); NO video at
    all; no thumbnails in note lists (his "Dont need to create thumbnail feature"). Home-screen
    widgets stay in the later Widgets stage (build-plan); the + menu gets Voice note and Photo note.
-   a. [~] Build 24 APK = native parts only: `modules/celestial-ocr` (ML Kit text recognition, Latin +
+   a. [x] Build 24 APK (released as "Celestial build 26", apk-d7704852cfd4) = native parts only: `modules/celestial-ocr` (ML Kit text recognition, Latin +
       Devanagari, unbundled) and `expo-image-manipulator` (shrink photos), plus a lab test
       "Read words in a picture". Pushed 13 Dec ~17:15 IST; verify in the APK that
       `com.google.mlkit.vision.text` classes and `TextRegistrar`-like registrars keep <init>.
-   b. [~] Attachments core (quick updates on build 24). Done, not committed yet: database v4 +
+   b. [x] Attachments core (quick update on build 26). Done, not committed yet: database v4 +
       functions + test (`sql.ts`, notes tests 24 pass), `src/notes/files.ts` (storage, shrinking,
       text-recognition queue), page node + CSS (`editor-web/src/attachments.ts`, page test
       `/tmp/harness/test12.py` ALL OK; caret goes after them; on an empty line they stack above it).
@@ -55,8 +55,12 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
       (+ menu, page messages, `AttachmentUi.tsx` player/⋯ sheet, `RecordSheet.tsx`,
       `DictateBar.tsx` + page `dictate.ts`, test13 ALL OK), `/photo` viewer, Search "Has" kinds,
       yellow + Voice note / Photo note (`attach` param), sweep at start, `lib/phoneFolder.ts`.
-      Still to do: Settings switch → pdf.tsx uses phoneFolder + "Add to a new note" → zip backups
-      → checks → push. WIP commits go to branch `wip-4b`
+      Then: Settings switch, pdf.tsx (phoneFolder + "Add to a new note"), zip backups
+      (`src/lib/zip.ts`, tests/zip.test.ts 6 pass), attachments named in a note's plain text,
+      attach at the end when the caret was never placed. All checks pass; web walkthrough
+      screenshots in /tmp/web4b. Next: push to main (quick update on build 26), then send Darshit
+      the build 26 APK (release apk-d7704852cfd4, asset 874389191; checked: ML Kit text classes
+      and registrars intact) with one test list. WIP commits go to branch `wip-4b`
       (ship.yml only runs on main), so nothing is lost if the conversation restarts.
       My defaults (not asked; say them in the update message):
       + menu rows after Reminder/Alarm/Link: Take a photo (crop), Choose a photo (crop), Choose

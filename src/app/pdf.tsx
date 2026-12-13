@@ -1,4 +1,4 @@
-import { Directory, File, Paths } from 'expo-file-system';
+import { File, Paths } from 'expo-file-system';
 import { router } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useEffect, useRef, useState } from 'react';
@@ -7,15 +7,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import CelestialScan, { type ScanResult } from '../../modules/celestial-scan';
 import { tick } from '../lib/haptics';
+import { folderLabel, isCancel, safeFileName, saveToPhone, savedFolder } from '../lib/phoneFolder';
 import { logProblem } from '../lib/problems';
-import { appStorage } from '../lib/storage';
 import { useUi } from '../lib/store';
+import { attachmentHtml } from '../notes/attach';
+import { addScan } from '../notes/files';
+import { uuid } from '../notes/model';
+import { createNote, INBOX_ID } from '../notes/sql';
+import { changeNotes } from '../notes/store';
 import { Button } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { T } from '../ui/Text';
 import { color, font, SIDE } from '../ui/theme';
 
-const FOLDER_KEY = 'pdf.folder';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -24,22 +28,12 @@ function defaultName(d = new Date()) {
   return `Scan ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
 
-/** A name a phone folder accepts: no slashes, colons or other marks file names can't have. */
-function fileName(name: string) {
-  const clean = name.replace(/[\\/:*?"<>|\n\r\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
-  return clean || 'Scan';
-}
-
-/** "content://…/tree/primary%3ADocuments%2FScans" → "Scans". */
-function folderLabel(uri: string) {
-  const last = decodeURIComponent(uri.split('/').pop() ?? '');
-  return last.split(/[:/]/).filter(Boolean).pop() || 'your folder';
-}
+const fileName = (name: string) => safeFileName(name, 'Scan');
 
 /**
  * Scan to PDF (from the + menu): Google's scanner takes the pages (camera or photos) and lets you
  * reorder, delete, crop, rotate and filter them; then name the PDF, save it to a folder on the
- * phone, share it, or open it. Keeping it inside a note comes with attachments.
+ * phone, share it, open it, or keep it in a new note (in Inbox).
  */
 export default function ScanToPdf() {
   const insets = useSafeAreaInsets();
@@ -48,10 +42,7 @@ export default function ScanToPdf() {
   const [name, setName] = useState(defaultName);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
-  const [folder, setFolder] = useState<string | null>(() => {
-    const v = appStorage.getItem(FOLDER_KEY);
-    return typeof v === 'string' && v ? v : null;
-  });
+  const [folder, setFolder] = useState<string | null>(savedFolder);
   const [savedIn, setSavedIn] = useState<string | null>(null);
   const started = useRef(false);
 
@@ -91,27 +82,46 @@ export default function ScanToPdf() {
     if (!src || busy) return;
     setBusy(true);
     try {
-      let dirUri = choose ? null : folder;
-      if (!dirUri) {
-        const picked = await Directory.pickDirectoryAsync();
-        dirUri = picked.uri;
-        appStorage.setItem(FOLDER_KEY, dirUri);
-        setFolder(dirUri);
-      }
-      const target = new Directory(dirUri).createFile(`${fileName(name)}.pdf`, 'application/pdf');
-      await target.write(await src.bytes());
-      const where = folderLabel(dirUri);
+      const where = await saveToPhone(src, `${fileName(name)}.pdf`, 'application/pdf', choose);
+      setFolder(savedFolder());
       setSavedIn(where);
       tick();
       showToast(`Saved in ${where}`, undefined, 'check');
     } catch (e) {
-      const msg = why(e);
       // Backing out of the folder picker isn't a problem.
-      if (!/cancel/i.test(msg)) {
+      if (!isCancel(e)) {
         logProblem('Saving a PDF', e);
-        setProblem(`Couldn’t save there: ${msg}. Try “Change folder”.`);
+        setProblem(`Couldn’t save there: ${why(e)}. Try “Change folder”.`);
       }
     } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Keeps the PDF in a new note in Inbox (its words are read for search), and opens that note. */
+  const addToNote = async () => {
+    if (!scan || busy) return;
+    setBusy(true);
+    try {
+      const id = uuid();
+      const a = await addScan(id, scan, fileName(name));
+      await changeNotes((db) =>
+        createNote(db, {
+          id,
+          folderId: INBOX_ID,
+          font: 'sans',
+          title: fileName(name),
+          html: `${attachmentHtml(a)}<p></p>`,
+          text: '',
+          checks: 0,
+          checked: 0,
+        })
+      );
+      tick();
+      router.replace({ pathname: '/note', params: { id, from: 'Notes' } });
+    } catch (e) {
+      logProblem('Adding a scan to a new note', e);
+      setProblem(`Couldn’t add it to a note: ${why(e)}`);
       setBusy(false);
     }
   };
@@ -193,6 +203,7 @@ export default function ScanToPdf() {
             </ScrollView>
 
             <Button label="Save to phone" icon="folder-download-outline" onPress={() => save(false)} disabled={busy} style={s.gap} />
+            <Button label="Add to a new note" kind="secondary" icon="note-plus-outline" onPress={addToNote} disabled={busy} />
             {folder ? (
               <View style={s.folderRow}>
                 <T v="foot" c={color.ink2} style={s.flex} numberOfLines={1}>
@@ -216,7 +227,7 @@ export default function ScanToPdf() {
             <Button label="Scan again" kind="plain" icon="scanner" onPress={() => doScan(false)} disabled={busy} />
             <T v="foot" c={color.ink2} style={s.hint}>
               The scanner’s last screen is where pages are reordered, deleted, cropped, turned or given a filter,
-              before Done. Missed something? Scan again. Keeping a PDF inside a note comes with attachments.
+              before Done. Missed something? Scan again. A new note keeps the PDF in Inbox, and search finds its words.
             </T>
           </>
         ) : !problem ? (

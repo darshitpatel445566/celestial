@@ -364,7 +364,11 @@ async function readWaiting(): Promise<void> {
         .map((pg) => pg.lines.map((l) => l.t).join('\n'))
         .join('\n\n')
         .trim();
-      if (a.kind === 'pdf' && pages.length) await wordsOf(a.id).write(JSON.stringify({ pages }));
+      if (a.kind === 'pdf' && pages.length) {
+        const wf = wordsOf(a.id);
+        wf.create({ overwrite: true });
+        await wf.write(JSON.stringify({ pages }));
+      }
       await changeNotes((d) => updateAttachment(d, a.id, { text, readState: 'done' }));
       // The page pictures were only kept for reading.
       if (a.kind === 'pdf') for (let p = 1; p <= (a.pages ?? 0); p++) deleteQuietly(pageOf(a.id, p));

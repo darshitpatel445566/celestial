@@ -184,7 +184,9 @@ export function RecordSheet({ onSave, onDiscard }: { onSave: (uri: string, ms: n
         )}
         <View style={s.buttons}>
           <Pressable onPress={discard} style={s.side} hitSlop={8} accessibilityRole="button" accessibilityLabel="Discard">
-            <Icon name="delete-outline" size={26} c={color.ink2} />
+            <View style={s.sideDot}>
+              <Icon name="delete-outline" size={26} c={color.ink2} />
+            </View>
             <T v="cap" c={color.ink2}>
               Discard
             </T>
@@ -192,7 +194,7 @@ export function RecordSheet({ onSave, onDiscard }: { onSave: (uri: string, ms: n
           <Pressable
             onPress={pause}
             disabled={phase !== 'recording' && phase !== 'paused'}
-            style={({ pressed }) => [s.big, pressed && s.pressed]}
+            style={({ pressed }) => [s.big, pressed && s.pressed, !live && s.off]}
             accessibilityRole="button"
             accessibilityLabel={phase === 'paused' ? 'Go on recording' : 'Pause'}>
             <Icon name={phase === 'paused' ? 'microphone' : 'pause'} size={34} c={color.white} />
@@ -245,5 +247,7 @@ const s = StyleSheet.create({
   side: { width: 72, alignItems: 'center', gap: 4 },
   big: { width: 72, height: 72, borderRadius: 36, backgroundColor: color.red, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.8 },
+  off: { opacity: 0.3 },
+  sideDot: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   doneDot: { width: 44, height: 44, borderRadius: 22, backgroundColor: color.yellow, alignItems: 'center', justifyContent: 'center' },
 });

@@ -27,6 +27,7 @@ import { sendMessage } from '@tentap/webEditorUtils/useTenTap';
 import { Indent, indentParagraphs, TABLE_EXTENSIONS, tableControlsPlugin } from './blocks';
 import { FoldHeading, foldPlugin, selectionMenuPlugin, tagPlugin, tagsIn } from './extras';
 import {
+  attachmentLine,
   attachmentNode,
   attachmentTapPlugin,
   insertAttachments,
@@ -41,6 +42,7 @@ import { changeHighlight, Highlight, highlightPlugin } from './highlight';
 import { endReading, followReading, markReading, readPlugin, resumeReading, startReading } from './read';
 
 import {
+  type AttachmentInfo,
   CEL_BRIDGE,
   CEL_COMMAND,
   type BlockStyle,
@@ -591,7 +593,13 @@ export function contentOf(editor: Editor): NoteContent {
   return {
     title: (title?.textContent ?? '').trim(),
     html: getHTMLFromFragment(body, schema),
-    text: doc.textBetween(start, doc.content.size, '\n', '\n').replace(/\n{3,}/g, '\n\n').trim(),
+    // A photo, scan, file or voice note shows in lists as a line naming it.
+    text: doc
+      .textBetween(start, doc.content.size, '\n', (leaf) =>
+        leaf.type.name === 'attachment' ? attachmentLine(leaf.attrs as AttachmentInfo) : '\n'
+      )
+      .replace(/\n{3,}/g, '\n\n')
+      .trim(),
     checks,
     checked,
   };

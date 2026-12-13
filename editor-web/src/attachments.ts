@@ -14,6 +14,8 @@ import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import type { AttachmentInfo, CelMessage } from '../../src/notes/editor/protocol';
 
 const pictures = new Map<string, string>();
+/** Whether the caret was ever put in this note: if not, attachments go at its end. */
+let hadFocus = false;
 const asked = new Set<string>();
 const playing = new Map<string, { pos: number; dur: number; on: boolean }>();
 let postOut: (m: CelMessage) => void = () => {};
@@ -30,6 +32,13 @@ function sizeText(bytes: number | null | undefined): string {
   if (!bytes) return '';
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** The line a note's plain text has for an attachment (lists and search show it). */
+export function attachmentLine(a: AttachmentInfo): string {
+  if (a.kind === 'photo') return 'Photo';
+  if (a.kind === 'voice') return a.duration ? `Voice note ${clock(a.duration)}` : 'Voice note';
+  return a.name || (a.kind === 'pdf' ? 'PDF' : 'File');
 }
 
 export function clock(ms: number | null | undefined): string {
@@ -193,11 +202,17 @@ export function attachmentTapPlugin(post: (m: CelMessage) => void) {
         if ((e as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities?.firesTouchEvents) return;
         if (act(e.target as HTMLElement | null)) e.preventDefault();
       };
+      const onFocus = () => {
+        hadFocus = true;
+      };
+      if (view.hasFocus()) hadFocus = true;
+      view.dom.addEventListener('focus', onFocus);
       view.dom.addEventListener('touchstart', onStart, { passive: true });
       view.dom.addEventListener('touchend', onEnd);
       view.dom.addEventListener('click', onClick);
       return {
         destroy() {
+          view.dom.removeEventListener('focus', onFocus);
           view.dom.removeEventListener('touchstart', onStart);
           view.dom.removeEventListener('touchend', onEnd);
           view.dom.removeEventListener('click', onClick);
@@ -237,7 +252,15 @@ export function insertAttachments(editor: Editor, atts: AttachmentInfo[], afterL
   // them (made if there isn't one), to keep writing.
   let pos: number;
   let then: 'next' | 'line' | 'stay' = 'line';
-  if (afterLine && inLine) {
+  const lastBlock = state.doc.lastChild;
+  if (!hadFocus && !editor.view.hasFocus()) {
+    // The caret was never put in the note (opened to read, or a photo or voice note just made):
+    // at the end, above a last empty line if there is one.
+    if (lastBlock && lastBlock.type.name === 'paragraph' && lastBlock.content.size === 0 && state.doc.childCount > 1) {
+      pos = state.doc.content.size - lastBlock.nodeSize;
+      then = 'next';
+    } else pos = state.doc.content.size;
+  } else if (afterLine && inLine) {
     pos = $at.after();
     then = 'stay';
   } else if (!inLine) pos = $at.pos <= titleEnd ? titleEnd : $at.pos;

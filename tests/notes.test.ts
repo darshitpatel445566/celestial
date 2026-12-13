@@ -48,6 +48,7 @@ import {
   listTags,
   addAttachment,
   attachmentIdsIn,
+  purgeNotes,
   exportAll,
   extraOf,
   getAttachment,
@@ -345,6 +346,10 @@ async function main() {
     // A note with only a photo isn't empty.
     assert.equal(isEmptyDraft({ title: '', text: '', checks: 0, html: '<div data-att="x"></div>' }), false);
     assert.equal(isEmptyDraft({ title: '', text: '', checks: 0, html: '<p></p>' }), true);
+    // Erasing a note for good takes its attachments with it.
+    await purgeNotes(db, ['m'], NOW + DAY);
+    assert.equal(await getAttachment(db, 'g1'), null);
+    assert.deepEqual((await listAttachments(db, 'n')).map((a) => a.id), ['v1']);
   });
 
   await test('organise: favourite folders keep the order they were added in; Inbox is never one', async () => {

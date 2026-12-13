@@ -1,24 +1,45 @@
+import * as DocumentPicker from 'expo-document-picker';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { countsLine, parseBackup } from '../lib/backup';
-import { applyBackup, currentData, undoRestore } from '../lib/dataActions';
+import { applyBackup, currentData, readBackupFile, restoreFiles, undoRestore, type PickedBackup } from '../lib/dataActions';
 import { success } from '../lib/haptics';
-import { fmtStamp } from '../lib/problems';
+import { fmtStamp, logProblem } from '../lib/problems';
 import { useUi } from '../lib/store';
 import { Button } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { T } from '../ui/Text';
 import { color, font, SIDE } from '../ui/theme';
 
-/** Paste a backup, see what's in it, then replace everything (with undo). */
+/** Choose a backup file (or paste an older text backup), see what's in it, then replace everything (with undo). */
 export default function Restore() {
   const insets = useSafeAreaInsets();
   const showToast = useUi((s) => s.showToast);
   const [text, setText] = useState('');
-  const parsed = useMemo(() => (text.trim() ? parseBackup(text) : null), [text]);
+  const [file, setFile] = useState<(PickedBackup & { name: string }) | null>(null);
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const source = file ? file.text : text;
+  const parsed = useMemo(() => (source.trim() ? parseBackup(source) : null), [source]);
+
+  const choose = async () => {
+    setProblem('');
+    try {
+      const r = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
+      if (r.canceled || !r.assets.length) return;
+      setBusy('Reading the backup…');
+      const picked = await readBackupFile(r.assets[0].uri);
+      setFile({ ...picked, name: r.assets[0].name });
+    } catch (e) {
+      logProblem('Reading a backup file', e);
+      setProblem(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const replace = () => {
     if (!parsed?.ok) return;
@@ -36,6 +57,15 @@ export default function Restore() {
           style: 'destructive',
           onPress: async () => {
             const notes = await applyBackup(parsed.data);
+            if (file?.zip) {
+              try {
+                await restoreFiles(file.zip, setBusy);
+              } catch (e) {
+                logProblem('Bringing back notes’ files', e);
+                showToast(`Notes are back, but some files couldn’t be: ${e instanceof Error ? e.message : String(e)}`);
+              }
+              setBusy(null);
+            }
             success();
             showToast(
               `Restored ${next} alarms and reminders${notes ? ` and ${notes} ${notes === 1 ? 'note' : 'notes'}` : ''}`,
@@ -60,9 +90,38 @@ export default function Restore() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 32 }]}>
         <T v="sub" c={color.ink2}>
-          Paste a backup you saved earlier. Long-press the box below and tap Paste.
+          Choose the backup file you saved (a .zip from Celestial, with notes’ photos, scans and voice notes).
         </T>
-        <TextInput
+        <Button label="Choose backup file" kind="secondary" icon="folder-open-outline" onPress={choose} disabled={!!busy} />
+        {busy ? (
+          <T v="foot" c={color.ink2}>
+            {busy}
+          </T>
+        ) : null}
+        {problem ? (
+          <View style={[s.card, s.cardBad]}>
+            <Icon name="alert-circle-outline" size={22} c={color.red} />
+            <T v="sub" style={s.cardText}>
+              {problem}
+            </T>
+          </View>
+        ) : null}
+        {file ? (
+          <View style={s.fileRow}>
+            <Icon name="zip-box-outline" size={22} c={color.ink2} />
+            <T v="sub" style={s.cardText} numberOfLines={2}>
+              {file.name}
+            </T>
+            <Pressable onPress={() => setFile(null)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Use another backup">
+              <Icon name="close" size={20} c={color.ink2} />
+            </Pressable>
+          </View>
+        ) : (
+          <>
+            <T v="sub" c={color.ink2} style={s.or}>
+              Or paste an older backup saved as a message: long-press the box below and tap Paste.
+            </T>
+            <TextInput
           value={text}
           onChangeText={setText}
           multiline
@@ -74,7 +133,9 @@ export default function Restore() {
           style={s.input}
           textAlignVertical="top"
           accessibilityLabel="Backup text"
-        />
+            />
+          </>
+        )}
 
         {parsed && !parsed.ok ? (
           <View style={[s.card, s.cardBad]}>
@@ -93,6 +154,11 @@ export default function Restore() {
               <T v="foot" c={color.ink2}>
                 {countsLine(parsed.data)}
               </T>
+              {file?.zip ? (
+                <T v="foot" c={color.ink2}>
+                  {file.files === 1 ? '1 file (photo, scan or voice note)' : `${file.files} files (photos, scans, voice notes)`}
+                </T>
+              ) : null}
               {parsed.skipped > 0 ? (
                 <T v="foot" c={color.red}>
                   {parsed.skipped === 1 ? '1 item was damaged and will be left out.' : `${parsed.skipped} items were damaged and will be left out.`}
@@ -106,7 +172,7 @@ export default function Restore() {
           label="Replace with this backup"
           kind="primary"
           icon="backup-restore"
-          disabled={!parsed?.ok}
+          disabled={!parsed?.ok || !!busy}
           onPress={replace}
           style={s.button}
         />
@@ -153,4 +219,14 @@ const s = StyleSheet.create({
   cardText: { flex: 1, gap: 2 },
   button: { marginTop: 4 },
   note: { textAlign: 'center' },
+  fileRow: {
+    flexDirection: 'row',
+    gap: 12,
+    alignItems: 'center',
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: color.line,
+  },
+  or: { marginTop: 12 },
 });

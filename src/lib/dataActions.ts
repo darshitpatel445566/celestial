@@ -1,11 +1,15 @@
-import { Share } from 'react-native';
+import { File, FileMode, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 
+import { backupFilesOf, ensureViews, readWordsSoon, restoreTarget } from '../notes/files';
 import { exportAll, importAll } from '../notes/sql';
 import { changeNotes, notesDb } from '../notes/store';
 import { makeBackup, type BackupData } from './backup';
+import { saveToPhone } from './phoneFolder';
 import { logProblem } from './problems';
 import { appStorage } from './storage';
 import { useStore } from './store';
+import { copyEntry, entryBytes, fromUtf8, NotAZip, readZip, ZipWriter, type ZipEntry } from './zip';
 
 /** Back up, restore and undo a restore. The store's own persistence saves every change. */
 
@@ -28,15 +32,128 @@ export async function currentDataWithNotes(): Promise<BackupData> {
   }
 }
 
-/** Opens the share sheet with the whole backup as a message. */
-export async function shareBackup(): Promise<void> {
-  const text = makeBackup(await currentDataWithNotes());
-  await Share.share({ message: text, title: 'Celestial backup' }, { dialogTitle: 'Save your Celestial backup' });
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "Celestial backup 13 Dec 2026 17-05.zip" */
+function backupName(d = new Date()) {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `Celestial backup ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} ${two(d.getHours())}-${two(d.getMinutes())}.zip`;
+}
+
+function markShared() {
   try {
     appStorage.setItem(LAST_SHARED_KEY, String(Date.now()));
   } catch (e) {
     logProblem('Saving the backup time', e);
   }
+}
+
+async function addFile(w: ZipWriter, path: string, f: File) {
+  const h = f.open(FileMode.ReadOnly);
+  try {
+    await w.addFrom(path, h);
+  } finally {
+    h.close();
+  }
+}
+
+/**
+ * The backup as one file: `backup.json` (alarms, reminders, tags and notes, the same text as
+ * before) and every note's photos, scans, files and voice notes under `files/`.
+ */
+export async function makeBackupFile(progress: (text: string) => void = () => {}): Promise<File> {
+  const data = await currentDataWithNotes();
+  for (const item of Paths.cache.list()) {
+    if (item instanceof File && item.name.startsWith('Celestial backup')) item.delete();
+  }
+  const json = new File(Paths.cache, 'backup.json');
+  json.create({ overwrite: true });
+  await json.write(makeBackup(data));
+  const zip = new File(Paths.cache, backupName());
+  zip.create({ overwrite: true });
+  const out = zip.open(FileMode.ReadWrite);
+  try {
+    const w = new ZipWriter(out);
+    await addFile(w, 'backup.json', json);
+    const atts = data.notes?.attachments ?? [];
+    for (const [i, a] of atts.entries()) {
+      progress(`Packing files: ${i + 1} of ${atts.length}…`);
+      for (const f of backupFilesOf(a)) await addFile(w, `files/${f.name}`, f);
+    }
+    await w.finish();
+  } catch (e) {
+    out.close();
+    throw e;
+  } finally {
+    json.delete();
+  }
+  return zip;
+}
+
+/** The share sheet with the backup file (Drive, WhatsApp to yourself, email…). */
+export async function shareBackupFile(file: File): Promise<void> {
+  await Sharing.shareAsync(file.uri, { mimeType: 'application/zip', dialogTitle: 'Save your Celestial backup' });
+  markShared();
+}
+
+/** A copy in a folder on the phone (chosen once). Resolves to the folder's name. */
+export async function saveBackupToPhone(file: File, choose = false): Promise<string> {
+  const where = await saveToPhone(file, file.name, 'application/zip', choose);
+  markShared();
+  return where;
+}
+
+/** A backup file picked for restoring: its text, and (for a .zip) where its files are. */
+export type PickedBackup = { text: string; zip: File | null; files: number };
+
+/** Reads a backup file: a .zip from Celestial, or an older backup saved as text. */
+export async function readBackupFile(uri: string): Promise<PickedBackup> {
+  const f = new File(uri);
+  const h = f.open(FileMode.ReadOnly);
+  try {
+    const head = await h.readBytes(2);
+    if (head[0] !== 0x50 || head[1] !== 0x4b) {
+      h.close();
+      return { text: await f.text(), zip: null, files: 0 };
+    }
+    const entries = await readZip(h);
+    const main = entries.find((e) => e.name === 'backup.json');
+    if (!main) throw new NotAZip('This .zip isn’t a Celestial backup (it has no backup.json).');
+    const text = fromUtf8(await entryBytes(h, main));
+    h.close();
+    return { text, zip: f, files: entries.filter((e) => e.name.startsWith('files/')).length };
+  } catch (e) {
+    h.close();
+    throw e;
+  }
+}
+
+/** After restoring from a .zip: notes' files go back (ones already here are kept). */
+export async function restoreFiles(zip: File, progress: (text: string) => void = () => {}): Promise<number> {
+  const h = zip.open(FileMode.ReadOnly);
+  let n = 0;
+  try {
+    const entries: ZipEntry[] = (await readZip(h)).filter((e) => e.name.startsWith('files/'));
+    for (const [i, e] of entries.entries()) {
+      const target = restoreTarget(e.name.slice('files/'.length));
+      if (!target || target.exists) continue;
+      progress(`Bringing back files: ${i + 1} of ${entries.length}…`);
+      target.create({ overwrite: true });
+      const out = target.open(FileMode.WriteOnly);
+      try {
+        await copyEntry(h, e, out);
+        n++;
+      } finally {
+        out.close();
+      }
+    }
+  } finally {
+    h.close();
+  }
+  // Photos get their smaller copy; scans and photos not read yet are read for search.
+  await ensureViews();
+  readWordsSoon();
+  return n;
 }
 
 export function lastSharedAt(): number | null {

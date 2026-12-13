@@ -56,15 +56,15 @@ const ATTACH: Row[] = [
   {
     key: 'photos',
     label: 'Choose several photos',
-    sub: 'Added as they are, in the order picked',
+    sub: 'No crop; in the order picked',
     icon: 'image-multiple-outline',
     iconColor: color.ink,
     bg: color.yellowSoft,
   },
-  { key: 'scan', label: 'Scan pages', sub: 'Becomes a PDF; its words are searchable', icon: 'scanner', iconColor: color.ink, bg: color.fill },
+  { key: 'scan', label: 'Scan pages', sub: 'Becomes a searchable PDF', icon: 'scanner', iconColor: color.ink, bg: color.fill },
   { key: 'file', label: 'File or PDF', sub: 'From the phone or Drive', icon: 'paperclip', iconColor: color.ink, bg: color.fill },
   { key: 'record', label: 'Record a voice note', sub: 'Keeps going with the screen off', icon: 'microphone-outline', iconColor: color.ink, bg: color.fill },
-  { key: 'dictate', label: 'Dictate', sub: 'Speak, and the words are typed here', icon: 'account-voice', iconColor: color.ink, bg: color.fill },
+  { key: 'dictate', label: 'Dictate', sub: 'Your words typed as you speak', icon: 'account-voice', iconColor: color.ink, bg: color.fill },
 ];
 
 /**

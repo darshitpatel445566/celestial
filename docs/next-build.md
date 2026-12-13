@@ -461,7 +461,7 @@ after it, tap to read or edit. PDF highlights come with Stage 4's PDF viewer, sa
 - Saving: recolouring a highlight or folding a heading isn't an edit (the note doesn't jump to the
   top); writing a note on a highlight is.
 
-## Stage 4's native parts — built 13 Dec (APK, build 24)
+## Stage 4's native parts — built 13 Dec (APK, GitHub release "Celestial build 26", apk-d7704852cfd4)
 - `modules/celestial-ocr`: Google's text recognition on the phone (ML Kit, the Google Play services
   versions: the Latin and Devanagari readers download through Play services on first use, about
   260 KB each in the app). `read(uri, 'latin' | 'devanagari')` gives the text and every line and
@@ -470,3 +470,39 @@ after it, tap to read or edit. PDF highlights come with Stage 4's PDF viewer, sa
 - `expo-image-manipulator` (~58.0.16): photos in notes are shrunk to about 2000 px.
 - Try phone features → "Read words in a picture": picks a picture, shrinks it (sizes before and
   after) and reads it with both readers (time and the first words of each).
+
+## Stage 4b: photos, scans, files and voice in notes — built 13 Dec (quick update on build 26)
+- The note's blue + has "Add at the caret": Take a photo (camera, then crop), Choose a photo
+  (gallery, then crop), Choose several photos (no crop: the picker can't crop several; in the order
+  picked), Scan pages (Google's scanner → one PDF card; its words are read for search), File or
+  PDF (several at once), Record a voice note, Dictate.
+- Where they go: at the caret; mid-line the line splits there; at the end of a line, after it with
+  an empty line to keep writing; on an empty line they stack above it; from the title, just under
+  it; in a note never tapped into (opened to read, or a voice/photo note just made), at the end.
+- Photos show in the note (a 1200 px copy, asked for only when near the screen); tap → the photo
+  viewer (`/photo`: swipe sideways, pinch or double-tap to zoom, share, remove). A photo whose file
+  isn't on the phone says so. PDFs and files are cards (tap opens the phone's app for them; the
+  in-app PDF viewer is 4c). Voice notes play inside the note with a moving bar; Read aloud pauses.
+- Each card's ⋯: View/Open/Play, Share, Save to phone (not photos), Rename (not photos), Remove
+  from note (Undo in the toast; the file goes when the note is closed). It also says whether search
+  can find the words in a scan or photo yet.
+- Record: a card with the time, a moving level, Pause, Done and Discard (asks if over 3 s); keeps
+  recording with the screen off; Back = Done. Mono AAC 64 kbit/s (about 0.5 MB a minute).
+- Dictate: a bar in place of the bottom buttons: Hindi/English chip (remembered; Hindi comes out in
+  Roman letters, with English words in English where the phone can), the mic (tap to stop or go
+  on), Done. The words being heard show grey at the caret, each finished phrase is typed with a
+  space before it and a capital to start a sentence (page `dictate.ts`). The recording becomes a
+  voice note after that line (Android 13+).
+- Yellow +: Voice note (recorder first) and Photo note (camera first), landing where Note lands;
+  backing out with nothing kept leaves no empty note. Scan to PDF: "Add to a new note" (Inbox).
+- Search's Has filter: Photo, PDF or scan, Voice note, Other file. A note's plain text names its
+  attachments ("Photo", "Voice note 0:42", a file's name), so lists show them.
+- Files live in the app's storage (`notes-files/`); removed from a note → gone when the note
+  closes; note erased for good → its attachments and files go; 5 s after start, stray files and
+  attachments of vanished notes are cleared, restored photos get their shown copy, and waiting
+  scans/photos are read.
+- Settings → Notes → Keep original photos (off: 2000 px, about a tenth of the space).
+- Backups are one .zip (`src/lib/zip.ts`, our own small writer/reader, stored not compressed):
+  `backup.json` (the same text as before) + `files/<id>.<ext>`. Back up → Share or Save to phone
+  (folder chosen once, shared with Scan to PDF; `src/lib/phoneFolder.ts`). Restore → Choose backup
+  file (.zip, or an older text backup) or paste; notes' files come back with it.
