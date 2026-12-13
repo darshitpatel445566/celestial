@@ -74,6 +74,10 @@ export type CelCommand =
   | { cmd: 'readFollow' }
   /** The note on a highlight (empty removes it). */
   | { cmd: 'hlNote'; id: string; note: string }
+  /** Find in note: light up these words (the page answers `cel-find`); next / previous; close. */
+  | { cmd: 'find'; query: string }
+  | { cmd: 'findStep'; dir: 1 | -1 }
+  | { cmd: 'findEnd' }
   /** The note opened again while it is still being read: the same lines from `start`, at this mark. */
   | { cmd: 'readResume'; start: number; block: number; sentence: [number, number]; word?: [number, number] };
 
@@ -123,6 +127,8 @@ export type CelMessage =
   | { type: 'cel-ask'; payload: string }
   /** Open the note on a highlight (to write, read or edit it). */
   | { type: 'cel-hl-note'; payload: HighlightNote }
+  /** Find in note: how many matches, and which one is current (-1: none). */
+  | { type: 'cel-find'; payload: { count: number; index: number } }
   /** Quick card only: how tall the writing is, in CSS pixels, so the card can grow with it. */
   | { type: 'cel-height'; payload: number }
   /** A blue reminder or alarm chip was tapped: its id. */
@@ -139,6 +145,7 @@ export const CEL_MESSAGES = [
   'cel-read',
   'cel-ask',
   'cel-hl-note',
+  'cel-find',
   'cel-height',
   'cel-item',
 ] as const;

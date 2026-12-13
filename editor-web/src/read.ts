@@ -26,7 +26,7 @@ const QUIET_MS = 4000;
 const FOCUS_AT = 0.35;
 
 /** A text block's words, one character per note position (a line break or other item is one space). */
-function textOf(node: PMNode): string {
+export function textOf(node: PMNode): string {
   let s = '';
   node.forEach((child) => {
     if (child.isText) s += child.text ?? '';

@@ -46,9 +46,14 @@ import {
   saveNote,
   listTagged,
   listTags,
+  extraOf,
+  HIT_END,
+  HIT_START,
   moveNotes,
   pinNotes,
+  saveNote,
   searchAll,
+  searchNotes,
   setFavourite,
   tagsOf,
   trashNotes,
@@ -241,6 +246,58 @@ async function main() {
     assert.deepEqual(found.tags, ['habits']);
     assert.deepEqual((await searchAll(db, 'paddy MILL')).notes.map((n) => n.id), ['n2']);
     assert.deepEqual((await searchAll(db, '   ')).notes, []);
+  });
+
+  await test('search: notes on highlights are found; filters narrow; best match first', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    await createFolder(db, 'Philosophy', null, 'phil', { now: NOW });
+    await createFolder(db, 'Stoicism', 'phil', 'stoic', { now: NOW });
+    const note = (id: string, folderId: string, title: string, html: string, text: string, at: number) =>
+      createNote(db, { id, folderId, font: 'sans', title, html, text, checks: 0, checked: 0 }, at);
+    await note('a', 'stoic', 'Mornings', '<p>Get up <mark class="hl" data-hl="h1" data-color="green" data-note="Ask Ravi &amp; Meera">early</mark></p>', 'Get up early', NOW - 3 * DAY);
+    await note('b', 'phil', 'Discipline', '<p>habit <a href="https://x.com">x</a></p>', 'habit x #habits', NOW - DAY);
+    await note('c', INBOX_ID, 'Groceries', '<p>rice</p>', 'rice, dal', NOW);
+    await db.run("UPDATE notes SET checks = 2 WHERE id = 'c'");
+    const ids = async (o: Parameters<typeof searchNotes>[1]) => (await searchNotes(db, o)).map((h) => h.id);
+    assert.deepEqual(await ids({ query: 'meera' }), ['a']);
+    assert.deepEqual(await ids({ query: '', folderIds: ['phil', 'stoic'] }), ['b', 'a']);
+    assert.deepEqual(await ids({ query: '', editedFrom: NOW - 2 * DAY }), ['c', 'b']);
+    assert.deepEqual(await ids({ query: '', has: ['highlight'] }), ['a']);
+    assert.deepEqual(await ids({ query: '', has: ['link'] }), ['b']);
+    assert.deepEqual(await ids({ query: '', has: ['checklist'] }), ['c']);
+    assert.deepEqual(await ids({ query: '', has: ['linked'], linkedIds: ['c'] }), ['c']);
+    assert.deepEqual(await ids({ query: '', has: ['linked'] }), []);
+    assert.deepEqual(await ids({ query: '', tags: ['#habits'] }), ['b']);
+    assert.deepEqual(await ids({ query: '', sort: 'oldest' }), ['a', 'b', 'c']);
+    // The matched words are marked in the snippet.
+    const [hit] = await searchNotes(db, { query: 'dal' });
+    assert.equal(hit.id, 'c');
+    assert.ok(hit.snippet?.includes(`${HIT_START}dal${HIT_END}`), hit.snippet ?? 'no snippet');
+    // A title match ranks above a match deep in the text.
+    await note('d', INBOX_ID, 'Rice prices', '<p>x</p>', 'x', NOW - 5 * DAY);
+    assert.equal((await ids({ query: 'rice' }))[0], 'd');
+    // Recolouring a highlight is not an edit; writing a note on it is.
+    const html = '<p>Get up <mark class="hl" data-hl="h1" data-color="pink" data-note="Ask Ravi &amp; Meera">early</mark></p>';
+    assert.equal(await saveNote(db, 'a', { title: 'Mornings', html, text: 'Get up early', checks: 0, checked: 0 }, NOW + DAY), false);
+    const noted = html.replace('Ask Ravi &amp; Meera', 'call Sunil');
+    assert.equal(await saveNote(db, 'a', { title: 'Mornings', html: noted, text: 'Get up early', checks: 0, checked: 0 }, NOW + DAY), true);
+    assert.deepEqual(await ids({ query: 'sunil' }), ['a']);
+    assert.deepEqual(await ids({ query: 'meera' }), []);
+  });
+
+  await test('search: a database from before notes on highlights gets the new index', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    await createNote(db, { id: 'old', folderId: INBOX_ID, font: 'sans', title: 'T', html: '<p>a <mark data-hl="x" data-note="saffron">b</mark></p>', text: 'a b', checks: 0, checked: 0 }, NOW);
+    // Back to how version 2 looked: no extra column in the index, none filled.
+    for (const t of ['notes_fts_insert', 'notes_fts_delete', 'notes_fts_update']) await db.exec(`DROP TRIGGER IF EXISTS ${t}`);
+    await db.exec('DROP TABLE notes_fts');
+    await db.exec("UPDATE notes SET extra = ''");
+    await db.exec('PRAGMA user_version = 2');
+    await migrate(db, NOW);
+    assert.deepEqual((await searchNotes(db, { query: 'saffron' })).map((h) => h.id), ['old']);
+    assert.equal(extraOf('<mark data-note="a &quot;b&quot;"></mark><mark data-note="c"></mark>'), 'a "b"\nc');
   });
 
   await test('organise: favourite folders keep the order they were added in; Inbox is never one', async () => {

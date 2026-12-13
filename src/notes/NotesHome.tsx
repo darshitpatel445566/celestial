@@ -1,8 +1,10 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { tick } from '../lib/haptics';
 import { useUi } from '../lib/store';
+import { Icon } from '../ui/Icon';
 import { PopupMenu, useAnchor } from '../ui/popups';
 import { TabHeader } from '../ui/TabHeader';
 import { T } from '../ui/Text';
@@ -74,6 +76,21 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
     <View style={s.flex}>
       {notes.picking ? <PickHeader actions={notes} /> : <TabHeader title="Notes" leading={<SidePanelButton />} />}
       <ScrollView contentContainerStyle={{ paddingBottom: bottomSpace }}>
+        {notes.picking ? null : (
+          <Pressable
+            onPress={() => {
+              tick();
+              router.push('/notes/search');
+            }}
+            style={({ pressed }) => [s.search, pressed && s.searchPressed]}
+            accessibilityRole="search"
+            accessibilityLabel="Search notes">
+            <Icon name="magnify" size={20} c={color.ink2} />
+            <T v="body" c={color.ink2}>
+              Search
+            </T>
+          </Pressable>
+        )}
         {pinned.length ? (
           <>
             <SectionLabel title="Pinned" />
@@ -147,6 +164,19 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
 }
 
 const s = StyleSheet.create({
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 42,
+    marginHorizontal: SIDE,
+    marginTop: 4,
+    marginBottom: 6,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: color.fill,
+  },
+  searchPressed: { opacity: 0.7 },
   flex: { flex: 1 },
   topLine: { height: StyleSheet.hairlineWidth, backgroundColor: color.line },
   hint: { paddingHorizontal: SIDE, paddingTop: 14 },

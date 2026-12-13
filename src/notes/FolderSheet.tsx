@@ -59,8 +59,8 @@ export function FolderSheet({
   /** Shown with a tick */
   current?: string;
   onPick: (folderId: string) => void;
-  /** Opens the New folder sheet; the new folder is picked once made */
-  onNewFolder: () => void;
+  /** Opens the New folder sheet; the new folder is picked once made (no row without it) */
+  onNewFolder?: () => void;
   onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -141,18 +141,20 @@ export function FolderSheet({
               No folder called “{query.trim()}”.
             </T>
           ) : null}
-          <Pressable
-            onPress={() => {
-              tick();
-              onNewFolder();
-            }}
-            style={({ pressed }) => [s.row, pressed && s.pressed]}
-            accessibilityRole="button">
-            <Icon name="folder-plus-outline" size={21} c={GOLD_TEXT} />
-            <T v="body" c={GOLD_TEXT} style={s.flex}>
-              New folder
-            </T>
-          </Pressable>
+          {onNewFolder ? (
+            <Pressable
+              onPress={() => {
+                tick();
+                onNewFolder();
+              }}
+              style={({ pressed }) => [s.row, pressed && s.pressed]}
+              accessibilityRole="button">
+              <Icon name="folder-plus-outline" size={21} c={GOLD_TEXT} />
+              <T v="body" c={GOLD_TEXT} style={s.flex}>
+                New folder
+              </T>
+            </Pressable>
+          ) : null}
         </ScrollView>
       </View>
     </Modal>

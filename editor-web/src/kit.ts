@@ -26,6 +26,7 @@ import { sendMessage } from '@tentap/webEditorUtils/useTenTap';
 
 import { Indent, indentParagraphs, TABLE_EXTENSIONS, tableControlsPlugin } from './blocks';
 import { FoldHeading, foldPlugin, selectionMenuPlugin, tagPlugin, tagsIn } from './extras';
+import { find, findEnd, findPlugin, findStep } from './find';
 import { changeHighlight, Highlight, highlightPlugin } from './highlight';
 import { endReading, followReading, markReading, readPlugin, resumeReading, startReading } from './read';
 
@@ -668,6 +669,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       selectionMenuPlugin(() => this.editor, post),
       readPlugin(),
       highlightPlugin(() => this.editor, post),
+      findPlugin(post),
       tableControlsPlugin(() => this.editor, () => post({ type: 'cel-haptic' })),
       ...(this.options.mode === 'quick' ? [heightPlugin(() => kitStorage(this.editor).room)] : []),
     ];
@@ -861,6 +863,15 @@ function run(editor: Editor, command: CelCommand) {
       return;
     case 'hlNote':
       changeHighlight(editor, command.id, { note: command.note.trim() });
+      return;
+    case 'find':
+      find(editor, command.query, post);
+      return;
+    case 'findStep':
+      findStep(editor, command.dir, post);
+      return;
+    case 'findEnd':
+      findEnd(editor);
       return;
   }
 }

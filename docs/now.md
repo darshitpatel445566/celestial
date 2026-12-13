@@ -24,11 +24,27 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
 
 ## Steps
 
-1. [~] Build 23 APK: keep rules + `-dontobfuscate`; new Read aloud bar; stop reading on delete.
-   Code done and checked (13 Dec): tests, page test9, web walkthrough web21, prebuild shows the rules.
+1. [x] Build 23 APK (release apk-33e9c1dd35a7), checked: in the APK `CommonComponentRegistrar` has
+   `<init>` and implements `ComponentRegistrar`; sent to Darshit 13 Dec ~13:50 IST. Waiting for his
+   check of Scan (85% sure) and the new Read aloud bar.
    Push, wait for CI (~25 min), download the APK (`gh api -H "Accept: application/octet-stream"
    repos/darshitpatel445566/celestial/releases/assets/<id>`), confirm `CommonComponentRegistrar`
    has `<init>` and implements `ComponentRegistrar`, then send him the link.
-2. [~] Highlights in notes → quick update on build 23. Code done and checked (page test10 all pass);
-   push after build 23's release exists (pushing earlier just queues behind it, which is fine).
-3. [ ] 3c + Stage 4: write the plan, ask questions, then build.
+2. [x] Highlights in notes: pushed (40797c7), publishing as a quick update on build 23.
+3. [x] 3c Search (quick update), pushed 13 Dec: search box at the top of Notes home and the side panel's
+   "Search with filters" open a Search screen (`(tabs)/notes/search`): results as you type; chips
+   Folder (with subfolders), Date edited (today / 7 / 30 days / this year / pick dates), Has
+   (checklist, link, highlight, table, reminder or alarm; photo, PDF, voice later), Tags (all of
+   them); sort best match / newest; bold matched words in a snippet; recent searches. Searches
+   titles, text, tags and highlight notes (FTS `extra` column, database version 3). Find in note
+   (⋯) with next/previous; opening a note from Search opens Find with the query.
+4. [ ] Stage 4 (build 24 APK + quick updates). Decided 13 Dec: files sit inside the text at the
+   caret; voice both Record (audio, screen can be off) and Dictate (live words + recording kept);
+   backups become one .zip with notes and files; text recognition of scans if small (ML Kit via
+   Play services, a few hundred KB) — English and Hindi; NO video at all (no video thumbnails).
+   Defaults stated, not objected: photos shrunk to ~2000 px (Settings switch keeps originals),
+   files erased with the note after 30 days, + menu gets Voice note and Photo note, Home gets a
+   Notes card (search box, last 3 notes, voice/photo/scan buttons). Unclear: whether he wants
+   photo thumbnails in note lists ("Dont need to create thumbnail feature or all") — treat as no,
+   and say so. Native for build 24: expo-image-manipulator (shrink), ML Kit text recognition
+   (Latin + Devanagari, Play services versions, keep rules!), the note page showing phone files.

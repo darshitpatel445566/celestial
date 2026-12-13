@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 
 import { bump, tick } from '../lib/haptics';
@@ -125,6 +126,7 @@ export function NoteRow({
   date,
   dateColor = color.ink,
   preview,
+  previewNode,
   path,
   ticked,
   onPress,
@@ -135,6 +137,8 @@ export function NoteRow({
   date: string;
   dateColor?: string;
   preview: string;
+  /** Drawn instead of the preview text (e.g. search words in bold); `preview` still names it aloud */
+  previewNode?: ReactNode;
   path?: string;
   /** Undefined unless picking several */
   ticked?: boolean;
@@ -177,7 +181,8 @@ export function NoteRow({
           <T v="sub" c={dateColor}>
             {date}
           </T>
-          {preview ? `  ${preview}` : ''}
+          {previewNode ? '  ' : preview ? `  ${preview}` : ''}
+          {previewNode ?? null}
         </T>
         {path ? (
           <View style={s.path}>

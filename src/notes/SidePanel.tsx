@@ -91,7 +91,13 @@ export function SidePanelHost() {
   return <SidePanel onClose={hide} />;
 }
 
-type Go = { kind: 'folder'; id: string } | { kind: 'note'; id: string } | { kind: 'tag'; tag: string } | { kind: 'deleted' } | { kind: 'settings' };
+type Go =
+  | { kind: 'folder'; id: string }
+  | { kind: 'note'; id: string }
+  | { kind: 'tag'; tag: string }
+  | { kind: 'search'; q: string }
+  | { kind: 'deleted' }
+  | { kind: 'settings' };
 
 /** Opens a place from the panel. From inside a note, the note closes first (it saves as it goes). */
 function go(to: Go, path: string) {
@@ -99,6 +105,7 @@ function go(to: Go, path: string) {
     if (to.kind === 'folder') router.push({ pathname: '/notes/folder', params: { id: to.id, from: 'Notes' } });
     else if (to.kind === 'note') router.push({ pathname: '/note', params: { id: to.id, from: 'Notes' } });
     else if (to.kind === 'tag') router.push({ pathname: '/notes/tag', params: { tag: to.tag, from: 'Notes' } });
+    else if (to.kind === 'search') router.push({ pathname: '/notes/search', params: { q: to.q } });
     else if (to.kind === 'deleted') router.push({ pathname: '/notes/deleted', params: { from: 'Notes' } });
     else router.push('/setup');
   };
@@ -447,11 +454,25 @@ function Results({
 }) {
   if (!found) return null;
   const { notes, folders: hits, tags } = found;
+  const more = (
+    <Pressable
+      onPress={() => onPick({ kind: 'search', q: query })}
+      style={({ pressed }) => [s.line, { paddingLeft: SIDE }, pressed && s.linePressed]}
+      accessibilityRole="button">
+      <Icon name="filter-variant" size={20} c={GOLD_TEXT} />
+      <T v="body" c={GOLD_TEXT} style={s.flex}>
+        Search with filters
+      </T>
+    </Pressable>
+  );
   if (!notes.length && !hits.length && !tags.length) {
     return (
-      <T v="sub" c={color.ink2} style={s.empty}>
-        Nothing found for “{query}”.
-      </T>
+      <>
+        <T v="sub" c={color.ink2} style={s.empty}>
+          Nothing found for “{query}”.
+        </T>
+        {more}
+      </>
     );
   }
   const parentPath = (f: Folder) => (f.parentId ? folderPath(folders, f.parentId) : undefined);
@@ -494,6 +515,8 @@ function Results({
           <TagChips tags={tags} onPick={(t) => onPick({ kind: 'tag', tag: t })} />
         </>
       ) : null}
+      <View style={s.rule} />
+      {more}
     </>
   );
 }

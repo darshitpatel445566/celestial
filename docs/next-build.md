@@ -439,3 +439,24 @@ after it, tap to read or edit. PDF highlights come with Stage 4's PDF viewer, sa
 - A highlight across several lines is one highlight (its parts share an id); pasted highlights get
   new ids. Saved in the note's HTML as `<mark class="hl" data-hl data-color data-note>`
   (`editor-web/src/highlight.ts`; sheet `src/notes/HighlightNoteSheet.tsx`).
+
+## 3c Search and Find in note — built 13 Dec (quick update on build 23)
+- Notes home has a Search box at the top; it opens the Search screen (`(tabs)/notes/search`, in the
+  Notes tab so the bottom bar stays). The side panel's search ends with "Search with filters",
+  which opens the same screen with its words.
+- Results update as you type: notes whose titles, text, tags or notes on highlights have words
+  starting with what you typed (`searchNotes` in sql.ts: the FTS index, now with an `extra` column
+  for highlight notes — database version 3 adds it and rebuilds the index; a scan when there's no
+  index). The matched words are bold in a snippet; the folder is shown under each note.
+- Filter chips (each clears with its ✕): Folder (with the folders inside it; the folder picker
+  without New folder), Date edited (today, last 7 or 30 days, this year, or two days picked on the
+  calendar), Has (checklist, link, highlight, table, reminder or alarm made from the note), Tags
+  (all chosen tags). Order: best match (with words), newest or oldest edit. Without words, the
+  filters list every note they allow. Recent searches (last 8) show when nothing is typed;
+  a search is remembered when you open one of its results.
+- Opening a result opens Find in note with the words. Find in note is also in a note's ⋯ menu:
+  a bar under the header with the words, "2 of 7", up and down, Done; every match lit softly, the
+  current one strongly and scrolled into view; the whole phrase, or each word when the phrase isn't
+  there (`editor-web/src/find.ts`, commands `find` / `findStep` / `findEnd`, message `cel-find`).
+- Saving: recolouring a highlight or folding a heading isn't an edit (the note doesn't jump to the
+  top); writing a note on a highlight is.

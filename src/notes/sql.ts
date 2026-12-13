@@ -111,21 +111,42 @@ CREATE INDEX IF NOT EXISTS note_pins_folder ON note_pins (folder_id);
 /** The search index. Kept apart: an SQLite built without FTS5 still keeps notes (search then scans). */
 const SEARCH_INDEX = `
 CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
-  title, text, tags,
+  title, text, tags, extra,
   content='notes', content_rowid='seq',
   tokenize='unicode61 remove_diacritics 2', prefix='2 3'
 );
 CREATE TRIGGER IF NOT EXISTS notes_fts_insert AFTER INSERT ON notes BEGIN
-  INSERT INTO notes_fts (rowid, title, text, tags) VALUES (new.seq, new.title, new.text, new.tags);
+  INSERT INTO notes_fts (rowid, title, text, tags, extra) VALUES (new.seq, new.title, new.text, new.tags, new.extra);
 END;
 CREATE TRIGGER IF NOT EXISTS notes_fts_delete AFTER DELETE ON notes BEGIN
-  INSERT INTO notes_fts (notes_fts, rowid, title, text, tags) VALUES ('delete', old.seq, old.title, old.text, old.tags);
+  INSERT INTO notes_fts (notes_fts, rowid, title, text, tags, extra)
+    VALUES ('delete', old.seq, old.title, old.text, old.tags, old.extra);
 END;
-CREATE TRIGGER IF NOT EXISTS notes_fts_update AFTER UPDATE OF title, text, tags ON notes BEGIN
-  INSERT INTO notes_fts (notes_fts, rowid, title, text, tags) VALUES ('delete', old.seq, old.title, old.text, old.tags);
-  INSERT INTO notes_fts (rowid, title, text, tags) VALUES (new.seq, new.title, new.text, new.tags);
+CREATE TRIGGER IF NOT EXISTS notes_fts_update AFTER UPDATE OF title, text, tags, extra ON notes BEGIN
+  INSERT INTO notes_fts (notes_fts, rowid, title, text, tags, extra)
+    VALUES ('delete', old.seq, old.title, old.text, old.tags, old.extra);
+  INSERT INTO notes_fts (rowid, title, text, tags, extra) VALUES (new.seq, new.title, new.text, new.tags, new.extra);
 END;
 `;
+
+/**
+ * Words a note holds besides its text, for search: the notes written on its highlights (later also
+ * file names and the words read from scans).
+ */
+export function extraOf(html: string): string {
+  const out: string[] = [];
+  for (const m of html.matchAll(/data-note="([^"]*)"/g)) {
+    const note = m[1]
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&#x27;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&')
+      .trim();
+    if (note && !out.includes(note)) out.push(note);
+  }
+  return out.join('\n');
+}
 
 /** Brings an empty or older database up to date, and makes sure Inbox exists. */
 export async function migrate(db: SqlDb, now: number = Date.now()): Promise<void> {
@@ -143,6 +164,19 @@ export async function migrate(db: SqlDb, now: number = Date.now()): Promise<void
       await db.exec(SCHEMA_V2);
       await db.exec('INSERT OR IGNORE INTO note_pins (note_id, folder_id) SELECT id, folder_id FROM notes WHERE pin_folder = 1');
       await db.exec('PRAGMA user_version = 2');
+    });
+  }
+  if (version < 3) {
+    // Search also looks in the notes written on highlights: a new column, and the index rebuilt.
+    await db.tx(async () => {
+      const cols = await db.all<{ name: string }>('PRAGMA table_info(notes)');
+      if (!cols.some((c) => c.name === 'extra')) await db.exec("ALTER TABLE notes ADD COLUMN extra TEXT NOT NULL DEFAULT ''");
+      for (const r of await db.all<{ id: string; html: string }>("SELECT id, html FROM notes WHERE html LIKE '%data-note=%'")) {
+        await db.run('UPDATE notes SET extra = ? WHERE id = ?', [extraOf(r.html), r.id]);
+      }
+      for (const t of ['notes_fts_insert', 'notes_fts_delete', 'notes_fts_update']) await db.exec(`DROP TRIGGER IF EXISTS ${t}`);
+      await db.exec('DROP TABLE IF EXISTS notes_fts');
+      await db.exec('PRAGMA user_version = 3');
     });
   }
   if (!(await hasSearchIndex(db))) {
@@ -238,7 +272,8 @@ function toNote(r: NoteSql): NoteRow {
 /** Where a note is pinned, from note_pins (the old pin_folder column is no longer read). */
 const PINS = "(SELECT group_concat(folder_id, ' ') FROM note_pins WHERE note_pins.note_id = notes.id) AS pins";
 
-const ITEM_COLUMNS = `id, folder_id, title, text, font, tags, checks, checked, pin_home, created_at, updated_at, deleted_at, ${PINS}`;
+const ITEM_BASE = ['id', 'folder_id', 'title', 'text', 'font', 'tags', 'checks', 'checked', 'pin_home', 'created_at', 'updated_at', 'deleted_at'];
+const ITEM_COLUMNS = `${ITEM_BASE.join(', ')}, ${PINS}`;
 
 // ── Folders ─────────────────────────────────────────────────────────────────
 
@@ -421,8 +456,8 @@ export async function createNote(
   now: number = Date.now()
 ): Promise<void> {
   await db.run(
-    `INSERT INTO notes (id, folder_id, title, html, text, font, tags, checks, checked, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO notes (id, folder_id, title, html, text, font, tags, extra, checks, checked, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       note.id,
       note.folderId,
@@ -431,6 +466,7 @@ export async function createNote(
       note.text,
       note.font,
       tagsOf(`${note.title}\n${note.text}`),
+      extraOf(note.html),
       note.checks,
       note.checked,
       now,
@@ -447,18 +483,28 @@ const withoutFolds = (html: string) => html.replace(/ data-collapsed="true"/g, '
  * unfolding a heading is saved without moving it). Returns whether it counted as an edit.
  */
 export async function saveNote(db: SqlDb, id: string, draft: NoteDraft, now: number = Date.now()): Promise<boolean> {
-  const old = await db.get<NoteSql>('SELECT title, html, text, checks, checked FROM notes WHERE id = ?', [id]);
+  const old = await db.get<NoteSql & { extra: string }>(
+    'SELECT title, html, text, checks, checked, extra FROM notes WHERE id = ?',
+    [id]
+  );
   if (!old) return false;
+  const extra = extraOf(draft.html);
   const sameWords =
-    old.title === draft.title && old.text === draft.text && old.checks === draft.checks && old.checked === draft.checked;
+    old.title === draft.title &&
+    old.text === draft.text &&
+    old.checks === draft.checks &&
+    old.checked === draft.checked &&
+    (old.extra ?? '') === extra;
   if (sameWords && old.html === draft.html) return false;
-  if (sameWords && withoutFolds(old.html ?? '') === withoutFolds(draft.html)) {
+  // Folding a heading or recolouring a highlight isn't an edit: no move to the top of the list.
+  const quiet = (html: string) => withoutFolds(html).replace(/ data-color="[a-z]+"/g, '');
+  if (sameWords && quiet(old.html ?? '') === quiet(draft.html)) {
     await db.run('UPDATE notes SET html = ? WHERE id = ?', [draft.html, id]);
     return false;
   }
   await db.run(
-    'UPDATE notes SET title = ?, html = ?, text = ?, tags = ?, checks = ?, checked = ?, updated_at = ? WHERE id = ?',
-    [draft.title, draft.html, draft.text, tagsOf(`${draft.title}\n${draft.text}`), draft.checks, draft.checked, now, id]
+    'UPDATE notes SET title = ?, html = ?, text = ?, tags = ?, extra = ?, checks = ?, checked = ?, updated_at = ? WHERE id = ?',
+    [draft.title, draft.html, draft.text, tagsOf(`${draft.title}\n${draft.text}`), extra, draft.checks, draft.checked, now, id]
   );
   return true;
 }
@@ -518,6 +564,139 @@ export async function pinNotes(db: SqlDb, ids: string[], where: string, on: bool
   });
 }
 
+/** What a note can be asked to have, in the Search screen's Has filter. */
+export type NoteHas = 'checklist' | 'link' | 'highlight' | 'table' | 'linked';
+
+export type SearchOptions = {
+  query: string;
+  /** Only these folders (a folder and the ones inside it) */
+  folderIds?: string[];
+  /** Last edited at or after / before (ms) */
+  editedFrom?: number;
+  editedTo?: number;
+  has?: NoteHas[];
+  /** Notes with all of these tags */
+  tags?: string[];
+  /** Notes with a reminder or alarm made from them (the app knows; needed for has 'linked') */
+  linkedIds?: string[];
+  sort?: 'best' | 'newest' | 'oldest';
+  limit?: number;
+};
+
+/** Where the matched words are in a snippet: wrapped in these two characters. */
+export const HIT_START = '\u0001';
+export const HIT_END = '\u0002';
+
+export type SearchHit = NoteItem & { snippet: string | null };
+
+const HAS_SQL: Record<Exclude<NoteHas, 'linked'>, string> = {
+  checklist: 'n.checks > 0',
+  link: "instr(n.html, '<a ') > 0",
+  highlight: "instr(n.html, 'data-hl=') > 0",
+  table: "instr(n.html, '<table') > 0",
+};
+
+/** A short piece of text around the first matched word, matched words marked (when the index can't). */
+function snippetAround(text: string, words: string[]): string | null {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  const lower = flat.toLowerCase();
+  let at = -1;
+  for (const w of words) {
+    const i = lower.indexOf(w);
+    if (i >= 0 && (at < 0 || i < at)) at = i;
+  }
+  if (at < 0) return null;
+  const from = Math.max(0, at - 40);
+  let piece = (from > 0 ? '…' : '') + flat.slice(from, from + 140) + (from + 140 < flat.length ? '…' : '');
+  for (const w of words) {
+    if (!w) continue;
+    piece = piece.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), (m) => `${HIT_START}${m}${HIT_END}`);
+  }
+  return piece;
+}
+
+/**
+ * The Search screen: notes matching the words (word starts, in titles, text, tags and notes on
+ * highlights) and the filters. Without words, every note the filters allow, newest first.
+ */
+export async function searchNotes(db: SqlDb, o: SearchOptions): Promise<SearchHit[]> {
+  const where = ['n.deleted_at IS NULL'];
+  const args: (string | number)[] = [];
+  if (o.folderIds?.length) {
+    where.push(`n.folder_id IN (${o.folderIds.map(() => '?').join(', ')})`);
+    args.push(...o.folderIds);
+  }
+  if (o.editedFrom !== undefined) {
+    where.push('n.updated_at >= ?');
+    args.push(o.editedFrom);
+  }
+  if (o.editedTo !== undefined) {
+    where.push('n.updated_at < ?');
+    args.push(o.editedTo);
+  }
+  for (const h of o.has ?? []) {
+    if (h === 'linked') {
+      const ids = o.linkedIds ?? [];
+      if (!ids.length) return [];
+      where.push(`n.id IN (${ids.map(() => '?').join(', ')})`);
+      args.push(...ids);
+    } else where.push(HAS_SQL[h]);
+  }
+  for (const t of o.tags ?? []) {
+    where.push("instr(' ' || n.tags || ' ', ?) > 0");
+    args.push(` ${t.toLowerCase().replace(/^#/, '')} `);
+  }
+  const limit = o.limit ?? 200;
+  const q = o.query.trim();
+  const order = o.sort === 'oldest' ? 'n.updated_at ASC' : 'n.updated_at DESC';
+  const cols = `${ITEM_BASE.map((c) => `n.${c}`).join(', ')}, ${PINS.replace('notes.id', 'n.id')}`;
+  type Row = NoteSql & { snip?: string | null };
+  const done = (rows: Row[], snip: (r: Row) => string | null) =>
+    rows.map((r): SearchHit => ({ ...toItem(r), snippet: snip(r) }));
+
+  if (!q) {
+    const rows = await db.all<Row>(`SELECT ${cols} FROM notes n WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`, [
+      ...args,
+      limit,
+    ]);
+    return done(rows, () => null);
+  }
+  const words = q
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/^#/, ''))
+    .filter(Boolean);
+  const match = ftsQuery(q);
+  if (match && (await hasSearchIndex(db))) {
+    try {
+      const pick = (col: number) => `snippet(notes_fts, ${col}, char(1), char(2), '…', 14)`;
+      const rows = await db.all<Row>(
+        `SELECT ${cols},
+           CASE WHEN instr(${pick(1)}, char(1)) > 0 THEN ${pick(1)} ELSE ${pick(-1)} END AS snip
+         FROM notes_fts f JOIN notes n ON n.seq = f.rowid
+         WHERE notes_fts MATCH ? AND ${where.join(' AND ')}
+         ORDER BY ${o.sort === 'best' || !o.sort ? 'bm25(notes_fts, 10.0, 1.0, 4.0, 2.0)' : order} LIMIT ?`,
+        [match, ...args, limit]
+      );
+      return done(rows, (r) => (r.snip && r.snip.includes(HIT_START) ? r.snip : null));
+    } catch {
+      // A query the index can't read: scan instead.
+    }
+  }
+  const likes = words.map((w) => `%${w.replace(/[%_\\]/g, (c) => `\\${c}`)}%`);
+  for (const like of likes) {
+    where.push(
+      "(lower(n.title) LIKE ? ESCAPE '\\' OR lower(n.text) LIKE ? ESCAPE '\\' OR lower(n.tags) LIKE ? ESCAPE '\\' OR lower(n.extra) LIKE ? ESCAPE '\\')"
+    );
+    args.push(like, like, like, like);
+  }
+  const rows = await db.all<Row & { extra: string }>(
+    `SELECT ${cols}, n.extra AS extra FROM notes n WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`,
+    [...args, limit]
+  );
+  return done(rows, (r) => snippetAround(`${r.text}\n${(r as Row & { extra: string }).extra ?? ''}`, words));
+}
+
 export type Found = { notes: NoteItem[]; folders: Folder[]; tags: string[] };
 
 /** Words as typed: each must match the start of a word. */
@@ -559,9 +738,9 @@ export async function searchAll(db: SqlDb, query: string, limit = 30): Promise<F
     notes = (
       await db.all<NoteSql>(
         `SELECT ${ITEM_COLUMNS} FROM notes WHERE deleted_at IS NULL AND
-           (lower(title) LIKE ? ESCAPE '\\' OR lower(text) LIKE ? ESCAPE '\\')
+           (lower(title) LIKE ? ESCAPE '\\' OR lower(text) LIKE ? ESCAPE '\\' OR lower(extra) LIKE ? ESCAPE '\\')
          ORDER BY updated_at DESC LIMIT ?`,
-        [like, like, limit]
+        [like, like, like, limit]
       )
     ).map(toItem);
   }
@@ -689,12 +868,13 @@ export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number>
       if (here && here.updated_at >= n.updatedAt) continue;
       const folderId = folders.has(n.folderId) ? n.folderId : INBOX_ID;
       await db.run(
-        `INSERT INTO notes (id, folder_id, title, html, text, font, tags, checks, checked, pin_home, created_at, updated_at, deleted_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO notes (id, folder_id, title, html, text, font, tags, extra, checks, checked, pin_home, created_at, updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            folder_id = excluded.folder_id, title = excluded.title, html = excluded.html, text = excluded.text,
-           font = excluded.font, tags = excluded.tags, checks = excluded.checks, checked = excluded.checked,
-           pin_home = excluded.pin_home, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at`,
+           font = excluded.font, tags = excluded.tags, extra = excluded.extra, checks = excluded.checks,
+           checked = excluded.checked, pin_home = excluded.pin_home, updated_at = excluded.updated_at,
+           deleted_at = excluded.deleted_at`,
         [
           n.id,
           folderId,
@@ -703,6 +883,7 @@ export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number>
           n.text,
           n.font,
           tagsOf(`${n.title}\n${n.text}`),
+          extraOf(n.html),
           n.checks,
           n.checked,
           n.pinHome ? 1 : 0,

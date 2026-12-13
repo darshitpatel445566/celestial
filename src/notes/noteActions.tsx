@@ -22,7 +22,12 @@ import { createFolder, INBOX_ID, moveNotes, pinNotes, recoverNotes, trashNotes, 
 import { changeNotes } from './store';
 
 /** Where a list of notes is: a folder (Inbox too), the pinned notes on Notes home, or a #tag. */
-export type NoteScope = { kind: 'folder'; folderId: string } | { kind: 'home' } | { kind: 'tag'; tag: string };
+export type NoteScope =
+  | { kind: 'folder'; folderId: string }
+  | { kind: 'home' }
+  | { kind: 'tag'; tag: string }
+  /** Search results: notes from anywhere (like a tag's list) */
+  | { kind: 'search' };
 
 type Action = 'pin' | 'pinHome' | 'move' | 'share' | 'select' | 'delete';
 
@@ -308,6 +313,9 @@ export function NoteListRow({
   path,
   from,
   actions,
+  snippet,
+  find,
+  onOpen,
 }: {
   note: NoteItem;
   /** Its folder, when the list shows notes from more than one */
@@ -315,6 +323,12 @@ export function NoteListRow({
   /** Where the note's Back goes, e.g. "Inbox" */
   from: string;
   actions: NoteActions;
+  /** Search: words around the match (marked with HIT_START/HIT_END) instead of the usual preview */
+  snippet?: string | null;
+  /** Search: the note opens with Find showing these words */
+  find?: string;
+  /** Just before the note opens (Search remembers what was searched) */
+  onOpen?: () => void;
 }) {
   const swiping = useRef(false);
   const picking = actions.picking;
@@ -329,18 +343,40 @@ export function NoteListRow({
       <NoteRow
         title={displayTitle(note)}
         date={rowDate(note.updatedAt)}
-        preview={previewOf(note)}
+        preview={snippet ? snippet.replace(/[\u0001\u0002]/g, '') : previewOf(note)}
+        previewNode={snippet ? <Snippet text={snippet} /> : undefined}
         path={path}
         ticked={picking ? actions.isPicked(note.id) : undefined}
         rowRef={actions.rowRef(note.id)}
         onPress={() => {
           if (swiping.current) return;
           if (picking) actions.toggle(note.id);
-          else router.push({ pathname: '/note', params: { id: note.id, from } });
+          else {
+            onOpen?.();
+            router.push({ pathname: '/note', params: { id: note.id, from, ...(find ? { find } : {}) } });
+          }
         }}
         onLongPress={picking ? () => actions.toggle(note.id) : () => actions.showMenu(note.id)}
       />
     </SwipeRow>
+  );
+}
+
+/** Search words in a snippet, the matched ones in bold. */
+function Snippet({ text }: { text: string }) {
+  const parts = text.split(/(\u0001[^\u0002]*\u0002)/g).filter(Boolean);
+  return (
+    <>
+      {parts.map((p, i) =>
+        p.startsWith('\u0001') ? (
+          <T key={i} v="subMedium" c={color.ink}>
+            {p.slice(1, -1)}
+          </T>
+        ) : (
+          p
+        )
+      )}
+    </>
   );
 }
 

@@ -1,7 +1,7 @@
 import { RichText, useBridgeState, useEditorBridge } from '@10play/tentap-editor';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, BackHandler, Keyboard, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
+import { Alert, AppState, BackHandler, Keyboard, Platform, Pressable, Share, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { minutesOf, ymd } from '../lib/dates';
@@ -66,7 +66,7 @@ import { T } from '../ui/Text';
 import { color, font, SIDE } from '../ui/theme';
 
 // focus=end: opened from the quick card's ⤢, so the caret goes back to the end of the writing.
-type Params = { id?: string; folder?: string; from?: string; deleted?: string; focus?: string };
+type Params = { id?: string; folder?: string; from?: string; deleted?: string; focus?: string; find?: string };
 
 /** A note: new from + (lands in Inbox or the folder it was made in), or one from a list. */
 export default function NoteScreen() {
@@ -122,6 +122,7 @@ export default function NoteScreen() {
       initial={note}
       deletedAt={params.deleted === '1' ? note.deletedAt : null}
       focusEnd={params.focus === 'end'}
+      findFirst={params.find}
     />
   );
 }
@@ -145,6 +146,7 @@ function NoteEditing({
   initial,
   deletedAt = null,
   focusEnd = false,
+  findFirst,
 }: {
   id: string;
   isNew: boolean;
@@ -155,6 +157,8 @@ function NoteEditing({
   deletedAt?: number | null;
   /** Typing goes on at the end (a quick note opened full size) */
   focusEnd?: boolean;
+  /** Opened from Search: Find in note shows these words */
+  findFirst?: string;
 }) {
   const readOnly = deletedAt !== null;
   const insets = useSafeAreaInsets();
@@ -168,6 +172,11 @@ function NoteEditing({
   const [plusOpen, setPlusOpen] = useState(false);
   const [linking, setLinking] = useState(false);
   const [hlNote, setHlNote] = useState<HighlightNote | null>(null);
+  // Find in note: the words (null: closed), and what the page found.
+  const [finding, setFinding] = useState<string | null>(null);
+  const [found, setFound] = useState({ count: 0, index: -1 });
+  // From ⋯ the keyboard comes up to type; from Search the matches show first.
+  const [findTyping, setFindTyping] = useState(false);
   const menu = useAnchor<'more'>();
   const { box, overlap } = useKeyboardOverlap();
 
@@ -288,6 +297,9 @@ function NoteEditing({
         done();
         handleSharedMessage(m, editor);
         return;
+      case 'cel-find':
+        setFound(m.payload);
+        return;
       case 'cel-hl-note':
         // The note on a highlight: the keyboard makes way for its sheet.
         done();
@@ -314,6 +326,26 @@ function NoteEditing({
     onMessageRef.current = onMessage;
   });
   useEffect(() => listenToNote(editor, (m) => onMessageRef.current(m)), [editor]);
+
+  // Find in note: opened from Search with its words, or from ⋯.
+  const foundFirst = useRef(false);
+  useEffect(() => {
+    if (state.isReady && findFirst && !foundFirst.current) {
+      foundFirst.current = true;
+      setFinding(findFirst);
+    }
+  }, [state.isReady, findFirst]);
+  useEffect(() => {
+    if (finding === null || !state.isReady) return;
+    const t = setTimeout(() => editor.cel({ cmd: 'find', query: finding }), 150);
+    return () => clearTimeout(t);
+  }, [finding, state.isReady, editor]);
+  const closeFind = () => {
+    setFinding(null);
+    setFindTyping(false);
+    setFound({ count: 0, index: -1 });
+    editor.cel({ cmd: 'findEnd' });
+  };
 
   // Read aloud: the words being said light up in this note, and stay lit when it is opened again.
   useNoteOnScreen(id, from);
@@ -568,6 +600,16 @@ function NoteEditing({
         </View>
       </View>
 
+      {finding !== null ? (
+        <FindBar
+          query={finding}
+          found={found}
+          autoFocus={findTyping}
+          onChange={setFinding}
+          onStep={(dir) => editor.cel({ cmd: 'findStep', dir })}
+          onClose={closeFind}
+        />
+      ) : null}
       <View style={s.flex}>
         <RichText editor={editor} menuItems={Platform.OS === 'android' ? QUIET_MENU : undefined} />
         {!state.isReady ? <Preview initial={initial} folder={chip} /> : null}
@@ -625,12 +667,17 @@ function NoteEditing({
           beingRead
             ? { key: 'read', label: 'Stop reading', icon: 'stop-circle-outline' }
             : { key: 'read', label: 'Read aloud', icon: 'volume-high' },
+          { key: 'find', label: 'Find in note', icon: 'magnify' },
           { key: 'move', label: 'Move to folder', icon: 'folder-move-outline' },
           { key: 'share', label: 'Share', icon: 'share-variant-outline' },
           { key: 'delete', label: 'Delete', icon: 'delete-outline', danger: true, dividerBefore: true },
         ]}
         onSelect={(k) => {
-          if (k === 'read') {
+          if (k === 'find') {
+            done();
+            setFindTyping(true);
+            setFinding((f) => f ?? '');
+          } else if (k === 'read') {
             // The whole note, from its title.
             if (beingRead) stopReading();
             else editor.cel({ cmd: 'read', all: true });
@@ -734,6 +781,71 @@ function Loading() {
   return <View style={[s.root, { paddingTop: insets.top }]} />;
 }
 
+/** Find in note: the words, how many there are and which is shown, next and previous, Done. */
+function FindBar({
+  query,
+  found,
+  autoFocus,
+  onChange,
+  onStep,
+  onClose,
+}: {
+  query: string;
+  found: { count: number; index: number };
+  autoFocus: boolean;
+  onChange: (q: string) => void;
+  onStep: (dir: 1 | -1) => void;
+  onClose: () => void;
+}) {
+  const none = !found.count;
+  return (
+    <View style={s.findBar}>
+      <View style={s.findBox}>
+        <Icon name="magnify" size={20} c={color.ink2} />
+        <TextInput
+          value={query}
+          onChangeText={onChange}
+          placeholder="Find in note"
+          placeholderTextColor={color.ink2}
+          style={s.findInput}
+          autoFocus={autoFocus}
+          autoCorrect={false}
+          returnKeyType="search"
+          onSubmitEditing={() => onStep(1)}
+          blurOnSubmit={false}
+          accessibilityLabel="Find in note"
+        />
+        <T v="foot" c={color.ink2} tabular>
+          {query.trim() ? (none ? 'None' : `${found.index + 1} of ${found.count}`) : ''}
+        </T>
+      </View>
+      <Pressable
+        onPress={() => onStep(-1)}
+        disabled={none}
+        style={s.findBtn}
+        hitSlop={4}
+        accessibilityRole="button"
+        accessibilityLabel="Previous match">
+        <Icon name="chevron-up" size={26} c={none ? color.ink3 : color.ink} />
+      </Pressable>
+      <Pressable
+        onPress={() => onStep(1)}
+        disabled={none}
+        style={s.findBtn}
+        hitSlop={4}
+        accessibilityRole="button"
+        accessibilityLabel="Next match">
+        <Icon name="chevron-down" size={26} c={none ? color.ink3 : color.ink} />
+      </Pressable>
+      <Pressable onPress={onClose} style={s.findDone} hitSlop={6} accessibilityRole="button">
+        <T v="headline" c={GOLD_TEXT}>
+          Done
+        </T>
+      </Pressable>
+    </View>
+  );
+}
+
 function Missing({ from }: { from: string }) {
   const insets = useSafeAreaInsets();
   return (
@@ -752,6 +864,20 @@ function Missing({ from }: { from: string }) {
 }
 
 const s = StyleSheet.create({
+  findBar: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingLeft: SIDE, paddingRight: 8, paddingBottom: 6 },
+  findBox: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 40,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: color.fill,
+  },
+  findInput: { flex: 1, minWidth: 0, fontFamily: font.regular, fontSize: 16, color: color.ink, paddingVertical: 0 },
+  findBtn: { width: 38, height: 40, alignItems: 'center', justifyContent: 'center' },
+  findDone: { height: 40, justifyContent: 'center', paddingHorizontal: 6 },
   root: { flex: 1, backgroundColor: color.bg },
   flex: { flex: 1 },
   header: {
