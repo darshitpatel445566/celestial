@@ -74,6 +74,12 @@ export type CelCommand =
   | { cmd: 'readFollow' }
   /** The note on a highlight (empty removes it). */
   | { cmd: 'hlNote'; id: string; note: string }
+  /** Attachments: put these where the caret is; a photo's picture; a voice note's playback; remove; change. */
+  | { cmd: 'insertAtt'; atts: AttachmentInfo[] }
+  | { cmd: 'attData'; id: string; url: string }
+  | { cmd: 'attPlayback'; id: string; pos: number; dur: number; playing: boolean }
+  | { cmd: 'attRemove'; id: string }
+  | { cmd: 'attUpdate'; id: string; attrs: Partial<AttachmentInfo> }
   /** Find in note: light up these words (the page answers `cel-find`); next / previous; close. */
   | { cmd: 'find'; query: string }
   | { cmd: 'findStep'; dir: 1 | -1 }
@@ -84,6 +90,18 @@ export type CelCommand =
 export const CEL_COMMAND = 'cel';
 
 export type ReadRequest = { start: number; blocks: string[] };
+
+/** What a note's page shows for an attachment (its file stays in the app). */
+export type AttachmentInfo = {
+  id: string;
+  kind: 'photo' | 'pdf' | 'file' | 'voice';
+  name: string;
+  size?: number | null;
+  pages?: number | null;
+  duration?: number | null;
+  width?: number | null;
+  height?: number | null;
+};
 
 /** A highlight's note, for the sheet that shows it: the highlighted words, its colour and note. */
 export type HighlightNote = { id: string; text: string; note: string; color: string; editable: boolean };
@@ -127,6 +145,10 @@ export type CelMessage =
   | { type: 'cel-ask'; payload: string }
   /** Open the note on a highlight (to write, read or edit it). */
   | { type: 'cel-hl-note'; payload: HighlightNote }
+  /** Attachments: a photo's picture is wanted; one was tapped (open / play); its ⋯ was tapped. */
+  | { type: 'cel-att-need'; payload: string }
+  | { type: 'cel-att-open'; payload: { id: string; kind: AttachmentInfo['kind'] } }
+  | { type: 'cel-att-more'; payload: { id: string; kind: AttachmentInfo['kind'] } }
   /** Find in note: how many matches, and which one is current (-1: none). */
   | { type: 'cel-find'; payload: { count: number; index: number } }
   /** Quick card only: how tall the writing is, in CSS pixels, so the card can grow with it. */
@@ -146,6 +168,9 @@ export const CEL_MESSAGES = [
   'cel-ask',
   'cel-hl-note',
   'cel-find',
+  'cel-att-need',
+  'cel-att-open',
+  'cel-att-more',
   'cel-height',
   'cel-item',
 ] as const;

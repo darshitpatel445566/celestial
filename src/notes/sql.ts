@@ -99,6 +99,26 @@ CREATE TABLE IF NOT EXISTS tombstones (
 );
 `;
 
+const SCHEMA_V4 = `
+CREATE TABLE IF NOT EXISTS attachments (
+  id TEXT PRIMARY KEY,
+  note_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL DEFAULT '',
+  ext TEXT NOT NULL DEFAULT '',
+  size INTEGER NOT NULL DEFAULT 0,
+  width INTEGER,
+  height INTEGER,
+  duration INTEGER,
+  pages INTEGER,
+  text TEXT NOT NULL DEFAULT '',
+  read_state TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS attachments_note ON attachments (note_id);
+`;
+
 const SCHEMA_V2 = `
 CREATE TABLE IF NOT EXISTS note_pins (
   note_id TEXT NOT NULL,
@@ -177,6 +197,13 @@ export async function migrate(db: SqlDb, now: number = Date.now()): Promise<void
       for (const t of ['notes_fts_insert', 'notes_fts_delete', 'notes_fts_update']) await db.exec(`DROP TRIGGER IF EXISTS ${t}`);
       await db.exec('DROP TABLE IF EXISTS notes_fts');
       await db.exec('PRAGMA user_version = 3');
+    });
+  }
+  if (version < 4) {
+    // Photos, scans, files and voice notes kept with notes (the files live in the app's storage).
+    await db.tx(async () => {
+      await db.exec(SCHEMA_V4);
+      await db.exec('PRAGMA user_version = 4');
     });
   }
   if (!(await hasSearchIndex(db))) {
@@ -423,8 +450,9 @@ export function tagsOf(text: string): string {
   return [...found].join(' ');
 }
 
-export function isEmptyDraft(d: Pick<NoteDraft, 'title' | 'text' | 'checks'>): boolean {
-  return !d.title.trim() && !d.text.trim() && d.checks === 0;
+export function isEmptyDraft(d: Pick<NoteDraft, 'title' | 'text' | 'checks'> & { html?: string }): boolean {
+  // A note with only a photo, a scan or a voice note isn't empty.
+  return !d.title.trim() && !d.text.trim() && d.checks === 0 && !(d.html ?? '').includes('data-att=');
 }
 
 /** Notes in these folders, newest edit first, not counting Recently deleted. */
@@ -466,7 +494,7 @@ export async function createNote(
       note.text,
       note.font,
       tagsOf(`${note.title}\n${note.text}`),
-      extraOf(note.html),
+      await extraFor(db, note.id, note.html),
       note.checks,
       note.checked,
       now,
@@ -488,7 +516,7 @@ export async function saveNote(db: SqlDb, id: string, draft: NoteDraft, now: num
     [id]
   );
   if (!old) return false;
-  const extra = extraOf(draft.html);
+  const extra = await extraFor(db, id, draft.html);
   const sameWords =
     old.title === draft.title &&
     old.text === draft.text &&
@@ -564,8 +592,167 @@ export async function pinNotes(db: SqlDb, ids: string[], where: string, on: bool
   });
 }
 
+// ── Attachments ────────────────────────────────────────────────────────────────
+
+export type AttachmentKind = 'photo' | 'pdf' | 'file' | 'voice';
+
+/** A photo, scan (PDF), file or voice note kept with a note; its file is `<id>.<ext>`. */
+export type Attachment = {
+  id: string;
+  noteId: string;
+  kind: AttachmentKind;
+  name: string;
+  mime: string;
+  ext: string;
+  size: number;
+  width?: number | null;
+  height?: number | null;
+  /** Voice notes, ms */
+  duration?: number | null;
+  /** PDFs */
+  pages?: number | null;
+  /** Words read from it (a scan's pages, a photo of a bill), for search */
+  text: string;
+  /** '' nothing to read, 'waiting' to be read, 'done' */
+  readState: '' | 'waiting' | 'done';
+  createdAt: number;
+};
+
+type AttachmentSql = {
+  id: string;
+  note_id: string;
+  kind: AttachmentKind;
+  name: string;
+  mime: string;
+  ext: string;
+  size: number;
+  width: number | null;
+  height: number | null;
+  duration: number | null;
+  pages: number | null;
+  text: string;
+  read_state: '' | 'waiting' | 'done';
+  created_at: number;
+};
+
+const toAttachment = (r: AttachmentSql): Attachment => ({
+  id: r.id,
+  noteId: r.note_id,
+  kind: r.kind,
+  name: r.name,
+  mime: r.mime,
+  ext: r.ext,
+  size: r.size,
+  width: r.width,
+  height: r.height,
+  duration: r.duration,
+  pages: r.pages,
+  text: r.text,
+  readState: r.read_state,
+  createdAt: r.created_at,
+});
+
+export async function addAttachment(db: SqlDb, a: Attachment): Promise<void> {
+  await db.run(
+    `INSERT OR REPLACE INTO attachments
+       (id, note_id, kind, name, mime, ext, size, width, height, duration, pages, text, read_state, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      a.id,
+      a.noteId,
+      a.kind,
+      a.name,
+      a.mime,
+      a.ext,
+      a.size,
+      a.width ?? null,
+      a.height ?? null,
+      a.duration ?? null,
+      a.pages ?? null,
+      a.text,
+      a.readState,
+      a.createdAt,
+    ]
+  );
+  await refreshExtra(db, a.noteId);
+}
+
+export async function getAttachment(db: SqlDb, id: string): Promise<Attachment | null> {
+  const r = await db.get<AttachmentSql>('SELECT * FROM attachments WHERE id = ?', [id]);
+  return r ? toAttachment(r) : null;
+}
+
+export async function listAttachments(db: SqlDb, noteId?: string): Promise<Attachment[]> {
+  const rows = noteId
+    ? await db.all<AttachmentSql>('SELECT * FROM attachments WHERE note_id = ? ORDER BY created_at', [noteId])
+    : await db.all<AttachmentSql>('SELECT * FROM attachments ORDER BY created_at');
+  return rows.map(toAttachment);
+}
+
+/** Changes a few details (e.g. a voice note's length once dictation stops, or its name). */
+export async function updateAttachment(
+  db: SqlDb,
+  id: string,
+  set: Partial<Pick<Attachment, 'name' | 'size' | 'duration' | 'pages' | 'text' | 'readState'>>
+): Promise<void> {
+  const cols: Record<string, string> = {
+    name: 'name',
+    size: 'size',
+    duration: 'duration',
+    pages: 'pages',
+    text: 'text',
+    readState: 'read_state',
+  };
+  const keys = Object.keys(set).filter((k) => k in cols) as (keyof typeof set)[];
+  if (!keys.length) return;
+  await db.run(`UPDATE attachments SET ${keys.map((k) => `${cols[k]} = ?`).join(', ')} WHERE id = ?`, [
+    ...keys.map((k) => set[k] as string | number | null),
+    id,
+  ]);
+  if ('text' in set || 'name' in set) {
+    const r = await db.get<{ note_id: string }>('SELECT note_id FROM attachments WHERE id = ?', [id]);
+    if (r) await refreshExtra(db, r.note_id);
+  }
+}
+
+/** Takes attachments' rows away; their ids (the files go too: the caller deletes them). */
+export async function removeAttachments(db: SqlDb, ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const notes = await db.all<{ note_id: string }>(
+    `SELECT DISTINCT note_id FROM attachments WHERE id IN (${ids.map(() => '?').join(', ')})`,
+    ids
+  );
+  await db.run(`DELETE FROM attachments WHERE id IN (${ids.map(() => '?').join(', ')})`, ids);
+  for (const n of notes) await refreshExtra(db, n.note_id);
+}
+
+/** Ids of the attachments a note's HTML shows, in order. */
+export function attachmentIdsIn(html: string): string[] {
+  return [...html.matchAll(/data-att="([^"]+)"/g)].map((m) => m[1]);
+}
+
+/** Search words a note's attachments add: their names and the words read from them. */
+async function attachmentWords(db: SqlDb, noteId: string): Promise<string> {
+  const rows = await db.all<{ name: string; text: string }>('SELECT name, text FROM attachments WHERE note_id = ?', [noteId]);
+  return rows
+    .flatMap((r) => [r.name, r.text])
+    .filter((x) => x && x.trim())
+    .join('\n');
+}
+
+async function extraFor(db: SqlDb, noteId: string, html: string): Promise<string> {
+  return [extraOf(html), await attachmentWords(db, noteId)].filter(Boolean).join('\n');
+}
+
+/** A note's search words again (its highlight notes, and its attachments' names and words). */
+export async function refreshExtra(db: SqlDb, noteId: string): Promise<void> {
+  const r = await db.get<{ html: string }>('SELECT html FROM notes WHERE id = ?', [noteId]);
+  if (!r) return;
+  await db.run('UPDATE notes SET extra = ? WHERE id = ?', [await extraFor(db, noteId, r.html), noteId]);
+}
+
 /** What a note can be asked to have, in the Search screen's Has filter. */
-export type NoteHas = 'checklist' | 'link' | 'highlight' | 'table' | 'linked';
+export type NoteHas = 'checklist' | 'link' | 'highlight' | 'table' | 'linked' | AttachmentKind;
 
 export type SearchOptions = {
   query: string;
@@ -589,11 +776,18 @@ export const HIT_END = '\u0002';
 
 export type SearchHit = NoteItem & { snippet: string | null };
 
+const hasKind = (kind: AttachmentKind) =>
+  `EXISTS (SELECT 1 FROM attachments a WHERE a.note_id = n.id AND a.kind = '${kind}' AND instr(n.html, 'data-att="' || a.id || '"') > 0)`;
+
 const HAS_SQL: Record<Exclude<NoteHas, 'linked'>, string> = {
   checklist: 'n.checks > 0',
   link: "instr(n.html, '<a ') > 0",
   highlight: "instr(n.html, 'data-hl=') > 0",
   table: "instr(n.html, '<table') > 0",
+  photo: hasKind('photo'),
+  pdf: hasKind('pdf'),
+  file: hasKind('file'),
+  voice: hasKind('voice'),
 };
 
 /** A short piece of text around the first matched word, matched words marked (when the index can't). */
@@ -833,13 +1027,18 @@ export function daysLeft(deletedAt: number, now: number = Date.now()): number {
 
 // ── Backups ─────────────────────────────────────────────────────────────────
 
-export type NotesBackup = { folders: Folder[]; notes: NoteRow[] };
+export type NotesBackup = {
+  folders: Folder[];
+  notes: NoteRow[];
+  /** Photos, scans, files and voice notes (their files travel in the .zip backup) */
+  attachments?: Attachment[];
+};
 
 /** Everything, Recently deleted included. */
 export async function exportAll(db: SqlDb): Promise<NotesBackup> {
   const folders = (await db.all<FolderSql>('SELECT * FROM folders WHERE deleted_at IS NULL')).map(toFolder);
   const notes = (await db.all<NoteSql>(`SELECT *, ${PINS} FROM notes`)).map(toNote);
-  return { folders, notes };
+  return { folders, notes, attachments: await listAttachments(db) };
 }
 
 /**
@@ -849,6 +1048,30 @@ export async function exportAll(db: SqlDb): Promise<NotesBackup> {
 export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number> {
   let added = 0;
   await db.tx(async () => {
+    // Attachments first, so the notes' search words include their names and read words.
+    for (const a of backup.attachments ?? []) {
+      await db.run(
+        `INSERT OR REPLACE INTO attachments
+           (id, note_id, kind, name, mime, ext, size, width, height, duration, pages, text, read_state, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          a.id,
+          a.noteId,
+          a.kind,
+          a.name,
+          a.mime,
+          a.ext,
+          a.size,
+          a.width ?? null,
+          a.height ?? null,
+          a.duration ?? null,
+          a.pages ?? null,
+          a.text,
+          a.readState,
+          a.createdAt,
+        ]
+      );
+    }
     for (const f of backup.folders) {
       if (f.id === INBOX_ID) continue;
       await db.run(
@@ -883,7 +1106,7 @@ export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number>
           n.text,
           n.font,
           tagsOf(`${n.title}\n${n.text}`),
-          extraOf(n.html),
+          await extraFor(db, n.id, n.html),
           n.checks,
           n.checked,
           n.pinHome ? 1 : 0,

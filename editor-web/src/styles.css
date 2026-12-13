@@ -710,3 +710,115 @@ html.quick [data-not-in-quick] {
   background: rgba(63, 128, 255, 0.45);
   box-shadow: 0 0 0 1px rgba(63, 128, 255, 0.6);
 }
+
+/* ── Attachments: photos, PDF and file cards, voice notes ─────────────────────── */
+.ProseMirror .att {
+  margin: 10px 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.ProseMirror .att.ProseMirror-selectednode {
+  outline: 2px solid rgba(63, 128, 255, 0.55);
+  outline-offset: 2px;
+  border-radius: 14px;
+}
+.ProseMirror .att-photo {
+  position: relative;
+}
+.ProseMirror .att-img {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  object-fit: cover;
+  border-radius: 12px;
+  background: #f1f1f4;
+}
+.ProseMirror .att-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 6px 8px 12px;
+  border-radius: 14px;
+  background: #f4f4f7;
+}
+.ProseMirror .att-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #1d1b3a;
+  flex: none;
+}
+.ProseMirror .att-pdf .att-icon {
+  color: #c2392b;
+}
+.ProseMirror .att-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.ProseMirror .att-text b {
+  font-weight: 600;
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ProseMirror .att-text small {
+  font-size: 13px;
+  color: #6b6a80;
+  font-variant-numeric: tabular-nums;
+}
+.ProseMirror .att-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 20px;
+  background: #ffc93d;
+  color: #1d1b3a;
+  flex: none;
+}
+.ProseMirror .att-bar {
+  display: block;
+  height: 4px;
+  margin: 4px 0 2px;
+  border-radius: 2px;
+  background: #e2e2ea;
+  overflow: hidden;
+}
+.ProseMirror .att-bar i {
+  display: block;
+  height: 100%;
+  background: #1d1b3a;
+}
+.ProseMirror .att-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 20px;
+  background: transparent;
+  color: #6b6a80;
+  flex: none;
+}
+.ProseMirror .att-more.on-photo {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 34px;
+  height: 34px;
+  background: rgba(29, 27, 58, 0.55);
+  color: #ffffff;
+}

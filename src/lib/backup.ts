@@ -246,6 +246,32 @@ export function normalizeNotes(v: unknown): { notes: NotesBackup; skipped: numbe
       deletedAt: isNum(n.deletedAt) ? n.deletedAt : null,
     });
   }
+  const kinds = ['photo', 'pdf', 'file', 'voice'] as const;
+  const atts: NonNullable<NotesBackup['attachments']> = [];
+  for (const a of Array.isArray(v.attachments) ? v.attachments : []) {
+    if (!isObj(a) || !isStr(a.id) || !a.id || !isStr(a.noteId) || !oneOf(kinds, a.kind)) {
+      skipped++;
+      continue;
+    }
+    const num = (x: unknown) => (isNum(x) ? x : null);
+    atts.push({
+      id: a.id,
+      noteId: a.noteId,
+      kind: a.kind,
+      name: isStr(a.name) ? a.name : 'File',
+      mime: isStr(a.mime) ? a.mime : '',
+      ext: isStr(a.ext) ? a.ext.replace(/[^a-z0-9]/gi, '').slice(0, 8) : '',
+      size: isNum(a.size) ? a.size : 0,
+      width: num(a.width),
+      height: num(a.height),
+      duration: num(a.duration),
+      pages: num(a.pages),
+      text: isStr(a.text) ? a.text : '',
+      readState: a.readState === 'waiting' || a.readState === 'done' ? a.readState : '',
+      createdAt: isNum(a.createdAt) ? a.createdAt : Date.now(),
+    });
+  }
+  if (atts.length) out.attachments = atts;
   return { notes: out, skipped };
 }
 

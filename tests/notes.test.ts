@@ -46,8 +46,17 @@ import {
   saveNote,
   listTagged,
   listTags,
+  addAttachment,
+  attachmentIdsIn,
+  exportAll,
   extraOf,
+  getAttachment,
   HIT_END,
+  importAll,
+  isEmptyDraft,
+  listAttachments,
+  removeAttachments,
+  updateAttachment,
   HIT_START,
   moveNotes,
   pinNotes,
@@ -298,6 +307,44 @@ async function main() {
     await migrate(db, NOW);
     assert.deepEqual((await searchNotes(db, { query: 'saffron' })).map((h) => h.id), ['old']);
     assert.equal(extraOf('<mark data-note="a &quot;b&quot;"></mark><mark data-note="c"></mark>'), 'a "b"\nc');
+  });
+
+  await test('attachments: kept with notes, found by name and read words, filtered by kind', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    const html = '<p>Bill</p><div data-att="p1" data-kind="pdf"></div><div data-att="v1" data-kind="voice"></div>';
+    await createNote(db, { id: 'n', folderId: INBOX_ID, font: 'sans', title: 'Power', html, text: 'Bill', checks: 0, checked: 0 }, NOW);
+    await createNote(db, { id: 'm', folderId: INBOX_ID, font: 'sans', title: 'Other', html: '<p>x</p>', text: 'x', checks: 0, checked: 0 }, NOW);
+    const base = { mime: '', size: 10, text: '', readState: '' as const, createdAt: NOW };
+    await addAttachment(db, { ...base, id: 'p1', noteId: 'n', kind: 'pdf', name: 'MSEB bill.pdf', ext: 'pdf', mime: 'application/pdf', pages: 2, readState: 'waiting' });
+    await addAttachment(db, { ...base, id: 'v1', noteId: 'n', kind: 'voice', name: 'Voice note', ext: 'm4a', duration: 42000 });
+    // A photo row that the note no longer shows (deleted from the note) doesn't count.
+    await addAttachment(db, { ...base, id: 'g1', noteId: 'm', kind: 'photo', name: 'IMG_1.jpg', ext: 'jpg' });
+    const ids = async (o: Parameters<typeof searchNotes>[1]) => (await searchNotes(db, o)).map((h) => h.id);
+    assert.deepEqual(await ids({ query: 'mseb' }), ['n']);
+    await updateAttachment(db, 'p1', { text: 'Maharashtra State Electricity units 342', readState: 'done' });
+    assert.deepEqual(await ids({ query: 'electricity' }), ['n']);
+    assert.deepEqual(await ids({ query: '', has: ['pdf'] }), ['n']);
+    assert.deepEqual(await ids({ query: '', has: ['voice'] }), ['n']);
+    assert.deepEqual(await ids({ query: '', has: ['photo'] }), []);
+    assert.deepEqual(attachmentIdsIn(html), ['p1', 'v1']);
+    assert.equal((await getAttachment(db, 'v1'))?.duration, 42000);
+    assert.deepEqual((await listAttachments(db, 'n')).map((a) => a.id), ['p1', 'v1']);
+    // Saving the note again keeps the attachment words in its search words.
+    await saveNote(db, 'n', { title: 'Power', html: html.replace('Bill', 'Bill paid'), text: 'Bill paid', checks: 0, checked: 0 }, NOW + DAY);
+    assert.deepEqual(await ids({ query: 'electricity' }), ['n']);
+    // Backups carry them.
+    const backup = await exportAll(db);
+    assert.equal(backup.attachments?.length, 3);
+    const db2 = nodeDb();
+    await migrate(db2, NOW);
+    await importAll(db2, backup);
+    assert.deepEqual((await searchNotes(db2, { query: 'electricity' })).map((h) => h.id), ['n']);
+    await removeAttachments(db, ['p1']);
+    assert.deepEqual(await ids({ query: 'electricity' }), []);
+    // A note with only a photo isn't empty.
+    assert.equal(isEmptyDraft({ title: '', text: '', checks: 0, html: '<div data-att="x"></div>' }), false);
+    assert.equal(isEmptyDraft({ title: '', text: '', checks: 0, html: '<p></p>' }), true);
   });
 
   await test('organise: favourite folders keep the order they were added in; Inbox is never one', async () => {

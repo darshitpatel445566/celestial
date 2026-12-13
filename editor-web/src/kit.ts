@@ -26,6 +26,15 @@ import { sendMessage } from '@tentap/webEditorUtils/useTenTap';
 
 import { Indent, indentParagraphs, TABLE_EXTENSIONS, tableControlsPlugin } from './blocks';
 import { FoldHeading, foldPlugin, selectionMenuPlugin, tagPlugin, tagsIn } from './extras';
+import {
+  attachmentNode,
+  attachmentTapPlugin,
+  insertAttachments,
+  removeAttachment,
+  setPicture,
+  setPlayback,
+  updateAttachmentAttrs,
+} from './attachments';
 import { find, findEnd, findPlugin, findStep } from './find';
 import { changeHighlight, Highlight, highlightPlugin } from './highlight';
 import { endReading, followReading, markReading, readPlugin, resumeReading, startReading } from './read';
@@ -623,6 +632,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       Underline,
       Strike,
       Highlight,
+      attachmentNode(post),
       HardBreak,
       ListItem,
       NoteBulletList,
@@ -670,6 +680,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       readPlugin(),
       highlightPlugin(() => this.editor, post),
       findPlugin(post),
+      attachmentTapPlugin(post),
       tableControlsPlugin(() => this.editor, () => post({ type: 'cel-haptic' })),
       ...(this.options.mode === 'quick' ? [heightPlugin(() => kitStorage(this.editor).room)] : []),
     ];
@@ -863,6 +874,21 @@ function run(editor: Editor, command: CelCommand) {
       return;
     case 'hlNote':
       changeHighlight(editor, command.id, { note: command.note.trim() });
+      return;
+    case 'insertAtt':
+      insertAttachments(editor, command.atts);
+      return;
+    case 'attData':
+      setPicture(command.id, command.url);
+      return;
+    case 'attPlayback':
+      setPlayback(command.id, command.pos, command.dur, command.playing, editor);
+      return;
+    case 'attRemove':
+      removeAttachment(editor, command.id);
+      return;
+    case 'attUpdate':
+      updateAttachmentAttrs(editor, command.id, command.attrs);
       return;
     case 'find':
       find(editor, command.query, post);

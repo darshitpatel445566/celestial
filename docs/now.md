@@ -47,7 +47,29 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
       Devanagari, unbundled) and `expo-image-manipulator` (shrink photos), plus a lab test
       "Read words in a picture". Pushed 13 Dec ~17:15 IST; verify in the APK that
       `com.google.mlkit.vision.text` classes and `TextRegistrar`-like registrars keep <init>.
-   b. [ ] Attachments core (quick updates on build 24):
+   b. [~] Attachments core (quick updates on build 24). Done, not committed yet: database v4 +
+      functions + test (`sql.ts`, notes tests 24 pass), `src/notes/files.ts` (storage, shrinking,
+      text-recognition queue), page node + CSS (`editor-web/src/attachments.ts`, page test
+      `/tmp/harness/test12.py` ALL OK; caret goes after them; on an empty line they stack above it).
+      Still to do, in this order: note.tsx wiring (+ menu flows, att messages, voice playback,
+      cleanup on leaving) → `/photo` viewer → Search "Has" kinds → capture-panel buttons → Settings
+      switch → sweep at start → zip backups → checks → push. WIP commits go to branch `wip-4b`
+      (ship.yml only runs on main), so nothing is lost if the conversation restarts.
+      My defaults (not asked; say them in the update message):
+      + menu rows after Reminder/Alarm/Link: Take a photo (crop), Choose a photo (crop), Choose
+      several photos (no crop: the picker can't crop several), Scan pages (Google's scanner → PDF
+      card), File or PDF (several at once), Record voice note, Dictate. Photos load in the page only
+      when near the screen; a missing file says "not on this phone". ⋯ sheet: Open/Play, Share, Save
+      to phone (not photos), Rename (not photos), Remove (toast with Undo). Voice plays inline and
+      pauses Read aloud. Record = sheet with timer, level, Pause, Done (Back = Done, never loses
+      audio), Discard (asks if over 3 s); mono AAC 64 kbps. Dictate = bar in place of the bottom
+      buttons; grey live words at the caret, finished phrases typed with spaces and capitals;
+      English (India) / Hindi in Roman (remembered); the recording becomes a voice card after the
+      words (Android 13+). `/photo`: one photo at a time, swipe, pinch and double-tap zoom, share,
+      remove. purgeNotes deletes attachment rows; `sweepFiles` 5 s after start and after erasing.
+      Zip backups with our own small zip writer/reader (stored, not compressed; no new dependency,
+      so no new APK): `backup.json` + `files/…`; Share or Save to phone; Restore takes a .zip, an
+      old text file, or pasted text.
       - notes.db version 4: table `attachments(id, note_id, kind photo|pdf|file|voice, name, mime,
         size, width, height, duration, pages, text, created_at)`; files in
         `Paths.document/notes-files/<id>.<ext>` (+ `<id>.view.jpg` 1200 px for photos).
