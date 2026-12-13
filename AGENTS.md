@@ -46,7 +46,7 @@ anything that affects the fingerprint (dependencies, package.json scripts, app.j
 config assets, `modules/*/android`). Run EAS CLI as `npx eas-cli@latest <command>`.
 Release builds shrink code with R8: anything a library builds by name (from the manifest or by
 reflection) needs a keep rule in `plugins/withKeepRules.js` (ML Kit's scanner broke without one).
-Class names are not renamed (`-dontobfuscate`), so error reports name the code that failed.
+Never add `-dontobfuscate`: unrenamed classes can clash with copies Android itself ships (builds 23 and 26 crashed on open that way).
 Docs: https://docs.expo.dev/eas/index.md
 
 ## The note editor page (this project)
