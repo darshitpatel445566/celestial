@@ -109,6 +109,17 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
         uses them (undo keeps working until then).
       - Backups: one .zip (backup JSON + files) via the share sheet; restore takes .zip or old text.
       - + menu (capture panel): Voice note, Photo note. Scan to PDF page: "Add to a new note".
-   c. [ ] PDF viewer in Celestial (pdf.js in a WebView) with highlights saved inside the PDF
+   c. [~] 4c, agreed 14 Dec (one APK, build 29, then one test pass). His answers:
+      - PDF viewer in Celestial; highlights (5 colours) with notes saved inside the PDF; Find words;
+        Read a PDF aloud; Jump to a page (page grid). No dark mode.
+      - Scans: write the read words into each scanned PDF (invisible, English + Hindi) AND a
+        Settings switch to turn it off if it takes space (show the space it uses).
+      - Share to Celestial / Open with: PDFs, photos, voice messages and audio, text and links →
+        a new note in Inbox, which opens. Not "any other file". (Native: intent filters + module.)
+      - Make text on voice notes: words go UNDER the voice card, as normal text under a heading
+        that can be folded (open by default). Not a card. Needs a converter to 16 kHz WAV (native).
+      Order: APIs check → pdf-web page → viewer screen → scan words → share → Make text → checks →
+      push (CI builds, opens it on the emulator, publishes) → message with test list.
+   (old note) PDF viewer in Celestial (pdf.js in a WebView) with highlights saved inside the PDF
       (pdf-lib Highlight annotations with colour and note); scanned PDFs get their read words as an
       invisible text layer so they can be selected, highlighted and searched in any app.
