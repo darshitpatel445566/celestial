@@ -154,6 +154,8 @@ async function anyText(d: Doc): Promise<boolean> {
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let saving: Promise<void> | null = null;
 let dirty = false;
+/** Saved since opening: the file then differs from what was opened, even with no changes left. */
+let savedOnce = false;
 
 /**
  * Our own changes always save: PDF.js only reports some (removing a highlight that came from the
@@ -183,7 +185,7 @@ async function save(id: number) {
   }
   const d = doc;
   const { map } = (d.annotationStorage as unknown as { serializable: { map: Map<string, unknown> | null } }).serializable;
-  if (!map || map.size === 0) {
+  if ((!map || map.size === 0) && !savedOnce) {
     dirty = false;
     if (id) post({ type: 'pdf-unchanged', id });
     return;
@@ -199,6 +201,7 @@ async function save(id: number) {
       const summary = await summarize(check);
       await task.destroy();
       d.annotationStorage.resetModified();
+      savedOnce = true;
       const parts = pieces(bytes);
       parts.forEach((b64, i) => post({ type: 'pdf-save-part', id, i, n: parts.length, b64 }));
       post({ type: 'pdf-saved', id, summary });
@@ -727,8 +730,10 @@ const thumbs = new IntersectionObserver(
 );
 
 function openGrid(open: boolean) {
+  if (grid.hidden === !open) return;
   grid.hidden = !open;
   hideMenus();
+  post({ type: 'pdf-grid', open });
   if (!open || !doc || gridBuilt) return;
   gridBuilt = true;
   const frag = document.createDocumentFragment();

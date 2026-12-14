@@ -97,7 +97,11 @@ export function useNoteAttachments({
         router.push({ pathname: '/photo', params: { note: noteId, id, ids: photoIdsIn(latestHtml()).join(',') } });
         return;
       }
-      // PDFs and other files open in the phone's app for them.
+      if (a.kind === 'pdf') {
+        router.push({ pathname: '/pdfview', params: { id, from: 'Note' } });
+        return;
+      }
+      // Other files open in the phone's app for them.
       await openInPhoneApp(a);
     } catch (e) {
       fail('Opening it', e);

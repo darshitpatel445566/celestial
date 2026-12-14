@@ -21,6 +21,7 @@
     "node_modules",
     "tests",
     "scripts",
-    "editor-web"
+    "editor-web",
+    "pdf-web"
   ]
 }

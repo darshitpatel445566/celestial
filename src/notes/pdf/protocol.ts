@@ -36,6 +36,8 @@ export type PdfMessage =
   | { type: 'pdf-loaded'; pages: number; hasText: boolean }
   | { type: 'pdf-error'; message: string }
   | { type: 'pdf-page'; page: number; pages: number }
+  /** The page list opened or closed (Back closes it). */
+  | { type: 'pdf-grid'; open: boolean }
   | { type: 'pdf-find'; index: number; count: number }
   /** Highlights changed: the page saves a moment later. */
   | { type: 'pdf-changed' }

@@ -17,7 +17,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import { pauseReading, readingNow } from '../ui/ReadAloud';
 import { T } from '../ui/Text';
 import { color, font, SIDE } from '../ui/theme';
-import { outName, shareAttachment } from './attach';
+import { openInPhoneApp, outName, shareAttachment } from './attach';
 import { fileOf } from './files';
 import { getAttachment, updateAttachment, type Attachment } from './sql';
 import { changeNotes, notesDb } from './store';
@@ -135,7 +135,9 @@ function actionsFor(a: Attachment, playing: boolean): Action[] {
       : a.kind === 'voice'
         ? { key: 'open', label: playing ? 'Pause' : 'Play', icon: playing ? 'pause' : 'play' }
         : { key: 'open', label: a.kind === 'pdf' ? 'Open' : 'Open with…', icon: 'open-in-app' };
-  const out: Action[] = [open, { key: 'share', label: 'Share', icon: 'share-variant-outline' }];
+  const out: Action[] = [open];
+  if (a.kind === 'pdf') out.push({ key: 'other', label: 'Open in another app', icon: 'open-in-new' });
+  out.push({ key: 'share', label: 'Share', icon: 'share-variant-outline' });
   if (a.kind !== 'photo') {
     out.push({ key: 'save', label: 'Save to phone', icon: 'folder-download-outline' });
     out.push({ key: 'rename', label: 'Rename', icon: 'form-textbox' });
@@ -147,7 +149,16 @@ function actionsFor(a: Attachment, playing: boolean): Action[] {
 function metaOf(a: Attachment): string {
   const size = sizeText(a.size);
   if (a.kind === 'photo') return [a.width && a.height ? `${a.width} × ${a.height}` : '', size].filter(Boolean).join(' · ');
-  if (a.kind === 'pdf') return [a.pages ? `${a.pages} page${a.pages === 1 ? '' : 's'}` : 'PDF', size].filter(Boolean).join(' · ');
+  if (a.kind === 'pdf') {
+    const marks = a.marks?.length ?? 0;
+    return [
+      a.pages ? `${a.pages} page${a.pages === 1 ? '' : 's'}` : 'PDF',
+      marks ? `${marks} highlight${marks === 1 ? '' : 's'}` : '',
+      size,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
   if (a.kind === 'voice') return [clock(a.duration), size].filter(Boolean).join(' · ');
   return size || 'File';
 }
@@ -211,6 +222,13 @@ export function AttachmentSheet({
     if (key === 'open') {
       onClose();
       onOpen(a);
+    } else if (key === 'other') {
+      try {
+        await openInPhoneApp(a);
+        onClose();
+      } catch (e) {
+        showToast(why(e), undefined, 'alert-circle-outline');
+      }
     } else if (key === 'remove') {
       onClose();
       onRemove(a);

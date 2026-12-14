@@ -206,6 +206,15 @@ export async function migrate(db: SqlDb, now: number = Date.now()): Promise<void
       await db.exec('PRAGMA user_version = 4');
     });
   }
+  if (version < 5) {
+    // PDFs: their highlights (for search and counts), and how much a scan's read words added to it.
+    await db.tx(async () => {
+      const cols = await db.all<{ name: string }>('PRAGMA table_info(attachments)');
+      if (!cols.some((c) => c.name === 'marks')) await db.exec("ALTER TABLE attachments ADD COLUMN marks TEXT NOT NULL DEFAULT ''");
+      if (!cols.some((c) => c.name === 'words_added')) await db.exec('ALTER TABLE attachments ADD COLUMN words_added INTEGER');
+      await db.exec('PRAGMA user_version = 5');
+    });
+  }
   if (!(await hasSearchIndex(db))) {
     try {
       await db.exec(SEARCH_INDEX);
@@ -616,7 +625,29 @@ export type Attachment = {
   /** '' nothing to read, 'waiting' to be read, 'done' */
   readState: '' | 'waiting' | 'done';
   createdAt: number;
+  /** PDFs: the highlights saved in the file (their words and notes are searched) */
+  marks?: PdfMark[];
+  /**
+   * Scans: bytes the read words added to the PDF when they were written into it (null: not in
+   * the file; -1: writing them failed)
+   */
+  wordsAdded?: number | null;
 };
+
+/** A highlight saved in a PDF: its page, the words under it, its note and colour. */
+export type PdfMark = { page: number; text: string; note: string; color: string };
+
+const marksOf = (json: string | null | undefined): PdfMark[] => {
+  if (!json) return [];
+  try {
+    const v = JSON.parse(json) as unknown;
+    return Array.isArray(v) ? (v as PdfMark[]) : [];
+  } catch {
+    return [];
+  }
+};
+
+const marksJson = (m: PdfMark[] | undefined): string => (m?.length ? JSON.stringify(m) : '');
 
 type AttachmentSql = {
   id: string;
@@ -633,6 +664,8 @@ type AttachmentSql = {
   text: string;
   read_state: '' | 'waiting' | 'done';
   created_at: number;
+  marks?: string | null;
+  words_added?: number | null;
 };
 
 const toAttachment = (r: AttachmentSql): Attachment => ({
@@ -650,13 +683,15 @@ const toAttachment = (r: AttachmentSql): Attachment => ({
   text: r.text,
   readState: r.read_state,
   createdAt: r.created_at,
+  marks: marksOf(r.marks),
+  wordsAdded: r.words_added ?? null,
 });
 
 export async function addAttachment(db: SqlDb, a: Attachment): Promise<void> {
   await db.run(
     `INSERT OR REPLACE INTO attachments
-       (id, note_id, kind, name, mime, ext, size, width, height, duration, pages, text, read_state, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, note_id, kind, name, mime, ext, size, width, height, duration, pages, text, read_state, created_at, marks, words_added)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       a.id,
       a.noteId,
@@ -672,6 +707,8 @@ export async function addAttachment(db: SqlDb, a: Attachment): Promise<void> {
       a.text,
       a.readState,
       a.createdAt,
+      marksJson(a.marks),
+      a.wordsAdded ?? null,
     ]
   );
   await refreshExtra(db, a.noteId);
@@ -693,7 +730,7 @@ export async function listAttachments(db: SqlDb, noteId?: string): Promise<Attac
 export async function updateAttachment(
   db: SqlDb,
   id: string,
-  set: Partial<Pick<Attachment, 'name' | 'size' | 'duration' | 'pages' | 'text' | 'readState'>>
+  set: Partial<Pick<Attachment, 'name' | 'size' | 'duration' | 'pages' | 'text' | 'readState' | 'marks' | 'wordsAdded'>>
 ): Promise<void> {
   const cols: Record<string, string> = {
     name: 'name',
@@ -702,14 +739,16 @@ export async function updateAttachment(
     pages: 'pages',
     text: 'text',
     readState: 'read_state',
+    marks: 'marks',
+    wordsAdded: 'words_added',
   };
   const keys = Object.keys(set).filter((k) => k in cols) as (keyof typeof set)[];
   if (!keys.length) return;
   await db.run(`UPDATE attachments SET ${keys.map((k) => `${cols[k]} = ?`).join(', ')} WHERE id = ?`, [
-    ...keys.map((k) => set[k] as string | number | null),
+    ...keys.map((k) => (k === 'marks' ? marksJson(set.marks) : (set[k] as string | number | null))),
     id,
   ]);
-  if ('text' in set || 'name' in set) {
+  if ('text' in set || 'name' in set || 'marks' in set) {
     const r = await db.get<{ note_id: string }>('SELECT note_id FROM attachments WHERE id = ?', [id]);
     if (r) await refreshExtra(db, r.note_id);
   }
@@ -733,9 +772,12 @@ export function attachmentIdsIn(html: string): string[] {
 
 /** Search words a note's attachments add: their names and the words read from them. */
 async function attachmentWords(db: SqlDb, noteId: string): Promise<string> {
-  const rows = await db.all<{ name: string; text: string }>('SELECT name, text FROM attachments WHERE note_id = ?', [noteId]);
+  const rows = await db.all<{ name: string; text: string; marks: string }>(
+    'SELECT name, text, marks FROM attachments WHERE note_id = ?',
+    [noteId]
+  );
   return rows
-    .flatMap((r) => [r.name, r.text])
+    .flatMap((r) => [r.name, r.text, ...marksOf(r.marks).flatMap((m) => [m.text, m.note])])
     .filter((x) => x && x.trim())
     .join('\n');
 }
@@ -782,7 +824,7 @@ const hasKind = (kind: AttachmentKind) =>
 const HAS_SQL: Record<Exclude<NoteHas, 'linked'>, string> = {
   checklist: 'n.checks > 0',
   link: "instr(n.html, '<a ') > 0",
-  highlight: "instr(n.html, 'data-hl=') > 0",
+  highlight: `(instr(n.html, 'data-hl=') > 0 OR EXISTS (SELECT 1 FROM attachments a WHERE a.note_id = n.id AND a.marks <> '' AND instr(n.html, 'data-att="' || a.id || '"') > 0))`,
   table: "instr(n.html, '<table') > 0",
   photo: hasKind('photo'),
   pdf: hasKind('pdf'),
@@ -1054,8 +1096,8 @@ export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number>
     for (const a of backup.attachments ?? []) {
       await db.run(
         `INSERT OR REPLACE INTO attachments
-           (id, note_id, kind, name, mime, ext, size, width, height, duration, pages, text, read_state, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, note_id, kind, name, mime, ext, size, width, height, duration, pages, text, read_state, created_at, marks, words_added)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           a.id,
           a.noteId,
@@ -1071,6 +1113,9 @@ export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number>
           a.text,
           a.readState,
           a.createdAt,
+          marksJson(a.marks),
+          // The file in a backup is the file as it was: with or without the read words in it.
+          a.wordsAdded ?? null,
         ]
       );
     }

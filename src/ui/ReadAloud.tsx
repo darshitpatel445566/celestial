@@ -228,34 +228,53 @@ export function useNoteOnScreen(noteId: string, from: string) {
 const backLabel = (path: string) =>
   path === '/' ? 'Alarms' : path === '/tasks' ? 'Tasks' : path.startsWith('/notes') ? 'Notes' : 'Back';
 
-/** Back to the note being read, at the sentence being said. */
+/** Screens that show something being read: a note, or a PDF (`pdf:<attachment id or file uri>`). */
+const READING_SCREENS = ['/note', '/pdfview'];
+
+/** Opens the screen for what is being read (a note, or a PDF in the viewer). */
+function openReading(id: string, from: string) {
+  if (id.startsWith('pdf:')) {
+    const rest = id.slice(4);
+    router.push({ pathname: '/pdfview', params: rest.startsWith('file:') ? { uri: rest, from } : { id: rest, from } });
+  } else router.push({ pathname: '/note', params: { id, from } });
+}
+
+function dismissToReading(id: string) {
+  if (id.startsWith('pdf:')) {
+    const rest = id.slice(4);
+    router.dismissTo({ pathname: '/pdfview', params: rest.startsWith('file:') ? { uri: rest } : { id: rest } });
+  } else router.dismissTo({ pathname: '/note', params: { id } });
+}
+
+/** Back to the note (or PDF) being read, at the sentence being said. */
 function goToReading(path: string) {
   const id = useReading.getState().session?.noteId;
   if (!id) return;
   const follow = (delay: number) => setTimeout(() => emit({ kind: 'follow', noteId: id }), delay);
+  const onReadingScreen = READING_SCREENS.includes(path);
   const at = openAt(id);
   if (at >= 0) {
     const above = openNotes.length - 1 - at;
-    if (path === '/note') {
-      // It is the note on screen, or under notes opened over it: those close (they save as they go).
+    if (onReadingScreen) {
+      // It is the one on screen, or under notes or PDFs opened over it: those close (they save as they go).
       if (above > 0) router.dismiss(above);
       follow(above > 0 ? 450 : 0);
     } else {
       // Something else (Settings, Scan to PDF) is over it.
-      router.dismissTo({ pathname: '/note', params: { id } });
+      dismissToReading(id);
       follow(450);
     }
     return;
   }
   // Replacing another note keeps that note's Back.
   const top = openNotes[openNotes.length - 1];
-  const from = path === '/note' && top ? top.from : backLabel(path);
-  const open = () => router.push({ pathname: '/note', params: { id, from } });
-  if (path === '/note' && router.canGoBack()) {
-    // Another note is open: it closes (and saves) first.
+  const from = onReadingScreen && top ? top.from : backLabel(path);
+  const sameKind = (path === '/pdfview') === id.startsWith('pdf:');
+  if (onReadingScreen && sameKind && router.canGoBack()) {
+    // Another note (or PDF) is open: it closes (and saves) first.
     router.back();
-    setTimeout(open, 60);
-  } else open();
+    setTimeout(() => openReading(id, from), 60);
+  } else openReading(id, from);
 }
 
 /** Whether this note is the one being read (or anything, with no id). */
