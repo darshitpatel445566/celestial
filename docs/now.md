@@ -145,8 +145,19 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
       - [x] Make text: `modules/celestial-audio` (toSpeechWav), `src/notes/makeText.ts`, voice card
         ⋯ → Make text, page command `voiceText` (heading + paragraphs with `data-of`, folding only
         that text; editor test /tmp/harness/test14.py ALL OK; tests 1–13 still OK).
-      - [ ] Push to main → CI builds APK 29 (Kotlin is compiled only there) → emulator smoke →
-        release → message Darshit with one test list.
+      - [x] Pushed 109c845 (squash of wip-4c) 14 Dec ~11:30 IST → CI: check ✓, APK ✓ (Kotlin
+        compiled), emulator smoke ✓ (alive 25 s, no crash), released as "Celestial build 30"
+        (tag apk-f00ac6391f15, asset 878183346, 126 MB). The CI numbers builds by run, so it is
+        build 30, not 29.
+      - [x] Emulator tries (branch try-apk, scripts/try-4c.sh): text + link shared while open →
+        new note "Paddy page" with the link, opened; a PDF opened with Celestial (content:// from
+        the media store) → new note with the PDF card, opened; `celestial://pdfview?id=nope` →
+        the viewer screen with "This PDF isn't on this phone". Taps into the note's web page
+        don't register on that emulator (the folder chip didn't open either), so the card →
+        viewer step is for Darshit's phone.
+      - [ ] Sent Darshit build 30 + one test list; waiting for his check. Small fix to batch with
+        his findings: the viewer's Back says "Back to Back" for screen readers when no `from`.
+        Next stage after his check: his call (Stage 5 Connections per build-plan).
    (old note) PDF viewer in Celestial (pdf.js in a WebView) with highlights saved inside the PDF
       (pdf-lib Highlight annotations with colour and note); scanned PDFs get their read words as an
       invisible text layer so they can be selected, highlighted and searched in any app.
