@@ -120,6 +120,21 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
         that can be folded (open by default). Not a card. Needs a converter to 16 kHz WAV (native).
       Order: APIs check → pdf-web page → viewer screen → scan words → share → Make text → checks →
       push (CI builds, opens it on the emulator, publishes) → message with test list.
+      Progress (WIP on branch `wip-4c`, pushed to origin; main untouched until build 29 is ready):
+      - [x] `pdf-web/` (own package.json, `npm --prefix pdf-web run build` → `src/notes/pdf/
+        pdfViewerHtml.js` + `pdfToolsHtml.js`). Viewer page (PDF.js 6.5): highlights in 5 colours,
+        notes (+ note marks), Copy, Read aloud from page/selection, find, page grid, pinch zoom,
+        links, auto-save 1.5 s after a change as an incremental update (only real changes).
+        Browser tests /tmp/pdfh/t1.py, t2.py ALL OK; qpdf clean.
+      - [x] Scan words writer `pdf-web/src/scanWords.ts` (pdf-lib + fontkit, Noto Sans
+        Devanagari, no Indic shaping so text comes back exactly; placed on the page's picture via
+        its drawing matrix; `removeWords` takes them out to within a few bytes). Tools page
+        `tools.ts` (`celTools` part/op add|remove → tools-part/tools-same/tools-failed). Tests
+        /tmp/scanw/t-words.mjs (node) and t-tools.py (browser + pdftotext reads English & Hindi)
+        ALL OK. ~5 KB per scan.
+      - [ ] App side: DB v5 (attachments.marks JSON, words_added bytes), viewer screen
+        `src/app/pdfview.tsx`, tools host + queue, Settings switch with space used.
+      - [ ] Share / Open with (native), Make text (native converter), checks, push.
    (old note) PDF viewer in Celestial (pdf.js in a WebView) with highlights saved inside the PDF
       (pdf-lib Highlight annotations with colour and note); scanned PDFs get their read words as an
       invisible text layer so they can be selected, highlighted and searched in any app.
