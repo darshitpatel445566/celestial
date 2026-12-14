@@ -57,6 +57,12 @@ panel search and folding, New folder "where", the scanner fixed, Scan to PDF) as
 Later, not designed yet: home-screen widgets, energy check-ins and zones, revision cards,
 Google Calendar, iPhone and web.
 
+Scope set 14 Dec (after build 30): Stage 5 goes ahead (fixes from the build-30 test first, then
+link boxes / in-app browser / highlights to notes, then templates and linking), then Tasks of their
+own, energy (the existing 4 levels, also on notes), revision of whole notes, export (one zip +
+Markdown/PDF), phone home-screen widgets last. Dropped: the 29 energy zones, weekly goals and the
+progress dashboard.
+
 Remaining design questions are asked when their stage starts: quick-note panel (Stage 3),
 tab name and Journal privacy for Claude (Stage 7).
 

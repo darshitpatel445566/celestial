@@ -161,3 +161,30 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
    (old note) PDF viewer in Celestial (pdf.js in a WebView) with highlights saved inside the PDF
       (pdf-lib Highlight annotations with colour and note); scanned PDFs get their read words as an
       invisible text layer so they can be selected, highlighted and searched in any app.
+
+## 14 Dec 15:28 — Darshit's test of build 30 + new scope (plan sent, waiting for his answers)
+Roadmap he set: go ahead with blocks 1–3 (fixes, Connections, Tasks of their own); energy = the
+existing 4 levels, also settable on a note (no 29 zones); no weekly goals/dashboard; revision =
+whole note with a "repeat when?" button (Claude page later pushes game-style revision); export =
+one zip of everything + Markdown/PDF; phone home-screen widgets last. "Don't go ahead everything
+all at once": fix what he raised first.
+Proposed Round A (fixes, quick update unless OCR needs native):
+1. BUG: words in photos/scans "No words found" — need his Problems report (Settings → Problems →
+   Send report) or Settings → Try phone features → Read words in a picture. Builds ≥28 shrink
+   names (R8 renaming); ML Kit thin client is a suspect. Also: sheet says "Couldn't read" + "Read
+   again" when reading failed (distinct from nothing found).
+2. New alarm: timeline opens with now at the left edge (future to the right); existing alarms
+   unchanged (TimelineSlider anchorOn/firstX; pass a `fresh` flag from edit.tsx).
+3. Always a typing line under the last block (photo/file/table) — TrailingNode in editor-web.
+4. Make text: voice ⋯ rows "Make text (English)" / "Make text (Hinglish)"; heading "Text from
+   voice note"; Hinglish: word list turning common English words in Devanagari back to English.
+5. One "Photo" row in the note's +: tap = gallery (one or many; one gets crop), camera button on
+   the row = take a photo.
+6. + menus: no subtitles, colour by kind (blue = alarm/reminder, yellow = notes/attachments),
+   thin line between groups, most used at the bottom.
+7. Note lists: Apple Notes–style grouped cards with bold section titles (Pinned with pin icon,
+   Today, Yesterday, …); thumbnail on the right of a row (first photo; PDF/voice/file tiles).
+8. Photo ⋯ → "Show as small card" / "Show as photo".
+Round B (after A): link boxes (paste → box; any site; og/JSON-LD), Celestial's own browser with
+highlights → "Add to note" as quotes; PDF highlights → "Add to note" (quotes with page).
+Then: templates (section + whole note) and linking notes/sections — design in text first.
