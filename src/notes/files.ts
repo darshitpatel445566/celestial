@@ -196,6 +196,32 @@ export async function addVoice(noteId: string, uri: string, durationMs: number, 
   return a;
 }
 
+/** Audio from another app (a WhatsApp voice message, an mp3): kept as a voice note. */
+export async function addAudio(
+  noteId: string,
+  shared: { uri: string; name: string; mime: string; durationMs?: number | null }
+): Promise<Attachment> {
+  const id = newAttachmentId();
+  const ext = extOf(shared.name, extOf(shared.uri, 'm4a'));
+  const target = new File(dir(), `${id}.${ext}`);
+  await new File(shared.uri).copy(target);
+  const a: Attachment = {
+    id,
+    noteId,
+    kind: 'voice',
+    name: baseName(shared.name) || `Voice note ${stamp()}`,
+    mime: shared.mime.startsWith('audio/') || shared.mime === 'application/ogg' ? shared.mime : 'audio/mp4',
+    ext,
+    size: target.size ?? 0,
+    duration: shared.durationMs ? Math.round(shared.durationMs) : null,
+    text: '',
+    readState: '',
+    createdAt: Date.now(),
+  };
+  await save(a);
+  return a;
+}
+
 /** The picture a note shows for a photo, as a data address the note's page can draw. */
 export async function photoDataUrl(id: string): Promise<string | null> {
   try {

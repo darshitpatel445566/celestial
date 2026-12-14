@@ -81,6 +81,8 @@ export type CelCommand =
   | { cmd: 'attPlayback'; id: string; pos: number; dur: number; playing: boolean }
   | { cmd: 'attRemove'; id: string }
   | { cmd: 'attUpdate'; id: string; attrs: Partial<AttachmentInfo> }
+  /** A voice note's text, under its card: a heading and paragraphs (replaces text made before). */
+  | { cmd: 'voiceText'; id: string; title: string; paragraphs: string[] }
   // Dictation: start (caret marked), words being heard (grey), a finished phrase (typed), stop.
   | { cmd: 'dictStart' }
   | { cmd: 'dictHeard'; text: string }

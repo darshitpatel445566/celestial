@@ -15,6 +15,7 @@ import { DictateBar } from './DictateBar';
 import type { NoteEditor } from './editor/bridge';
 import type { AttachmentInfo, CelMessage } from './editor/protocol';
 import { addVoice, fileOf, photoDataUrl } from './files';
+import { makeText, onVoiceText, takePendingText, useMakingText } from './makeText';
 import { RecordSheet } from './RecordSheet';
 import { getAttachment, updateAttachment, type Attachment } from './sql';
 import { changeNotes, notesDb } from './store';
@@ -29,9 +30,12 @@ export function useNoteAttachments({
   blur,
   latestHtml,
   onFlowEnd,
+  ready,
 }: {
   noteId: string;
   editor: NoteEditor;
+  /** The note's page is ready for commands (and the note can be changed) */
+  ready: boolean;
   /** Puts the keyboard away (the note's Done) */
   blur: () => void;
   /** The note's body as last saved: the photo viewer shows its photos in this order */
@@ -46,6 +50,14 @@ export function useNoteAttachments({
   const [more, setMore] = useState<string | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const voice = useRef<VoiceControl>(null);
+  const makingText = useMakingText(noteId);
+
+  // Text made from a voice note goes under its card: now if the note is open, else when it opens.
+  useEffect(() => {
+    if (!ready) return;
+    for (const m of takePendingText(noteId)) editor.cel({ cmd: 'voiceText', id: m.attId, title: m.title, paragraphs: m.paragraphs });
+    return onVoiceText(noteId, (m) => editor.cel({ cmd: 'voiceText', id: m.attId, title: m.title, paragraphs: m.paragraphs }));
+  }, [ready, noteId, editor]);
 
   const insert = (atts: Attachment[], afterLine = false) => {
     if (atts.length) editor.cel({ cmd: 'insertAtt', atts: atts.map(toInfo), afterLine });
@@ -108,6 +120,18 @@ export function useNoteAttachments({
     }
   };
 
+  const startMakeText = (a: Attachment) => {
+    if (dictating || recording) {
+      showToast('Finish recording first, then make the text.', undefined, 'microphone-off');
+      return;
+    }
+    voice.current?.stop();
+    makeText(a).then(
+      () => showToast('Text added under the voice note', undefined, 'text-recognition'),
+      (e) => fail('Making text', e)
+    );
+  };
+
   const remove = (id: string) => {
     if (playing === id) voice.current?.stop();
     editor.cel({ cmd: 'attRemove', id });
@@ -156,7 +180,7 @@ export function useNoteAttachments({
 
   const ui = (
     <>
-      {busy ? <BusyPill text={busy} /> : null}
+      {busy ? <BusyPill text={busy} /> : makingText ? <BusyPill text={makingText.status} /> : null}
       <VoicePlayback
         ref={voice}
         onProgress={(id, pos, dur, on) => {
@@ -189,6 +213,7 @@ export function useNoteAttachments({
         onOpen={(a) => void open(a.id, a.kind)}
         onRemove={(a) => remove(a.id)}
         onRenamed={(a, name) => editor.cel({ cmd: 'attUpdate', id: a.id, attrs: { name } })}
+        onMakeText={startMakeText}
       />
     </>
   );

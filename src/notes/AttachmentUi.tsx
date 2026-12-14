@@ -137,6 +137,7 @@ function actionsFor(a: Attachment, playing: boolean): Action[] {
         : { key: 'open', label: a.kind === 'pdf' ? 'Open' : 'Open with…', icon: 'open-in-app' };
   const out: Action[] = [open];
   if (a.kind === 'pdf') out.push({ key: 'other', label: 'Open in another app', icon: 'open-in-new' });
+  if (a.kind === 'voice') out.push({ key: 'text', label: 'Make text', icon: 'text-recognition' });
   out.push({ key: 'share', label: 'Share', icon: 'share-variant-outline' });
   if (a.kind !== 'photo') {
     out.push({ key: 'save', label: 'Save to phone', icon: 'folder-download-outline' });
@@ -185,6 +186,7 @@ export function AttachmentSheet({
   onOpen,
   onRemove,
   onRenamed,
+  onMakeText,
 }: {
   id: string | null;
   /** The voice note playing now, if any */
@@ -193,6 +195,8 @@ export function AttachmentSheet({
   onOpen: (a: Attachment) => void;
   onRemove: (a: Attachment) => void;
   onRenamed: (a: Attachment, name: string) => void;
+  /** Voice notes: write their words under the card */
+  onMakeText: (a: Attachment) => void;
 }) {
   const showToast = useUi((u) => u.showToast);
   const [a, setA] = useState<Attachment | null>(null);
@@ -222,6 +226,9 @@ export function AttachmentSheet({
     if (key === 'open') {
       onClose();
       onOpen(a);
+    } else if (key === 'text') {
+      onClose();
+      onMakeText(a);
     } else if (key === 'other') {
       try {
         await openInPhoneApp(a);

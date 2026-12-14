@@ -22,18 +22,19 @@ import { T } from '../ui/Text';
 import { color, SIDE } from '../ui/theme';
 import type { NoteEditor } from './editor/bridge';
 
-type Lang = 'hi-IN' | 'en-IN';
+export type Lang = 'hi-IN' | 'en-IN';
 type Phase = 'starting' | 'listening' | 'stopping' | 'idle';
 
 const LANG_KEY = 'dictate.lang';
 /** '0' once this phone said it can't mix English words into Hindi. */
-const MIX_KEY = 'dictate.mix';
+export const MIX_KEY = 'dictate.mix';
 
-function savedLang(): Lang {
+/** The language last used for dictating (Make text uses it too). */
+export function savedLang(): Lang {
   return appStorage.getItem(LANG_KEY) === 'en-IN' ? 'en-IN' : 'hi-IN';
 }
 
-function explain(e: ExpoSpeechRecognitionErrorEvent): string {
+export function explain(e: ExpoSpeechRecognitionErrorEvent): string {
   switch (e.error) {
     case 'not-allowed':
       return 'Celestial needs the microphone. Allow it in the phone’s settings for Celestial.';

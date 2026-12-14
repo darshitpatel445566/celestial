@@ -11,6 +11,7 @@ import { addPendingListener, addRingListener, getRingState, syncSchedule, takePe
 import { installProblemHandlers, logProblem } from '../lib/problems';
 import { ensureViews, readWordsSoon, sweepFiles } from '../notes/files';
 import { ScanWordsHost, scanWordsSoon } from '../notes/pdf/scanWords';
+import { listenForShares } from '../notes/shareIn';
 import { useStore, useUi } from '../lib/store';
 import { QuickNoteHost } from '../notes/QuickNote';
 import { SidePanelEdge, SidePanelHost } from '../notes/SidePanel';
@@ -97,6 +98,20 @@ export default function RootLayout() {
         .catch((e) => logProblem('Tidying notes’ files at start', e));
     }, 5000);
     return () => clearTimeout(id);
+  }, []);
+
+  // Share to Celestial / Open with Celestial: what it was opened with, and what comes in while it
+  // is open, goes into a new note (a moment after start, once the screens can be opened).
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    let stop = () => {};
+    const t = setTimeout(() => {
+      stop = listenForShares();
+    }, 600);
+    return () => {
+      clearTimeout(t);
+      stop();
+    };
   }, []);
 
   // Quietly download a newer version; never while an alarm is ringing.

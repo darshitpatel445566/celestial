@@ -2,8 +2,11 @@ import { useStore } from '../lib/store';
 
 // Links from Android notifications: celestial://ring opens the ring screen,
 // celestial://item?id=… (tapping a reminder notification) opens that reminder in the editor.
-export function redirectSystemPath({ path }: { path: string; initial: boolean }): string {
+// Files opened with Celestial (content://…, from "Open with") are not pages: the share module
+// takes them (src/notes/shareIn.ts), so the router ignores them (null) and stays where it is.
+export function redirectSystemPath({ path }: { path: string; initial: boolean }): string | null {
   try {
+    if (/^(content|file):/i.test(path)) return null;
     if (/(^|\/)ring(\?|$|\/)/.test(path)) return '/ring';
     const item = /item\?id=([^&#]+)/.exec(path);
     if (item) {

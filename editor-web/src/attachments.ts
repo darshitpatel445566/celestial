@@ -5,7 +5,7 @@
  * a voice note is a card that plays (the app plays it and reports how far it got). Tapping one
  * opens it; its ⋯ asks the app for Open, Share or Remove.
  */
-import { mergeAttributes, Node } from '@tiptap/core';
+import { Extension, mergeAttributes, Node } from '@tiptap/core';
 import type { Editor } from '@tiptap/core';
 import { Fragment, Slice } from '@tiptap/pm/model';
 import type { Node as PMNode } from '@tiptap/pm/model';
@@ -340,4 +340,50 @@ export function updateAttachmentAttrs(editor: Editor, id: string, attrs: Partial
   const tr = editor.state.tr;
   for (const { pos, node } of at) tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...attrs });
   editor.view.dispatch(tr);
+}
+
+// ── Text made from a voice note ──────────────────────────────────────────────
+
+/**
+ * Text made from a voice note sits right under its card: a small heading and plain paragraphs,
+ * each marked with the voice note's id (`data-of`). The heading folds just that text (extras.ts),
+ * and making the text again replaces it. New lines typed inside it carry the mark along.
+ */
+export const VoiceTextMark = Extension.create({
+  name: 'voiceTextOf',
+  addGlobalAttributes() {
+    return [
+      {
+        types: ['paragraph', 'heading'],
+        attributes: {
+          of: {
+            default: null,
+            keepOnSplit: true,
+            parseHTML: (el: HTMLElement) => el.getAttribute('data-of'),
+            renderHTML: (attrs: Record<string, unknown>) => (attrs.of ? { 'data-of': String(attrs.of) } : {}),
+          },
+        },
+      },
+    ];
+  },
+});
+
+/** Puts (or replaces) a voice note's text under its card. False when the card isn't in the note. */
+export function setVoiceText(editor: Editor, id: string, title: string, paragraphs: string[]): boolean {
+  const at = positionsOf(editor, id)[0];
+  if (!at) return false;
+  const { state } = editor;
+  const { schema } = state;
+  const from = at.pos + at.node.nodeSize;
+  const $from = state.doc.resolve(from);
+  const parent = $from.parent;
+  let to = from;
+  for (let i = $from.index(); i < parent.childCount && parent.child(i).attrs.of === id; i++) to += parent.child(i).nodeSize;
+  const heading = schema.nodes.heading.create({ level: 3, of: id }, schema.text(title));
+  const paras = (paragraphs.length ? paragraphs : ['']).map((p) =>
+    schema.nodes.paragraph.create({ of: id }, p ? schema.text(p) : null)
+  );
+  const tr = state.tr.replaceWith(from, to, [heading, ...paras]);
+  editor.view.dispatch(tr.scrollIntoView());
+  return true;
 }

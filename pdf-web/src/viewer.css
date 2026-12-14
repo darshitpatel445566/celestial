@@ -151,3 +151,12 @@ body {
   pointer-events: auto;
   z-index: 3;
 }
+
+/* PDF.js focuses the highlight layer after a change: no focus frame around the page. */
+.annotationEditorLayer:focus,
+.annotationEditorLayer:focus-visible,
+.page:focus,
+#viewerContainer:focus,
+#viewer:focus {
+  outline: none;
+}

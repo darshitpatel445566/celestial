@@ -224,6 +224,7 @@ function NoteEditing({
   const att = useNoteAttachments({
     noteId: id,
     editor,
+    ready: state.isReady && !readOnly,
     blur: done,
     latestHtml: () => latest.current?.html ?? initial.html,
     onFlowEnd: (added) => {
