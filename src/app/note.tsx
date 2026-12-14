@@ -1,7 +1,7 @@
 import { RichText, useBridgeState, useEditorBridge } from '@10play/tentap-editor';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, BackHandler, Keyboard, Platform, Pressable, Share, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, AppState, BackHandler, Keyboard, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { minutesOf, ymd } from '../lib/dates';
@@ -52,6 +52,7 @@ import {
 } from '../notes/sql';
 import { changeNotes, notesChanged, notesDb, useNotesQuery } from '../notes/store';
 import { useNoteAttachments } from '../notes/useNoteAttachments';
+import { FindBar } from '../ui/FindBar';
 import { Icon } from '../ui/Icon';
 import { PopupMenu, useAnchor } from '../ui/popups';
 import {
@@ -223,6 +224,7 @@ function NoteEditing({
   const att = useNoteAttachments({
     noteId: id,
     editor,
+    ready: state.isReady && !readOnly,
     blur: done,
     latestHtml: () => latest.current?.html ?? initial.html,
     onFlowEnd: (added) => {
@@ -823,71 +825,6 @@ function Loading() {
   return <View style={[s.root, { paddingTop: insets.top }]} />;
 }
 
-/** Find in note: the words, how many there are and which is shown, next and previous, Done. */
-function FindBar({
-  query,
-  found,
-  autoFocus,
-  onChange,
-  onStep,
-  onClose,
-}: {
-  query: string;
-  found: { count: number; index: number };
-  autoFocus: boolean;
-  onChange: (q: string) => void;
-  onStep: (dir: 1 | -1) => void;
-  onClose: () => void;
-}) {
-  const none = !found.count;
-  return (
-    <View style={s.findBar}>
-      <View style={s.findBox}>
-        <Icon name="magnify" size={20} c={color.ink2} />
-        <TextInput
-          value={query}
-          onChangeText={onChange}
-          placeholder="Find in note"
-          placeholderTextColor={color.ink2}
-          style={s.findInput}
-          autoFocus={autoFocus}
-          autoCorrect={false}
-          returnKeyType="search"
-          onSubmitEditing={() => onStep(1)}
-          blurOnSubmit={false}
-          accessibilityLabel="Find in note"
-        />
-        <T v="foot" c={color.ink2} tabular>
-          {query.trim() ? (none ? 'None' : `${found.index + 1} of ${found.count}`) : ''}
-        </T>
-      </View>
-      <Pressable
-        onPress={() => onStep(-1)}
-        disabled={none}
-        style={s.findBtn}
-        hitSlop={4}
-        accessibilityRole="button"
-        accessibilityLabel="Previous match">
-        <Icon name="chevron-up" size={26} c={none ? color.ink3 : color.ink} />
-      </Pressable>
-      <Pressable
-        onPress={() => onStep(1)}
-        disabled={none}
-        style={s.findBtn}
-        hitSlop={4}
-        accessibilityRole="button"
-        accessibilityLabel="Next match">
-        <Icon name="chevron-down" size={26} c={none ? color.ink3 : color.ink} />
-      </Pressable>
-      <Pressable onPress={onClose} style={s.findDone} hitSlop={6} accessibilityRole="button">
-        <T v="headline" c={GOLD_TEXT}>
-          Done
-        </T>
-      </Pressable>
-    </View>
-  );
-}
-
 function Missing({ from }: { from: string }) {
   const insets = useSafeAreaInsets();
   return (
@@ -906,20 +843,6 @@ function Missing({ from }: { from: string }) {
 }
 
 const s = StyleSheet.create({
-  findBar: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingLeft: SIDE, paddingRight: 8, paddingBottom: 6 },
-  findBox: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    height: 40,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    backgroundColor: color.fill,
-  },
-  findInput: { flex: 1, minWidth: 0, fontFamily: font.regular, fontSize: 16, color: color.ink, paddingVertical: 0 },
-  findBtn: { width: 38, height: 40, alignItems: 'center', justifyContent: 'center' },
-  findDone: { height: 40, justifyContent: 'center', paddingHorizontal: 6 },
   root: { flex: 1, backgroundColor: color.bg },
   flex: { flex: 1 },
   header: {

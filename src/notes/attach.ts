@@ -123,7 +123,7 @@ export async function shareAttachment(a: Attachment): Promise<void> {
   await Sharing.shareAsync(namedCopy(a).uri, { mimeType: a.mime, dialogTitle: outName(a) });
 }
 
-/** Opens it in the phone's app for that kind of file (PDFs until Celestial has its own viewer). */
+/** Opens it in the phone's app for that kind of file. */
 export async function openInPhoneApp(a: Attachment): Promise<void> {
   const f = fileOf(a);
   if (!f.exists) throw new Problem('This file isn’t on this phone any more.');

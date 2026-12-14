@@ -23,6 +23,7 @@ import { appStorage } from '../lib/storage';
 import { useUi } from '../lib/store';
 import { sizeText } from '../notes/AttachmentUi';
 import { KEEP_ORIGINALS_KEY, keepOriginals } from '../notes/files';
+import { scanWordsOn, scanWordsSpace, setScanWordsOn } from '../notes/pdf/scanWords';
 import { Button, Divider, Sheet, Switch } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { T } from '../ui/Text';
@@ -59,6 +60,18 @@ export default function Setup() {
   const showToast = useUi((s) => s.showToast);
   const problems = useProblems();
   const [keepOriginal, setKeepOriginal] = useState(keepOriginals);
+  const [scanWords, setScanWords] = useState(scanWordsOn);
+  // The space the read words take inside scans now.
+  const [wordsSpace, setWordsSpace] = useState<{ bytes: number; scans: number } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    scanWordsSpace()
+      .then((x) => alive && setWordsSpace(x))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [scanWords]);
   // Backing up: what is happening while the file is made, then the file waiting for Share or Save.
   const [backing, setBacking] = useState<string | null>(null);
   const [made, setMade] = useState<File | null>(null);
@@ -327,6 +340,30 @@ export default function Setup() {
             onChange={(v) => {
               appStorage.setItem(KEEP_ORIGINALS_KEY, v ? '1' : '0');
               setKeepOriginal(v);
+            }}
+          />
+        </View>
+        <View style={s.switchRow}>
+          <View style={s.flex}>
+            <T v="body">Put read words into scanned PDFs</T>
+            <T v="foot" c={color.ink2}>
+              {scanWords
+                ? `A scan’s words can then be selected, highlighted and searched in the PDF, here and in other apps. ${
+                    wordsSpace?.scans
+                      ? `Uses ${sizeText(wordsSpace.bytes)} in ${wordsSpace.scans} scan${wordsSpace.scans === 1 ? '' : 's'}.`
+                      : 'Uses no space yet.'
+                  }`
+                : `Scans keep only their pictures; Celestial’s search still finds their words.${
+                    wordsSpace?.scans ? ` Taking the words out of ${wordsSpace.scans} scan${wordsSpace.scans === 1 ? '' : 's'}…` : ''
+                  }`}
+            </T>
+          </View>
+          <Switch
+            value={scanWords}
+            label="Put read words into scanned PDFs"
+            onChange={(v) => {
+              setScanWordsOn(v);
+              setScanWords(v);
             }}
           />
         </View>

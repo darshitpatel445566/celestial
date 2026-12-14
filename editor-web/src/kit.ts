@@ -29,6 +29,8 @@ import { FoldHeading, foldPlugin, selectionMenuPlugin, tagPlugin, tagsIn } from 
 import {
   attachmentLine,
   attachmentNode,
+  setVoiceText,
+  VoiceTextMark,
   attachmentTapPlugin,
   insertAttachments,
   removeAttachment,
@@ -642,6 +644,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       Strike,
       Highlight,
       attachmentNode(post),
+      VoiceTextMark,
       HardBreak,
       ListItem,
       NoteBulletList,
@@ -911,6 +914,9 @@ function run(editor: Editor, command: CelCommand) {
       return;
     case 'attUpdate':
       updateAttachmentAttrs(editor, command.id, command.attrs);
+      return;
+    case 'voiceText':
+      setVoiceText(editor, command.id, command.title, command.paragraphs);
       return;
     case 'find':
       find(editor, command.query, post);

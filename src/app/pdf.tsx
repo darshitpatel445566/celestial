@@ -144,15 +144,11 @@ export default function ScanToPdf() {
     }
   };
 
-  const open = async () => {
+  /** Opens it in Celestial's PDF viewer (highlights made there go into this PDF). */
+  const open = () => {
     const src = pdfFile();
     if (!src) return;
-    try {
-      await src.preview({ mimeType: 'application/pdf' });
-    } catch (e) {
-      logProblem('Opening a PDF', e);
-      setProblem(`No app on this phone opens PDFs: ${why(e)}`);
-    }
+    router.push({ pathname: '/pdfview', params: { uri: src.uri, name: `${fileName(name)}.pdf`, from: 'Scan to PDF' } });
   };
 
   const pages = scan?.pages ?? [];

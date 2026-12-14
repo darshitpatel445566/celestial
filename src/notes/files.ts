@@ -196,6 +196,32 @@ export async function addVoice(noteId: string, uri: string, durationMs: number, 
   return a;
 }
 
+/** Audio from another app (a WhatsApp voice message, an mp3): kept as a voice note. */
+export async function addAudio(
+  noteId: string,
+  shared: { uri: string; name: string; mime: string; durationMs?: number | null }
+): Promise<Attachment> {
+  const id = newAttachmentId();
+  const ext = extOf(shared.name, extOf(shared.uri, 'm4a'));
+  const target = new File(dir(), `${id}.${ext}`);
+  await new File(shared.uri).copy(target);
+  const a: Attachment = {
+    id,
+    noteId,
+    kind: 'voice',
+    name: baseName(shared.name) || `Voice note ${stamp()}`,
+    mime: shared.mime.startsWith('audio/') || shared.mime === 'application/ogg' ? shared.mime : 'audio/mp4',
+    ext,
+    size: target.size ?? 0,
+    duration: shared.durationMs ? Math.round(shared.durationMs) : null,
+    text: '',
+    readState: '',
+    createdAt: Date.now(),
+  };
+  await save(a);
+  return a;
+}
+
 /** The picture a note shows for a photo, as a data address the note's page can draw. */
 export async function photoDataUrl(id: string): Promise<string | null> {
   try {
@@ -305,7 +331,8 @@ export async function sweepFiles(): Promise<void> {
       if (!(item instanceof File)) continue;
       const id = item.name.split('.')[0];
       const old = Date.now() - (item.creationTime ?? item.modificationTime ?? Date.now()) > 10 * 60_000;
-      if (!known.has(id) && old) deleteQuietly(item);
+      // Files of attachments that are gone, and half-written replacements (`<id>.pdf.new`).
+      if ((!known.has(id) || item.name.endsWith('.new')) && old) deleteQuietly(item);
     }
   } catch (e) {
     logProblem('Tidying notes’ files', e);
@@ -314,16 +341,29 @@ export async function sweepFiles(): Promise<void> {
 
 // ── Reading words in scans and photos ──────────────────────────────────────────
 
-/** Words and where they are, per page (boxes as fractions of the page), for search and PDFs. */
-export type PageWords = { lines: { t: string; b: [number, number, number, number] }[] };
+type Frac = [number, number, number, number];
+
+/**
+ * The words read on one page: lines (and their words) with boxes as fractions of the picture
+ * (left, top, right, bottom). Saved in `<id>.words.json` for scans: the words are written into
+ * the PDF from it (pdf/scanWords.tsx).
+ */
+export type PageWords = { lines: { t: string; b: Frac; w?: { t: string; b: Frac }[] }[] };
 
 function normalise(o: OcrResult): PageWords {
   const turned = o.rotation === 90 || o.rotation === 270;
   const w = (turned ? o.height : o.width) || 1;
   const h = (turned ? o.width : o.height) || 1;
+  const frac = (b: number[]): Frac => [b[0] / w, b[1] / h, b[2] / w, b[3] / h];
   return {
-    lines: o.lines.map((l) => ({ t: l.t, b: [l.b[0] / w, l.b[1] / h, l.b[2] / w, l.b[3] / h] })),
+    lines: o.lines.map((l) => ({ t: l.t, b: frac(l.b), w: l.w?.map((x) => ({ t: x.t, b: frac(x.b) })) })),
   };
+}
+
+// A scan's words were read and saved: they can go into its PDF (pdf/scanWords.tsx listens).
+let scanRead: (() => void) | null = null;
+export function onScanRead(fn: () => void): void {
+  scanRead = fn;
 }
 
 /** English first; Hindi lines are added from the Hindi reader. */
@@ -350,21 +390,22 @@ async function readWaiting(): Promise<void> {
   const waiting = (await listAttachments(db)).filter((a) => a.readState === 'waiting');
   for (const a of waiting) {
     try {
-      const pages: PageWords[] = [];
+      // One entry per page, in order (null: that page's picture is missing).
+      const pages: (PageWords | null)[] = [];
       if (a.kind === 'photo') {
         const f = fileOf(a);
         if (f.exists) pages.push(await readPicture(f.uri));
       } else {
         for (let p = 1; p <= (a.pages ?? 0); p++) {
           const f = pageOf(a.id, p);
-          if (f.exists) pages.push(await readPicture(f.uri));
+          pages.push(f.exists ? await readPicture(f.uri) : null);
         }
       }
       const text = pages
-        .map((pg) => pg.lines.map((l) => l.t).join('\n'))
+        .map((pg) => (pg ? pg.lines.map((l) => l.t).join('\n') : ''))
         .join('\n\n')
         .trim();
-      if (a.kind === 'pdf' && pages.length) {
+      if (a.kind === 'pdf' && pages.some(Boolean)) {
         const wf = wordsOf(a.id);
         wf.create({ overwrite: true });
         await wf.write(JSON.stringify({ pages }));
@@ -372,6 +413,7 @@ async function readWaiting(): Promise<void> {
       await changeNotes((d) => updateAttachment(d, a.id, { text, readState: 'done' }));
       // The page pictures were only kept for reading.
       if (a.kind === 'pdf') for (let p = 1; p <= (a.pages ?? 0); p++) deleteQuietly(pageOf(a.id, p));
+      if (a.kind === 'pdf') scanRead?.();
     } catch (e) {
       if ((e as { code?: string }).code === 'ERR_OCR_UNAVAILABLE') {
         // Google Play services is still fetching the reader: try again in a few minutes.

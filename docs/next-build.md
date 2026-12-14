@@ -506,3 +506,41 @@ after it, tap to read or edit. PDF highlights come with Stage 4's PDF viewer, sa
   `backup.json` (the same text as before) + `files/<id>.<ext>`. Back up → Share or Save to phone
   (folder chosen once, shared with Scan to PDF; `src/lib/phoneFolder.ts`). Restore → Choose backup
   file (.zip, or an older text backup) or paste; notes' files come back with it.
+
+## Stage 4c: PDF viewer, words in scans, Share to Celestial, Make text — built 14 Dec (APK, build 29)
+Agreed 14 Dec: one APK with all of it, then one test pass.
+- PDF viewer in Celestial (`/pdfview`, PDF.js 6.5 in a web view; page source `pdf-web/`, built into
+  `src/notes/pdf/pdfViewerHtml.js`). Opens from a PDF card (the ⋯ sheet also has "Open in another
+  app") and from Scan to PDF's Open. Top bar: back, name, page chip (tap: all pages as a grid, tap
+  one to go there), Find (shared Find bar: count, next/previous, Hindi too), ⋯ (Read aloud from this
+  page, Find words, Pages, Share, Save to phone, Open in another app). Pinch to zoom, links open in
+  the browser. Back closes the grid or Find first.
+- Highlights: select words → our menu (Android's text bar hidden): five colour dots (yellow, green,
+  blue, pink, purple), Note, Copy, Read aloud. Tap a highlight → its colour dots (current marked),
+  Note / Read note, Remove. A note on a highlight shows a small mark; tap the mark to read or edit
+  it (the same note sheet as in notes). Saved inside the PDF itself (standard Highlight with its
+  note, so other PDF apps show them) 1.5 s after each change and before leaving; the file is
+  checked to reopen with every page before it replaces the old one. The note's search finds the
+  highlighted words and their notes; Search → Has → Highlight includes notes whose PDFs have
+  highlights; the ⋯ sheet says how many.
+- Read aloud from a page or a selection: the same reading bar; the words being said are marked on
+  the page and followed; the bar's title brings you back to the PDF.
+- Scans get their read words written into the PDF as invisible text over the picture (English and
+  Hindi, Noto Sans Devanagari, letters kept in typing order so copying gives the same words), so
+  the words can be selected, highlighted, found and searched — here and in other apps. Done in the
+  background by a hidden tools page (`pdf-web/src/scanWords.ts`, pdf-lib) after the words are
+  read, at start for older scans, and right before a fresh scan opens in the viewer. About 5 KB a
+  scan. Settings → Notes → "Put read words into scanned PDFs" (on; shows the space used); off takes
+  them out again (to within a few bytes of the original). Database version 5: attachments get
+  `marks` (a PDF's highlights) and `words_added` (bytes the words added).
+- Share to Celestial / Open with Celestial (`modules/celestial-share`, intent filters in app.json):
+  PDFs, photos, voice messages and other audio, text and links → a new note in Inbox, which opens.
+  Files are copied in at once (content:// only, up to 300 MB each); a link's page title becomes the
+  note's title; shared audio becomes a voice note card.
+- Make text (voice card ⋯ → Make text): the recording is turned into 16 kHz mono WAV
+  (`modules/celestial-audio`, any audio the phone plays) and read by the phone's speech recognition
+  from the file (Android 13+; on the phone when the language is downloaded, else online), in the
+  Dictate language (Hindi in Roman letters). The words go right under the card: a small heading
+  "Text" (folds just this text, open by default) and plain paragraphs (`data-of` marks them; new
+  lines typed inside belong to it; making it again replaces it). Keeps going if the note is closed;
+  the text goes in when it next opens. A pill shows "Making text… 40%".

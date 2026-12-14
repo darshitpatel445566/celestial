@@ -156,6 +156,15 @@ html.font-mono .page {
   margin-top: 0 !important;
 }
 
+/* A voice note's text: a quiet heading close under the card, then plain paragraphs. */
+.ProseMirror h3[data-of] {
+  margin: 6px 0 2px;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--ink2, #6b6982);
+}
+
 .ProseMirror strong {
   font-weight: 600;
 }

@@ -34,7 +34,7 @@ type Section = { pos: number; node: PMNode; level: number; end: number; hasBody:
 
 /**
  * Every top-level heading with the range it owns: down to the next heading of the same size or
- * bigger. `end` is where that range stops.
+ * bigger (a voice note's text heading: down to the end of that text). `end` is where it stops.
  */
 function sections(doc: PMNode): Section[] {
   const tops: { pos: number; node: PMNode }[] = [];
@@ -43,10 +43,12 @@ function sections(doc: PMNode): Section[] {
   tops.forEach((t, i) => {
     if (t.node.type.name !== 'heading') return;
     const level = t.node.attrs.level as number;
+    // A voice note's text heading owns just that text; it never ends another heading's part.
+    const of = t.node.attrs.of as string | null;
     let j = i + 1;
     while (j < tops.length) {
       const n = tops[j].node;
-      if (n.type.name === 'heading' && (n.attrs.level as number) <= level) break;
+      if (of ? n.attrs.of !== of : n.type.name === 'heading' && !n.attrs.of && (n.attrs.level as number) <= level) break;
       j++;
     }
     const end = j < tops.length ? tops[j].pos : doc.content.size;

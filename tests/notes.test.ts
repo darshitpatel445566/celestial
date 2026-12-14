@@ -352,6 +352,53 @@ async function main() {
     assert.deepEqual((await listAttachments(db, 'n')).map((a) => a.id), ['v1']);
   });
 
+  await test('PDF highlights: searched, counted for Has highlight, kept in backups; scan words size kept', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    const html = '<p>Reading</p><div data-att="b1" data-kind="pdf"></div>';
+    await createNote(db, { id: 'r', folderId: INBOX_ID, font: 'sans', title: 'Book', html, text: 'Reading', checks: 0, checked: 0 }, NOW);
+    await createNote(db, { id: 'q', folderId: INBOX_ID, font: 'sans', title: 'Other', html: '<p>y</p>', text: 'y', checks: 0, checked: 0 }, NOW);
+    const base = { mime: 'application/pdf', size: 10, text: '', readState: '' as const, createdAt: NOW, ext: 'pdf', kind: 'pdf' as const };
+    await addAttachment(db, { ...base, id: 'b1', noteId: 'r', name: 'Seneca.pdf', pages: 3 });
+    // A PDF the note no longer shows doesn't make it a note with highlights.
+    await addAttachment(db, { ...base, id: 'b2', noteId: 'q', name: 'Old.pdf', marks: [{ page: 1, text: 'gone', note: '', color: 'yellow' }] });
+    const ids = async (o: Parameters<typeof searchNotes>[1]) => (await searchNotes(db, o)).map((h) => h.id);
+    assert.deepEqual(await ids({ query: '', has: ['highlight'] }), []);
+    await updateAttachment(db, 'b1', { marks: [{ page: 2, text: 'discipline be learned', note: 'Stoic habit', color: 'green' }] });
+    assert.deepEqual(await ids({ query: 'stoic' }), ['r']);
+    assert.deepEqual(await ids({ query: 'discipline' }), ['r']);
+    assert.deepEqual(await ids({ query: '', has: ['highlight'] }), ['r']);
+    assert.equal((await getAttachment(db, 'b1'))?.marks?.[0]?.color, 'green');
+    assert.equal((await getAttachment(db, 'b1'))?.wordsAdded, null);
+    await updateAttachment(db, 'b1', { wordsAdded: 5120 });
+    assert.equal((await getAttachment(db, 'b1'))?.wordsAdded, 5120);
+    const backup = await exportAll(db);
+    const db2 = nodeDb();
+    await migrate(db2, NOW);
+    await importAll(db2, backup);
+    assert.deepEqual((await searchNotes(db2, { query: 'stoic' })).map((h) => h.id), ['r']);
+    assert.equal((await getAttachment(db2, 'b1'))?.wordsAdded, 5120);
+    // Removing the last highlight: no longer a note with highlights.
+    await updateAttachment(db, 'b1', { marks: [] });
+    assert.deepEqual(await ids({ query: '', has: ['highlight'] }), []);
+    assert.deepEqual(await ids({ query: 'stoic' }), []);
+  });
+
+  await test('database version 4 → 5 adds the PDF columns and keeps attachments', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    await createNote(db, { id: 'n', folderId: INBOX_ID, font: 'sans', title: 'T', html: '<div data-att="a1"></div>', text: '', checks: 0, checked: 0 }, NOW);
+    await db.exec("INSERT INTO attachments (id, note_id, kind, name, created_at) VALUES ('a1', 'n', 'pdf', 'Scan.pdf', 1)");
+    await db.exec('ALTER TABLE attachments DROP COLUMN marks');
+    await db.exec('ALTER TABLE attachments DROP COLUMN words_added');
+    await db.exec('PRAGMA user_version = 4');
+    await migrate(db, NOW);
+    const a = await getAttachment(db, 'a1');
+    assert.equal(a?.name, 'Scan.pdf');
+    assert.deepEqual(a?.marks, []);
+    assert.equal(a?.wordsAdded, null);
+  });
+
   await test('organise: favourite folders keep the order they were added in; Inbox is never one', async () => {
     const db = nodeDb();
     await migrate(db, NOW);

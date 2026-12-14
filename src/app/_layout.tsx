@@ -10,6 +10,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { addPendingListener, addRingListener, getRingState, syncSchedule, takePendingActions } from '../lib/engine';
 import { installProblemHandlers, logProblem } from '../lib/problems';
 import { ensureViews, readWordsSoon, sweepFiles } from '../notes/files';
+import { ScanWordsHost, scanWordsSoon } from '../notes/pdf/scanWords';
+import { listenForShares } from '../notes/shareIn';
 import { useStore, useUi } from '../lib/store';
 import { QuickNoteHost } from '../notes/QuickNote';
 import { SidePanelEdge, SidePanelHost } from '../notes/SidePanel';
@@ -84,16 +86,32 @@ export default function RootLayout() {
   }, []);
 
   // A few seconds after start: files of erased notes go, photos from a restore get their shown
-  // copy, and scans and photos still waiting have their words read for search.
+  // copy, scans and photos still waiting have their words read for search, and scans whose words
+  // are read get them written in (or taken out, if turned off in Settings).
   useEffect(() => {
     if (Platform.OS === 'web') return;
     const id = setTimeout(() => {
       sweepFiles()
         .then(ensureViews)
         .then(readWordsSoon)
+        .then(scanWordsSoon)
         .catch((e) => logProblem('Tidying notes’ files at start', e));
     }, 5000);
     return () => clearTimeout(id);
+  }, []);
+
+  // Share to Celestial / Open with Celestial: what it was opened with, and what comes in while it
+  // is open, goes into a new note (a moment after start, once the screens can be opened).
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    let stop = () => {};
+    const t = setTimeout(() => {
+      stop = listenForShares();
+    }, 600);
+    return () => {
+      clearTimeout(t);
+      stop();
+    };
   }, []);
 
   // Quietly download a newer version; never while an alarm is ringing.
@@ -129,17 +147,20 @@ export default function RootLayout() {
         <Stack.Screen name="lab/phone" />
         <Stack.Screen name="pdf" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="photo" options={{ animation: 'fade' }} />
+        <Stack.Screen name="pdfview" />
         <Stack.Screen name="ring" options={{ gestureEnabled: false, animation: 'fade' }} />
       </Stack>
       {/* Over every screen: the strip that opens the Notes side panel from the left edge, the quick
           note card (once Notes was opened), the search sheet, Read aloud's controls, the Ask AI
-          sheet, the side panel itself, toasts. */}
+          sheet, the side panel itself, the hidden PDF tools page (only while scans get their
+          read words), toasts. */}
       <SidePanelEdge />
       <QuickNoteHost />
       <WebSearchHost />
       <ReadAloudHost />
       <AskAiHost />
       <SidePanelHost />
+      <ScanWordsHost />
       <Toast />
     </GestureHandlerRootView>
   );
