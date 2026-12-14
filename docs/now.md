@@ -17,6 +17,29 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
   it already contains 4b (attachments). Waiting for his check (test list in the 4b message). Job logs are readable
   with `gh api repos/.../actions/jobs/<id>/logs`; artifacts are NOT (blob host blocked).
 
+## 14 Dec ~22:10: his check of 33/34 ("everything's working great") + plan agreed for Update 35/36
+Fixes (Update 35, with templates):
+1. Dragging a selection handle to an edge scrolls (PDF both ways when zoomed; notes; web pages),
+   faster nearer the edge (only selection changes are visible to pages: keeps going on finger
+   jitter; stops ~0.45 s after the last change).
+2. Tap rule everywhere (notes, PDF, web): tap ON the selected words → menu (if not showing); tap
+   elsewhere → selection goes. Menu waits until a handle stops moving.
+3. PDF pinch-zoom keeps the selection (saved before, put back after the text layer redraws).
+4. Done mode: keyboard decides — keyboard down: links / source lines / boxes open, never edit;
+   keyboard up: cursor. (Cause: focus comes back to the note's text after the browser.)
+5. Look up sheet gets the same menu (highlight, Note, Add to note…). Add to note goes where that
+   screen's quotes go: from a note → under the line looked up (HIS ANSWER); PDF → under its card;
+   browser → its note.
+6. Web highlights get notes like PDFs; PDF and web menus the same: colours / Note · Copy · Look up
+   / Add to note · Share (+ Read aloud in PDFs); highlight: colours / Note · Remove / Add to note.
+Templates (Update 35): Templates folder (ordinary notes; starters Meeting, Call log, Daily review,
+Book notes); whole note: BOTH chips on a new empty note AND a "From template" row in the + menu
+(HIS ANSWER); section: note's + → Template → template's headings → at the cursor; {date} {time}
+{day} filled in; note ⋯ → Save as template.
+Linking (Update 36): note's + → Link to a note (search + recent; sections) → chip "Note › Section"
+(current title; keyboard down → opens at the section, unfolded; deleted → grey); "Linked from" at
+the bottom (HIS ANSWER: yes). Later: [[ typing, a map.
+
 ## 14 Dec ~19:30: Update 34 published (1762995, run 49291708273, runtime f00ac6391f15 = build 30) = Round B part 2 (Celestial's browser) — see next-build.md
 - Checks: tsc, eslint, all tests (notes 29 …), page tests 1–18, viewer t1–t4, browser page test
   /tmp/web/t1.py, Android bundle exports.
