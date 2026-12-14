@@ -17,7 +17,7 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
   it already contains 4b (attachments). Waiting for his check (test list in the 4b message). Job logs are readable
   with `gh api repos/.../actions/jobs/<id>/logs`; artifacts are NOT (blob host blocked).
 
-## 14 Dec ~16:40: Round A built and pushed (quick update on build 30); waiting for his test
+## 14 Dec ~16:40: Round A = Update 31 (quick update on build 30, commit f57bba4, run 49270253070); waiting for his test
 - All 8 items done (see next-build.md "Round A"). Checks: tsc, eslint, all tests/*.test.ts (notes
   27, roman 5 …), editor page tests /tmp/harness test1–15 (test15 = end line + photo card), web
   preview screenshots of Notes home / folder / + menu / new alarm (/tmp/ra/*.png).
