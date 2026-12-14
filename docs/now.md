@@ -61,7 +61,8 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
       Devanagari, unbundled) and `expo-image-manipulator` (shrink photos), plus a lab test
       "Read words in a picture". Pushed 13 Dec ~17:15 IST; verify in the APK that
       `com.google.mlkit.vision.text` classes and `TextRegistrar`-like registrars keep <init>.
-   b. [x] Attachments core (quick update on build 26). Done, not committed yet: database v4 +
+   b. [x] Attachments core (in build 28). 14 Dec 10:15: Darshit: "Everything is working as it
+      should be." (build 28 + 4b checked). Done, not committed yet: database v4 +
       functions + test (`sql.ts`, notes tests 24 pass), `src/notes/files.ts` (storage, shrinking,
       text-recognition queue), page node + CSS (`editor-web/src/attachments.ts`, page test
       `/tmp/harness/test12.py` ALL OK; caret goes after them; on an empty line they stack above it).
