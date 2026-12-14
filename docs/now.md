@@ -17,7 +17,7 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
   it already contains 4b (attachments). Waiting for his check (test list in the 4b message). Job logs are readable
   with `gh api repos/.../actions/jobs/<id>/logs`; artifacts are NOT (blob host blocked).
 
-## 14 Dec ~19:30: Update 34 = Round B part 2 (Celestial's browser) — see next-build.md
+## 14 Dec ~19:30: Update 34 published (1762995, run 49291708273, runtime f00ac6391f15 = build 30) = Round B part 2 (Celestial's browser) — see next-build.md
 - Checks: tsc, eslint, all tests (notes 29 …), page tests 1–18, viewer t1–t4, browser page test
   /tmp/web/t1.py, Android bundle exports.
 - Not testable here: the real phone WebView (native selection handles + celNativeMenu with
