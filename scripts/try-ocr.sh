@@ -21,7 +21,7 @@ sleep 4
 adb shell "content query --uri content://media/external/file --projection _id:_data --where \"_data LIKE '%ocr-test.png'\"" | tee out/query.txt
 ID=$(sed -n 's/.*_id=\([0-9]\+\).*/\1/p' out/query.txt | head -1)
 echo "media id: $ID"
-adb shell "am start -W -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM content://media/external/file/$ID --grant-read-uri-permission -n $PKG/.MainActivity"
+adb shell "am start -W -a android.intent.action.VIEW -d content://media/external/file/$ID -t image/png --grant-read-uri-permission -n $PKG/.MainActivity"
 sleep 12
 screen 1-photo-note
 for wait in 60 200; do
