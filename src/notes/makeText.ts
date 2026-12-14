@@ -25,7 +25,6 @@ import { explain, MIX_KEY, type Lang } from './DictateBar';
 import { fileOf } from './files';
 import type { Attachment } from './sql';
 
-export const TEXT_TITLE = 'Text from voice note';
 
 type Job = { attId: string; noteId: string; status: string };
 const useJob = create<{ job: Job | null }>(() => ({ job: null }));
@@ -202,6 +201,10 @@ function listen(wav: string, lang: Lang, local: boolean, mixing: boolean, durati
 /** English, or Hinglish (Hindi with English words, in Roman letters). */
 export type TextLanguage = 'english' | 'hinglish';
 
+/** The heading over text made from a voice note says which language it was made in. */
+export const textTitle = (language: TextLanguage) =>
+  `Text from voice note (${language === 'hinglish' ? 'Hinglish' : 'English'})`;
+
 /** Makes the text for a voice note and puts it under its card. Throws a Problem to show. */
 export async function makeText(a: Attachment, language: TextLanguage = 'english'): Promise<void> {
   if (Platform.OS !== 'android' || Number(Platform.Version) < 33) {
@@ -237,7 +240,7 @@ export async function makeText(a: Attachment, language: TextLanguage = 'english'
     }
     const paragraphs = paragraphsOf(heard.pieces, lang === 'hi-IN');
     if (!paragraphs.length) throw new Problem('No words were heard in this recording.');
-    deliver(a.noteId, { attId: a.id, title: TEXT_TITLE, paragraphs });
+    deliver(a.noteId, { attId: a.id, title: textTitle(language), paragraphs });
   } catch (e) {
     if (!(e instanceof Problem)) logProblem('Making text from a voice note', e);
     throw e;

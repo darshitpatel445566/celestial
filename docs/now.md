@@ -17,6 +17,17 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
   it already contains 4b (attachments). Waiting for his check (test list in the 4b message). Job logs are readable
   with `gh api repos/.../actions/jobs/<id>/logs`; artifacts are NOT (blob host blocked).
 
+## 14 Dec ~17:30: Update 32 (his check of Update 31) — see next-build.md "His check of Update 31"
+- His report (16:48): 22× "[write] Cannot convert 'undefined'" = PDF pieces bug (fixed, 95%).
+  Make text: his choice "Never replace, add a new block" (done). Selection: tap clears, menu off
+  the handles, hidden while dragging (done, test16 ALL OK).
+- Waiting on him for "No words found": Read words in a picture result + where he saw it + Read
+  its words again. Scans DO get words (the pieces error needs added > 0), so suspect photos or Search.
+- Left handle at the screen edge sits in Android's back-swipe zone; a real fix needs native
+  `setSystemGestureExclusionRects` (APK) — only if he still finds it hard.
+- Hinglish quality: hi-IN recognizer + romanizing English words is weak by design ("phor da
+  thingsa"); a better approach (e.g. en-IN for mixed speech, or both + pick) is a later job.
+
 ## 14 Dec ~16:40: Round A = Update 31 (quick update on build 30, commit f57bba4, run 49270253070); waiting for his test
 - All 8 items done (see next-build.md "Round A"). Checks: tsc, eslint, all tests/*.test.ts (notes
   27, roman 5 …), editor page tests /tmp/harness test1–15 (test15 = end line + photo card), web

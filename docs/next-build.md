@@ -570,3 +570,25 @@ Agreed 14 Dec: one APK with all of it, then one test pass.
   list, falls back to the full photo, then a tile).
 - Photo ⋯ → "Show as small card" / "Show as photo" (the card shows the picture small with its name
   and size; saved in the note as `data-display="card"`, not counted as an edit).
+
+## His check of Update 31 — built 14 Dec (quick update 32 on build 30)
+- PDFs coming back from the PDF pages in more than one piece (over ~1.2 MB) were written with a
+  piece missing ("[write] Cannot convert 'undefined' to a Kotlin type", 22 times in his report):
+  `Pieces` used `every()`, which skips the empty slots of `new Array(n)`, so one piece of three
+  looked like all of them. Now pieces are counted (`src/notes/pdf/pieces.ts`, tests/pieces.test.ts)
+  and `writeOver` refuses a missing piece before writing. Fixes putting read words into bigger
+  scans and saving highlights in PDFs over 1.2 MB. That error only happens after words WERE read,
+  so the reader works on his phone, at least for scans.
+- Make text never replaces: every Make text adds a new heading + text after the voice note's
+  earlier text; the heading says the language ("Text from voice note (English)" / "(Hinglish)";
+  `textTitle` in makeText.ts). Each heading folds only its own text. (His choice, 14 Dec: "Never
+  replace, add a new block".)
+- Selection (editor-web extras.ts + menuPlace.ts): a quick tap while words are selected clears them
+  and puts the caret where the finger was (Android keeps words selected on a tap and only toggles
+  its bar; no Paste bar pops up from that tap). The menu never covers the first/last line of the
+  words or the 38 px under them (the handles): above, else below under the handle, else top or
+  bottom of the screen, else the gap between the handles. Selection changes with no finger on the
+  page (a handle being dragged) keep the menu hidden until they settle (600 ms; 220 ms after a
+  touch). Page test /tmp/harness/test16.py.
+- Still open: "No words found". Asked him for Try phone features → Read words in a picture, and
+  where he saw it (photo ⋯, scan ⋯ or Search) + Read its words again on that item.

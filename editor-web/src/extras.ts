@@ -4,7 +4,7 @@
 import type { Editor } from '@tiptap/core';
 import Heading from '@tiptap/extension-heading';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Plugin, PluginKey, Selection } from '@tiptap/pm/state';
 import type { EditorState } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { EditorView } from '@tiptap/pm/view';
@@ -43,12 +43,14 @@ function sections(doc: PMNode): Section[] {
   tops.forEach((t, i) => {
     if (t.node.type.name !== 'heading') return;
     const level = t.node.attrs.level as number;
-    // A voice note's text heading owns just that text; it never ends another heading's part.
+    // A voice note's text heading owns just its own text (up to the next text of that voice note);
+    // it never ends another heading's part.
     const of = t.node.attrs.of as string | null;
     let j = i + 1;
     while (j < tops.length) {
       const n = tops[j].node;
-      if (of ? n.attrs.of !== of : n.type.name === 'heading' && !n.attrs.of && (n.attrs.level as number) <= level) break;
+      if (of ? n.attrs.of !== of || n.type.name === 'heading' : n.type.name === 'heading' && !n.attrs.of && (n.attrs.level as number) <= level)
+        break;
       j++;
     }
     const end = j < tops.length ? tops[j].pos : doc.content.size;
@@ -337,6 +339,12 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
       let touching = false;
       /** Android asked for its Paste bar with only a caret; ours shows once the finger is up. */
       let caretWanted = false;
+      /** When the last finger left the page (a selection changing long after is a handle being dragged). */
+      let lastTouchEnd = 0;
+      /** A finger that may be a tap: where and when it went down, and whether words were selected then. */
+      let tapStart: { x: number; y: number; at: number; hadWords: boolean } | null = null;
+      /** No Paste bar for a moment after a tap cleared the selected words. */
+      let quietCaretUntil = 0;
 
       const hideSel = () => sel.menu.classList.remove('shown');
       const hideCaretNow = () => caret.menu.classList.remove('shown');
@@ -453,11 +461,34 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
         if (timer) clearTimeout(timer);
         hideSel();
         hideCaretNow();
-        timer = setTimeout(() => {
-          timer = null;
-          refresh();
-          showCaret();
-        }, 220);
+        // Words changing with no finger on the page: a selection handle is being dragged (Android
+        // keeps those touches to itself). Wait until it settles, so the menu doesn't pop up under it.
+        const dragging = !touching && Date.now() - lastTouchEnd > 350;
+        timer = setTimeout(
+          () => {
+            timer = null;
+            refresh();
+            showCaret();
+          },
+          dragging ? 600 : 220
+        );
+      };
+
+      /**
+       * A tap while words are selected means "done with them": the caret goes where the finger was.
+       * Android itself treats a tap on selected words as "show the menu" and keeps them selected.
+       */
+      const clearAfterTap = (x: number, y: number) => {
+        setTimeout(() => {
+          const { state } = view;
+          if (state.selection.empty) return; // Android already moved the caret
+          const at = view.posAtCoords({ left: x, top: y });
+          const $pos = state.doc.resolve(at ? at.pos : state.selection.to);
+          const caretSel = Selection.findFrom($pos, 1, true) ?? Selection.findFrom($pos, -1, true);
+          if (!caretSel) return;
+          dropCaret();
+          view.dispatch(state.tr.setSelection(caretSel));
+        }, 40);
       };
 
       // Called by the app's web view whenever Android would show (true) or close (false) its bar.
@@ -466,25 +497,46 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
           dropCaret();
           return;
         }
+        // The tap that just cleared selected words isn't asking for Paste.
+        if (Date.now() < quietCaretUntil) return;
         // The caret settles a moment after Android asks; selected words have their own menu.
         setTimeout(() => {
-          if (!view.state.selection.empty) return;
+          if (!view.state.selection.empty || Date.now() < quietCaretUntil) return;
           caretWanted = true;
           showCaret();
         }, 60);
       };
 
-      const onTouchStart = () => {
+      const onTouchStart = (e: TouchEvent) => {
         touching = true;
+        const t = e.touches[0];
+        const onMenu = e.target instanceof Element && !!e.target.closest('.sel-menu');
+        tapStart =
+          t && e.touches.length === 1 && !onMenu
+            ? { x: t.clientX, y: t.clientY, at: Date.now(), hadWords: !view.state.selection.empty }
+            : null;
         hideSel();
         dropCaret();
       };
-      const onTouchEnd = () => {
+      const onTouchMove = (e: TouchEvent) => {
+        const t = e.touches[0];
+        if (tapStart && t && Math.hypot(t.clientX - tapStart.x, t.clientY - tapStart.y) > 10) tapStart = null;
+      };
+      const onTouchEnd = (e: TouchEvent) => {
         if (!touching) return;
         touching = false;
+        lastTouchEnd = Date.now();
+        const tap = tapStart;
+        tapStart = null;
+        if (tap?.hadWords && e.type === 'touchend' && Date.now() - tap.at < 450) {
+          // Android may ask for its Paste bar for this tap: not wanted.
+          quietCaretUntil = Date.now() + 800;
+          clearAfterTap(tap.x, tap.y);
+        }
         schedule();
       };
       document.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
+      document.addEventListener('touchmove', onTouchMove, { passive: true, capture: true });
       document.addEventListener('touchend', onTouchEnd, { passive: true, capture: true });
       document.addEventListener('touchcancel', onTouchEnd, { passive: true, capture: true });
       host.addEventListener('scroll', schedule, { passive: true });
@@ -501,6 +553,7 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
           const w = window as unknown as NativeMenuWindow;
           if (w.celNativeMenu) delete w.celNativeMenu;
           document.removeEventListener('touchstart', onTouchStart, { capture: true });
+          document.removeEventListener('touchmove', onTouchMove, { capture: true });
           document.removeEventListener('touchend', onTouchEnd, { capture: true });
           document.removeEventListener('touchcancel', onTouchEnd, { capture: true });
           host.removeEventListener('scroll', schedule);
