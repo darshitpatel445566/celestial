@@ -1,20 +1,39 @@
-import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View, type HostInstance } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { Image, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 
 import { bump, tick } from '../lib/haptics';
 import { Icon, type IconName } from '../ui/Icon';
 import { T } from '../ui/Text';
-import { color, SIDE } from '../ui/theme';
+import { color, font, SIDE } from '../ui/theme';
 import { readableTint } from './colors';
-import type { Folder } from './sql';
+import { fileOf, viewOf } from './files';
+import type { Folder, NoteThumb } from './sql';
 
-/** Grey label over a group of rows ("Folders", "Today", "Pinned"). */
-export function SectionLabel({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
+/** Pinned notes sit on soft yellow; other groups on soft grey. */
+export const GROUP_BG = color.fill;
+export const PINNED_BG = color.yellowSoft;
+
+/** Bold title over a group of rows ("Pinned", "Today", "Folders"), so the groups stand apart. */
+export function SectionLabel({
+  title,
+  icon,
+  action,
+  onAction,
+}: {
+  title: string;
+  /** Before the title, e.g. a pin for Pinned */
+  icon?: IconName;
+  action?: string;
+  onAction?: () => void;
+}) {
   return (
     <View style={s.section}>
-      <T v="footMedium" c={color.ink2}>
-        {title}
-      </T>
+      <View style={s.sectionTitle} accessibilityRole="header">
+        {icon ? <Icon name={icon} size={18} c={color.yellowDeep} /> : null}
+        <T v="headline" style={s.sectionText}>
+          {title}
+        </T>
+      </View>
       {action ? (
         <Pressable onPress={onAction} hitSlop={8} style={s.sectionAction} accessibilityRole="button">
           <T v="subMedium" c={GOLD_TEXT}>
@@ -22,6 +41,18 @@ export function SectionLabel({ title, action, onAction }: { title: string; actio
           </T>
         </Pressable>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * A group's rows in one rounded card (like iPhone Notes): soft yellow for Pinned, soft grey for the
+ * rest. The rows inside take the card's colour (`bg`); the last row's line is hidden by the card.
+ */
+export function Group({ pinned, children }: { pinned?: boolean; children: ReactNode }) {
+  return (
+    <View style={[s.card, { backgroundColor: pinned ? PINNED_BG : GROUP_BG }]}>
+      <View style={s.cardInner}>{children}</View>
     </View>
   );
 }
@@ -50,6 +81,7 @@ export function FolderRow({
   onPress,
   onLongPress,
   rowRef,
+  bg,
 }: {
   icon: IconName;
   /** The icon's colour: the folder's own (see folderTint) */
@@ -65,9 +97,11 @@ export function FolderRow({
   onLongPress?: () => void;
   /** Where its options pop up */
   rowRef?: (node: HostInstance | null) => void;
+  /** Inside a card: the card's colour */
+  bg?: string;
 }) {
   return (
-    <View style={[s.folder, { paddingLeft: SIDE + depth * 32 }]}>
+    <View style={[s.folder, { paddingLeft: SIDE + depth * 32 }, bg ? { backgroundColor: bg, borderBottomColor: CARD_LINE } : null]}>
       <Pressable
         ref={rowRef}
         onPress={() => {
@@ -132,6 +166,8 @@ export function NoteRow({
   onPress,
   onLongPress,
   rowRef,
+  bg,
+  thumb,
 }: {
   title: string;
   date: string;
@@ -146,6 +182,10 @@ export function NoteRow({
   onLongPress?: () => void;
   /** For a menu that opens beside the row */
   rowRef?: (node: HostInstance | null) => void;
+  /** Inside a card: the card's colour (rows stay opaque, so a swipe's colour shows only beside them) */
+  bg?: string;
+  /** A small picture or tile on the right: its first photo, or that it has a PDF, voice note or file */
+  thumb?: NoteThumb | null;
 }) {
   const picking = ticked !== undefined;
   return (
@@ -160,7 +200,12 @@ export function NoteRow({
             }
           : undefined
       }
-      style={({ pressed }) => [s.note, picking && s.notePicking, pressed && s.pressed]}
+      style={({ pressed }) => [
+        s.note,
+        bg ? { backgroundColor: bg, borderBottomColor: CARD_LINE } : null,
+        picking && s.notePicking,
+        pressed && s.pressed,
+      ]}
       accessibilityRole={picking ? 'checkbox' : 'button'}
       accessibilityState={picking ? { checked: !!ticked } : undefined}
       accessibilityLabel={`${title}. ${date}. ${preview}${path ? `. In ${path}` : ''}`}
@@ -193,9 +238,53 @@ export function NoteRow({
           </View>
         ) : null}
       </View>
+      {thumb ? <Thumb key={thumb.id} t={thumb} /> : null}
     </Pressable>
   );
 }
+
+const TILE: Record<NoteThumb['kind'], { icon: IconName; c: string }> = {
+  photo: { icon: 'image-outline', c: color.ink2 },
+  pdf: { icon: 'file-pdf-box', c: '#C2392B' },
+  voice: { icon: 'microphone', c: color.ink },
+  file: { icon: 'file-outline', c: color.ink2 },
+};
+
+/** Where a photo's picture is: its shown copy (smaller to load), else its full file. Never throws. */
+function photoUri(t: NoteThumb, full: boolean): string | null {
+  try {
+    return (full ? fileOf(t) : viewOf(t.id)).uri;
+  } catch {
+    return null;
+  }
+}
+
+/** The small square on a note's row: the photo itself, or a tile saying PDF, voice note or file. */
+function Thumb({ t }: { t: NoteThumb }) {
+  // 0: the shown copy, 1: the full file, 2: neither loads (a photo tile).
+  const [step, setStep] = useState(0);
+  const uri = t.kind === 'photo' && step < 2 ? photoUri(t, step === 1) : null;
+  if (uri) {
+    return (
+      <Image
+        source={{ uri }}
+        style={s.thumb}
+        resizeMethod="resize"
+        onError={() => setStep((n) => n + 1)}
+        accessible={false}
+      />
+    );
+  }
+  const tile = TILE[t.kind] ?? TILE.file;
+  return (
+    <View style={[s.thumb, s.tile]} accessible={false}>
+      <Icon name={tile.icon} size={24} c={tile.c} />
+    </View>
+  );
+}
+
+/** The line between rows inside a card (a touch darker than the card). */
+const CARD_LINE = '#E3E2EA';
 
 const s = StyleSheet.create({
   flex: { flex: 1 },
@@ -204,12 +293,19 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 18,
-    paddingBottom: 4,
+    paddingTop: 22,
+    paddingBottom: 8,
     paddingLeft: SIDE,
     paddingRight: SIDE - 8,
-    minHeight: 44,
+    minHeight: 48,
   },
+  sectionTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  sectionText: { fontFamily: font.semibold, fontSize: 20, lineHeight: 25 },
+  card: { marginHorizontal: 12, borderRadius: 14, overflow: 'hidden' },
+  // The last row's line falls just outside the card and is cut off.
+  cardInner: { marginBottom: -StyleSheet.hairlineWidth },
+  thumb: { width: 46, height: 46, borderRadius: 8, marginLeft: 12, backgroundColor: color.fillStrong },
+  tile: { alignItems: 'center', justifyContent: 'center', backgroundColor: color.white },
   sectionAction: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 8 },
   folder: {
     flexDirection: 'row',

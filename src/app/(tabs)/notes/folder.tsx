@@ -7,7 +7,7 @@ import { folderMenuOptions, useFolderActions, type FolderAction } from '../../..
 import { depthOf, folderAndInside, folderPath, MAX_FOLDER_DEPTH, sectionsOf } from '../../../notes/model';
 import { NoteListRow, PickHeader, useNoteActions } from '../../../notes/noteActions';
 import { QuickPill } from '../../../notes/QuickNote';
-import { FolderRow, SectionLabel, folderIcon, folderTint } from '../../../notes/rows';
+import { FolderRow, Group, GROUP_BG, PINNED_BG, SectionLabel, folderIcon, folderTint } from '../../../notes/rows';
 import { SidePanelButton } from '../../../notes/SidePanel';
 import { folderCounts, INBOX_ID, listFolders, listNotes } from '../../../notes/sql';
 import { useNotesQuery, useRefreshOnFocus } from '../../../notes/store';
@@ -118,19 +118,23 @@ export default function FolderScreen() {
               action={canNest ? 'New folder' : undefined}
               onAction={() => folder && actions.run(folder, 'sub')}
             />
-            <View style={s.topLine} />
-            {subfolders.map((f) => (
-              <FolderRow
-                key={f.id}
-                icon={folderIcon(f)}
-                tint={folderTint(f)}
-                name={f.name}
-                count={subTotal(f.id)}
-                onPress={() => router.push({ pathname: '/notes/folder', params: { id: f.id, from: name } })}
-                rowRef={hold.ref(f.id)}
-                onLongPress={() => hold.show(f.id)}
-              />
-            ))}
+            {subfolders.length ? (
+              <Group>
+                {subfolders.map((f) => (
+                  <FolderRow
+                    key={f.id}
+                    icon={folderIcon(f)}
+                    tint={folderTint(f)}
+                    name={f.name}
+                    count={subTotal(f.id)}
+                    onPress={() => router.push({ pathname: '/notes/folder', params: { id: f.id, from: name } })}
+                    rowRef={hold.ref(f.id)}
+                    onLongPress={() => hold.show(f.id)}
+                    bg={GROUP_BG}
+                  />
+                ))}
+              </Group>
+            ) : null}
             {subfolders.length === 0 ? (
               <T v="foot" c={color.ink2} style={s.hint}>
                 No folders inside yet.
@@ -139,15 +143,26 @@ export default function FolderScreen() {
           </>
         ) : null}
 
-        {sections.map((sec) => (
-          <View key={sec.title}>
-            <SectionLabel title={sec.title} />
-            <View style={s.topLine} />
-            {sec.notes.map((n) => (
-              <NoteListRow key={n.id} note={n} path={pathFromHere(n.folderId)} from={name} actions={notes} />
-            ))}
-          </View>
-        ))}
+        {sections.map((sec) => {
+          const pinned = sec.title === 'Pinned';
+          return (
+            <View key={sec.title}>
+              <SectionLabel title={sec.title} icon={pinned ? 'pin' : undefined} />
+              <Group pinned={pinned}>
+                {sec.notes.map((n) => (
+                  <NoteListRow
+                    key={n.id}
+                    note={n}
+                    path={pathFromHere(n.folderId)}
+                    from={name}
+                    actions={notes}
+                    bg={pinned ? PINNED_BG : GROUP_BG}
+                  />
+                ))}
+              </Group>
+            </View>
+          );
+        })}
 
         {data && count === 0 ? (
           <T v="sub" c={color.ink2} style={s.empty}>
@@ -210,7 +225,6 @@ const s = StyleSheet.create({
   iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   titleBox: { paddingHorizontal: SIDE, flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   titleIcon: { marginTop: 5 },
-  topLine: { height: StyleSheet.hairlineWidth, backgroundColor: color.line },
   hint: { paddingHorizontal: SIDE, paddingTop: 10 },
   empty: { paddingHorizontal: SIDE, paddingTop: 24 },
 });

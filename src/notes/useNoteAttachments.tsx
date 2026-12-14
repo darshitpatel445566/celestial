@@ -14,8 +14,8 @@ import { AttachmentSheet, BusyPill, VoicePlayback, type VoiceControl } from './A
 import { DictateBar } from './DictateBar';
 import type { NoteEditor } from './editor/bridge';
 import type { AttachmentInfo, CelMessage } from './editor/protocol';
-import { addVoice, fileOf, photoDataUrl } from './files';
-import { isMakingText, makeText, onVoiceText, takePendingText, useMakingText } from './makeText';
+import { addVoice, fileOf, pageOf, photoDataUrl, readWordsSoon } from './files';
+import { isMakingText, makeText, onVoiceText, takePendingText, useMakingText, type TextLanguage } from './makeText';
 import { RecordSheet } from './RecordSheet';
 import { getAttachment, updateAttachment, type Attachment } from './sql';
 import { changeNotes, notesDb } from './store';
@@ -48,6 +48,8 @@ export function useNoteAttachments({
   const [recording, setRecording] = useState(false);
   const [dictating, setDictating] = useState(false);
   const [more, setMore] = useState<string | null>(null);
+  // How the photo the ⋯ sheet is for shows: whole, or as a small card.
+  const [moreDisplay, setMoreDisplay] = useState<'' | 'card'>('');
   const [playing, setPlaying] = useState<string | null>(null);
   const voice = useRef<VoiceControl>(null);
   const makingText = useMakingText(noteId);
@@ -126,13 +128,27 @@ export function useNoteAttachments({
     }
   };
 
-  const startMakeText = (a: Attachment) => {
+  /** Reads a photo's or scan's words again (a scan needs its page pictures, kept if reading failed). */
+  const reread = async (a: Attachment) => {
+    try {
+      if (a.kind === 'pdf' && !pageOf(a.id, 1).exists) {
+        throw new Problem('This scan’s page pictures are no longer kept, so its words can’t be read again. Scan the pages again to get them.');
+      }
+      await changeNotes((db) => updateAttachment(db, a.id, { readState: 'waiting', text: '' }));
+      readWordsSoon();
+      showToast('Reading its words again…', undefined, 'text-search');
+    } catch (e) {
+      fail('Reading the words again', e);
+    }
+  };
+
+  const startMakeText = (a: Attachment, language: TextLanguage = 'english') => {
     if (dictating || recording) {
       showToast('Finish recording first, then make the text.', undefined, 'microphone-off');
       return;
     }
     voice.current?.stop();
-    makeText(a).then(
+    makeText(a, language).then(
       () => showToast('Text added under the voice note', undefined, 'text-recognition'),
       (e) => fail('Making text', e)
     );
@@ -167,6 +183,7 @@ export function useNoteAttachments({
         return true;
       case 'cel-att-more':
         blur();
+        setMoreDisplay(m.payload.display === 'card' ? 'card' : '');
         setMore(m.payload.id);
         return true;
       default:
@@ -220,6 +237,9 @@ export function useNoteAttachments({
         onRemove={(a) => remove(a.id)}
         onRenamed={(a, name) => editor.cel({ cmd: 'attUpdate', id: a.id, attrs: { name } })}
         onMakeText={startMakeText}
+        display={moreDisplay}
+        onDisplay={(a, display) => editor.cel({ cmd: 'attUpdate', id: a.id, attrs: { display } })}
+        onReread={(a) => void reread(a)}
       />
     </>
   );

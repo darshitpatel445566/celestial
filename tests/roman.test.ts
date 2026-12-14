@@ -63,4 +63,12 @@ test('English words, digits and punctuation', () => {
   assert.equal(hasDevanagari('कल meeting'), true);
 });
 
+test('English words said in Hindi come back in English spelling (with or without the dot below)', () => {
+  assert.equal(romanize('कल मीटिंग्स के बाद ब्रोकर को कॉल करना है'), 'kal meetings ke baad broker ko call karna hai');
+  assert.equal(romanize('इनवॉइस का पेमेंट बैंक से ट्रांसफर करो'), 'invoice ka payment bank se transfer karo');
+  assert.equal(romanize('फ़ाइल व्हाट्सएप पर सेंड कर दो'), 'file WhatsApp par send kar do');
+  // Everyday Hindi words that sound like English stay Hindi.
+  assert.equal(romanize('बस अभी मिल गया'), 'bas abhi mil gaya');
+});
+
 console.log(`roman tests: ${passed} passed`);

@@ -52,7 +52,12 @@ export type NoteRow = {
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;
+  /** Lists only: what its row shows on the right (see THUMB) */
+  thumb?: NoteThumb | null;
 };
+
+/** The attachment a note's row shows small on its right. */
+export type NoteThumb = { id: string; kind: Attachment['kind']; ext: string };
 
 /** A note in a list: everything but its HTML. */
 export type NoteItem = Omit<NoteRow, 'html'>;
@@ -262,6 +267,8 @@ type NoteSql = {
   pin_home: number;
   /** Space-separated folder ids from note_pins */
   pins?: string | null;
+  /** Lists: "id|kind|ext" of the attachment its row shows */
+  thumb?: string | null;
   created_at: number;
   updated_at: number;
   deleted_at: number | null;
@@ -298,7 +305,14 @@ function toItem(r: NoteSql): NoteItem {
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     deletedAt: r.deleted_at,
+    thumb: thumbOf(r.thumb),
   };
+}
+
+function thumbOf(v: string | null | undefined): NoteThumb | null {
+  if (!v) return null;
+  const [id, kind, ext] = v.split('|');
+  return id && kind ? { id, kind: kind as NoteThumb['kind'], ext: ext ?? '' } : null;
 }
 
 function toNote(r: NoteSql): NoteRow {
@@ -308,8 +322,17 @@ function toNote(r: NoteSql): NoteRow {
 /** Where a note is pinned, from note_pins (the old pin_folder column is no longer read). */
 const PINS = "(SELECT group_concat(folder_id, ' ') FROM note_pins WHERE note_pins.note_id = notes.id) AS pins";
 
+/**
+ * What a note's row shows on its right: its first photo, else a PDF, a voice note or a file it
+ * shows (only attachments still in its text count). "id|kind|ext", or null.
+ */
+const THUMB = `(SELECT a.id || '|' || a.kind || '|' || a.ext FROM attachments a
+  WHERE a.note_id = notes.id AND instr(notes.html, 'data-att="' || a.id || '"') > 0
+  ORDER BY CASE a.kind WHEN 'photo' THEN 0 WHEN 'pdf' THEN 1 WHEN 'voice' THEN 2 ELSE 3 END, a.created_at
+  LIMIT 1) AS thumb`;
+
 const ITEM_BASE = ['id', 'folder_id', 'title', 'text', 'font', 'tags', 'checks', 'checked', 'pin_home', 'created_at', 'updated_at', 'deleted_at'];
-const ITEM_COLUMNS = `${ITEM_BASE.join(', ')}, ${PINS}`;
+const ITEM_COLUMNS = `${ITEM_BASE.join(', ')}, ${PINS}, ${THUMB}`;
 
 // ── Folders ─────────────────────────────────────────────────────────────────
 
@@ -533,8 +556,13 @@ export async function saveNote(db: SqlDb, id: string, draft: NoteDraft, now: num
     old.checked === draft.checked &&
     (old.extra ?? '') === extra;
   if (sameWords && old.html === draft.html) return false;
-  // Folding a heading or recolouring a highlight isn't an edit: no move to the top of the list.
-  const quiet = (html: string) => withoutFolds(html).replace(/ data-color="[a-z]+"/g, '');
+  // Folding a heading, recolouring a highlight, showing a photo as a card or the empty line added
+  // after a photo at the end isn't an edit: no move to the top of the list.
+  const quiet = (html: string) =>
+    withoutFolds(html)
+      .replace(/ data-color="[a-z]+"/g, '')
+      .replace(/ data-display="[a-z]*"/g, '')
+      .replace(/(<p><\/p>)+$/, '');
   if (sameWords && quiet(old.html ?? '') === quiet(draft.html)) {
     await db.run('UPDATE notes SET html = ? WHERE id = ?', [draft.html, id]);
     return false;
@@ -622,8 +650,8 @@ export type Attachment = {
   pages?: number | null;
   /** Words read from it (a scan's pages, a photo of a bill), for search */
   text: string;
-  /** '' nothing to read, 'waiting' to be read, 'done' */
-  readState: '' | 'waiting' | 'done';
+  /** '' nothing to read, 'waiting' to be read, 'done', 'failed' (reading went wrong; can be tried again) */
+  readState: '' | 'waiting' | 'done' | 'failed';
   createdAt: number;
   /** PDFs: the highlights saved in the file (their words and notes are searched) */
   marks?: PdfMark[];
@@ -662,7 +690,7 @@ type AttachmentSql = {
   duration: number | null;
   pages: number | null;
   text: string;
-  read_state: '' | 'waiting' | 'done';
+  read_state: '' | 'waiting' | 'done' | 'failed';
   created_at: number;
   marks?: string | null;
   words_added?: number | null;
@@ -885,7 +913,7 @@ export async function searchNotes(db: SqlDb, o: SearchOptions): Promise<SearchHi
   const limit = o.limit ?? 200;
   const q = o.query.trim();
   const order = o.sort === 'oldest' ? 'n.updated_at ASC' : 'n.updated_at DESC';
-  const cols = `${ITEM_BASE.map((c) => `n.${c}`).join(', ')}, ${PINS.replace('notes.id', 'n.id')}`;
+  const cols = `${ITEM_BASE.map((c) => `n.${c}`).join(', ')}, ${PINS.replace('notes.id', 'n.id')}, ${THUMB.replace(/notes\./g, 'n.')}`;
   type Row = NoteSql & { snip?: string | null };
   const done = (rows: Row[], snip: (r: Row) => string | null) =>
     rows.map((r): SearchHit => ({ ...toItem(r), snippet: snip(r) }));

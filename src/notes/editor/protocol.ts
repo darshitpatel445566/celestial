@@ -109,6 +109,8 @@ export type AttachmentInfo = {
   duration?: number | null;
   width?: number | null;
   height?: number | null;
+  /** Photos: 'card' shows a small card instead of the whole picture */
+  display?: '' | 'card' | null;
 };
 
 /** A highlight's note, for the sheet that shows it: the highlighted words, its colour and note. */
@@ -156,7 +158,7 @@ export type CelMessage =
   /** Attachments: a photo's picture is wanted; one was tapped (open / play); its ⋯ was tapped. */
   | { type: 'cel-att-need'; payload: string }
   | { type: 'cel-att-open'; payload: { id: string; kind: AttachmentInfo['kind'] } }
-  | { type: 'cel-att-more'; payload: { id: string; kind: AttachmentInfo['kind'] } }
+  | { type: 'cel-att-more'; payload: { id: string; kind: AttachmentInfo['kind']; display?: '' | 'card' } }
   /** Find in note: how many matches, and which one is current (-1: none). */
   | { type: 'cel-find'; payload: { count: number; index: number } }
   /** Quick card only: how tall the writing is, in CSS pixels, so the card can grow with it. */

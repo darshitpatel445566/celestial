@@ -38,6 +38,7 @@ import {
   setPlayback,
   updateAttachmentAttrs,
 } from './attachments';
+import { TrailingLine } from './trailing';
 import { dictEnd, dictHeard, dictatePlugin, dictStart, dictType } from './dictate';
 import { find, findEnd, findPlugin, findStep } from './find';
 import { changeHighlight, Highlight, highlightPlugin } from './highlight';
@@ -645,6 +646,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       Highlight,
       attachmentNode(post),
       VoiceTextMark,
+      TrailingLine,
       HardBreak,
       ListItem,
       NoteBulletList,

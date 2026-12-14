@@ -267,7 +267,7 @@ export function normalizeNotes(v: unknown): { notes: NotesBackup; skipped: numbe
       duration: num(a.duration),
       pages: num(a.pages),
       text: isStr(a.text) ? a.text : '',
-      readState: a.readState === 'waiting' || a.readState === 'done' ? a.readState : '',
+      readState: a.readState === 'waiting' || a.readState === 'done' || a.readState === 'failed' ? a.readState : '',
       createdAt: isNum(a.createdAt) ? a.createdAt : Date.now(),
     });
   }

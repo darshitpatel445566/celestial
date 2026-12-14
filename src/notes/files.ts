@@ -40,7 +40,7 @@ function dir(): Directory {
 
 export const fileOf = (a: Pick<Attachment, 'id' | 'ext'>) => new File(dir(), `${a.id}.${a.ext}`);
 export const viewOf = (id: string) => new File(dir(), `${id}.view.jpg`);
-const pageOf = (id: string, page: number) => new File(dir(), `${id}.p${page}.jpg`);
+export const pageOf = (id: string, page: number) => new File(dir(), `${id}.p${page}.jpg`);
 export const wordsOf = (id: string) => new File(dir(), `${id}.words.json`);
 
 export const newAttachmentId = () => `a${uuid().replace(/-/g, '').slice(0, 20)}`;
@@ -422,7 +422,8 @@ async function readWaiting(): Promise<void> {
         return;
       }
       logProblem('Reading the words in a scan or photo', new Error(`${a.name}: ${why(e)}`));
-      await changeNotes((d) => updateAttachment(d, a.id, { readState: 'done' }));
+      // Its ⋯ sheet says so and offers to read again (a scan keeps its page pictures for that).
+      await changeNotes((d) => updateAttachment(d, a.id, { readState: 'failed' }));
     }
   }
 }

@@ -19,6 +19,7 @@ import { T } from '../ui/Text';
 import { color, font, SIDE } from '../ui/theme';
 import { openInPhoneApp, outName, shareAttachment } from './attach';
 import { fileOf } from './files';
+import type { TextLanguage } from './makeText';
 import { getAttachment, updateAttachment, type Attachment } from './sql';
 import { changeNotes, notesDb } from './store';
 
@@ -128,7 +129,7 @@ export function BusyPill({ text }: { text: string }) {
 
 type Action = { key: string; label: string; icon: IconName; danger?: boolean };
 
-function actionsFor(a: Attachment, playing: boolean): Action[] {
+function actionsFor(a: Attachment, playing: boolean, display: '' | 'card'): Action[] {
   const open: Action =
     a.kind === 'photo'
       ? { key: 'open', label: 'View', icon: 'eye-outline' }
@@ -137,7 +138,21 @@ function actionsFor(a: Attachment, playing: boolean): Action[] {
         : { key: 'open', label: a.kind === 'pdf' ? 'Open' : 'Open with…', icon: 'open-in-app' };
   const out: Action[] = [open];
   if (a.kind === 'pdf') out.push({ key: 'other', label: 'Open in another app', icon: 'open-in-new' });
-  if (a.kind === 'voice') out.push({ key: 'text', label: 'Make text', icon: 'text-recognition' });
+  if (a.kind === 'voice') {
+    out.push({ key: 'text', label: 'Make text (English)', icon: 'text-recognition' });
+    out.push({ key: 'text-hinglish', label: 'Make text (Hinglish)', icon: 'translate' });
+  }
+  if (a.kind === 'photo') {
+    out.push(
+      display === 'card'
+        ? { key: 'display', label: 'Show as photo', icon: 'image-outline' }
+        : { key: 'display', label: 'Show as small card', icon: 'card-text-outline' }
+    );
+  }
+  // Photos and scans: their words are read for search; try again if that went wrong.
+  if ((a.readState === 'done' || a.readState === 'failed') && (a.kind === 'photo' || a.kind === 'pdf')) {
+    out.push({ key: 'reread', label: 'Read its words again', icon: 'text-search' });
+  }
   out.push({ key: 'share', label: 'Share', icon: 'share-variant-outline' });
   if (a.kind !== 'photo') {
     out.push({ key: 'save', label: 'Save to phone', icon: 'folder-download-outline' });
@@ -167,6 +182,7 @@ function metaOf(a: Attachment): string {
 /** Whether search can find the words in it (scans and photos are read on the phone). */
 function wordsLine(a: Attachment): string | null {
   if (a.readState === 'waiting') return 'Reading its words for search…';
+  if (a.readState === 'failed') return 'Couldn’t read its words (Settings → Problems says why)';
   if (a.readState === 'done') {
     const n = a.text.split(/\s+/).filter(Boolean).length;
     return n ? `Search finds its words (${n})` : 'No words found in it';
@@ -187,6 +203,9 @@ export function AttachmentSheet({
   onRemove,
   onRenamed,
   onMakeText,
+  display,
+  onDisplay,
+  onReread,
 }: {
   id: string | null;
   /** The voice note playing now, if any */
@@ -196,7 +215,12 @@ export function AttachmentSheet({
   onRemove: (a: Attachment) => void;
   onRenamed: (a: Attachment, name: string) => void;
   /** Voice notes: write their words under the card */
-  onMakeText: (a: Attachment) => void;
+  onMakeText: (a: Attachment, language: TextLanguage) => void;
+  /** Photos: shown whole ('') or as a small card */
+  display: '' | 'card';
+  onDisplay: (a: Attachment, display: '' | 'card') => void;
+  /** Photos and scans: read their words again */
+  onReread: (a: Attachment) => void;
 }) {
   const showToast = useUi((u) => u.showToast);
   const [a, setA] = useState<Attachment | null>(null);
@@ -226,9 +250,15 @@ export function AttachmentSheet({
     if (key === 'open') {
       onClose();
       onOpen(a);
-    } else if (key === 'text') {
+    } else if (key === 'text' || key === 'text-hinglish') {
       onClose();
-      onMakeText(a);
+      onMakeText(a, key === 'text' ? 'english' : 'hinglish');
+    } else if (key === 'display') {
+      onClose();
+      onDisplay(a, display === 'card' ? '' : 'card');
+    } else if (key === 'reread') {
+      onClose();
+      onReread(a);
     } else if (key === 'other') {
       try {
         await openInPhoneApp(a);
@@ -331,7 +361,7 @@ export function AttachmentSheet({
               </T>
             ) : null}
           </View>
-          {actionsFor(a, playingId === a.id).map((x) => (
+          {actionsFor(a, playingId === a.id, display).map((x) => (
             <Pressable
               key={x.key}
               onPress={() => act(x.key)}

@@ -15,7 +15,7 @@ import { NewFolderSheet } from './FolderSheet';
 import { favouriteFolders, folderPath, uuid } from './model';
 import { NoteListRow, PickHeader, useNoteActions } from './noteActions';
 import { useOpenFolders, visibleTree } from './openFolders';
-import { folderIcon, FolderRow, folderTint, SectionLabel } from './rows';
+import { folderIcon, FolderRow, folderTint, Group, GROUP_BG, PINNED_BG, SectionLabel } from './rows';
 import { SidePanelButton } from './SidePanel';
 import { createFolder, folderCounts, listDeleted, listFolders, listPinnedHome, type Folder } from './sql';
 import { changeNotes, useNotesQuery } from './store';
@@ -93,11 +93,19 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
         )}
         {pinned.length ? (
           <>
-            <SectionLabel title="Pinned" />
-            <View style={s.topLine} />
-            {pinned.map((n) => (
-              <NoteListRow key={n.id} note={n} path={folderPath(folders, n.folderId)} from="Notes" actions={notes} />
-            ))}
+            <SectionLabel title="Pinned" icon="pin" />
+            <Group pinned>
+              {pinned.map((n) => (
+                <NoteListRow
+                  key={n.id}
+                  note={n}
+                  path={folderPath(folders, n.folderId)}
+                  from="Notes"
+                  actions={notes}
+                  bg={PINNED_BG}
+                />
+              ))}
+            </Group>
           </>
         ) : null}
 
@@ -117,28 +125,31 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
         {notes.picking ? null : (
           <>
             <SectionLabel title="Folders" action="New folder" onAction={() => setNaming(true)} />
-            <View style={s.topLine} />
-            {lines.map((l) => (
+            <Group>
+              {lines.map((l) => (
+                <FolderRow
+                  key={l.folder.id}
+                  icon={folderIcon(l.folder)}
+                  tint={folderTint(l.folder)}
+                  name={l.folder.name}
+                  count={sums[l.folder.id] ?? 0}
+                  depth={l.depth}
+                  open={!!open[l.folder.id]}
+                  onToggle={l.hasChildren ? () => toggleFolder(l.folder.id) : undefined}
+                  onPress={() => openFolder(l.folder)}
+                  rowRef={hold.ref(l.folder.id)}
+                  onLongPress={l.folder.kind === 'inbox' ? undefined : () => hold.show(l.folder.id)}
+                  bg={GROUP_BG}
+                />
+              ))}
               <FolderRow
-                key={l.folder.id}
-                icon={folderIcon(l.folder)}
-                tint={folderTint(l.folder)}
-                name={l.folder.name}
-                count={sums[l.folder.id] ?? 0}
-                depth={l.depth}
-                open={!!open[l.folder.id]}
-                onToggle={l.hasChildren ? () => toggleFolder(l.folder.id) : undefined}
-                onPress={() => openFolder(l.folder)}
-                rowRef={hold.ref(l.folder.id)}
-                onLongPress={l.folder.kind === 'inbox' ? undefined : () => hold.show(l.folder.id)}
+                icon="trash-can-outline"
+                name="Recently deleted"
+                count={data?.deleted ?? 0}
+                onPress={() => router.push({ pathname: '/notes/deleted', params: { from: 'Notes' } })}
+                bg={GROUP_BG}
               />
-            ))}
-            <FolderRow
-              icon="trash-can-outline"
-              name="Recently deleted"
-              count={data?.deleted ?? 0}
-              onPress={() => router.push({ pathname: '/notes/deleted', params: { from: 'Notes' } })}
-            />
+            </Group>
             {data && folders.length <= 1 ? (
               <T v="foot" c={color.ink2} style={s.hint}>
                 New notes land in Inbox. Make folders to keep them by topic.
@@ -178,6 +189,5 @@ const s = StyleSheet.create({
   },
   searchPressed: { opacity: 0.7 },
   flex: { flex: 1 },
-  topLine: { height: StyleSheet.hairlineWidth, backgroundColor: color.line },
   hint: { paddingHorizontal: SIDE, paddingTop: 14 },
 });

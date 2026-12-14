@@ -158,6 +158,12 @@ async function main() {
     assert.equal(b?.html, folded);
     assert.equal(b?.updatedAt, NOW + 5);
     assert.equal((await getNote(db, 'b'))?.font, 'serif');
+    // Neither is the empty line added after a photo at the end, nor showing a photo as a card.
+    await saveNote(db, 'b', { ...draft('Second', 'two'), html: '<p>two</p><div data-att="p1" data-kind="photo"></div>' }, NOW + 20);
+    const lined = '<p>two</p><div data-att="p1" data-kind="photo" data-display="card"></div><p></p>';
+    assert.equal(await saveNote(db, 'b', { ...draft('Second', 'two'), html: lined }, NOW + 30), false);
+    assert.equal((await getNote(db, 'b'))?.html, lined);
+    assert.equal((await getNote(db, 'b'))?.updatedAt, NOW + 20);
   });
 
   await test('tags are the #words with a letter in them', () => {
@@ -382,6 +388,27 @@ async function main() {
     await updateAttachment(db, 'b1', { marks: [] });
     assert.deepEqual(await ids({ query: '', has: ['highlight'] }), []);
     assert.deepEqual(await ids({ query: 'stoic' }), []);
+  });
+
+  await test('a note row shows its first photo, else a PDF, voice note or file it still shows', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    const base = { mime: '', size: 1, text: '', readState: '' as const, createdAt: NOW };
+    const html = '<p>x</p><div data-att="f1"></div><div data-att="ph1"></div>';
+    await createNote(db, { id: 't', folderId: INBOX_ID, font: 'sans', title: 'T', html, text: 'x', checks: 0, checked: 0 }, NOW);
+    await addAttachment(db, { ...base, id: 'f1', noteId: 't', kind: 'pdf', name: 'a.pdf', ext: 'pdf' });
+    await addAttachment(db, { ...base, id: 'ph1', noteId: 't', kind: 'photo', name: 'p', ext: 'jpg', createdAt: NOW + 1 });
+    const row = async () => (await listNotes(db, [INBOX_ID])).find((n) => n.id === 't')?.thumb;
+    assert.deepEqual(await row(), { id: 'ph1', kind: 'photo', ext: 'jpg' });
+    // The photo taken out of the note: the PDF shows.
+    await saveNote(db, 't', { title: 'T', html: '<p>x</p><div data-att="f1"></div>', text: 'x y', checks: 0, checked: 0 }, NOW + 5);
+    assert.deepEqual(await row(), { id: 'f1', kind: 'pdf', ext: 'pdf' });
+    await saveNote(db, 't', { title: 'T', html: '<p>x</p>', text: 'x y z', checks: 0, checked: 0 }, NOW + 6);
+    assert.equal(await row(), null);
+    // Search rows get it too.
+    await saveNote(db, 't', { title: 'T', html, text: 'findme', checks: 0, checked: 0 }, NOW + 7);
+    const hit = (await searchNotes(db, { query: 'findme' }))[0];
+    assert.equal(hit?.thumb?.id, 'ph1');
   });
 
   await test('database version 4 → 5 adds the PDF columns and keeps attachments', async () => {

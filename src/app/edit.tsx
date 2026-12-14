@@ -376,6 +376,7 @@ export default function EditScreen() {
                   showHint={hint}
                   onUsed={markSliderUsed}
                   accent={accent.main}
+                  fromNow={isNew && !params.copy}
                 />
               </View>
 

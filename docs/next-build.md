@@ -544,3 +544,29 @@ Agreed 14 Dec: one APK with all of it, then one test pass.
   "Text" (folds just this text, open by default) and plain paragraphs (`data-of` marks them; new
   lines typed inside belong to it; making it again replaces it). Keeps going if the note is closed;
   the text goes in when it next opens. A pill shows "Making text… 40%".
+
+## Round A: his check of build 30 — built 14 Dec (quick update on build 30)
+- Words in photos and scans: when reading fails, the ⋯ sheet now says "Couldn’t read its words
+  (Settings → Problems says why)" instead of "No words found" (new `failed` read state, kept in
+  backups), and photos and scans get "Read its words again" (a scan only while its page pictures
+  are kept; else it says to scan again). The cause of his "No words found" is still unknown: the
+  emulator has no Play-services text reader to test with (module version 0), so his phone has to
+  tell us (Try phone features → Read words in a picture, and Problems → Send report).
+- New alarm: the timeline opens with now at the left edge (future to the right); editing an
+  existing alarm or a copy is unchanged (`TimelineSlider fromNow`).
+- A note always has an empty line under a last photo, file, PDF, voice card or table to type on
+  (`editor-web/src/trailing.ts`; also when an old note opens). That line doesn't count as an edit.
+- Make text: two rows, "Make text (English)" and "Make text (Hinglish)"; the heading is "Text from
+  voice note"; in Hinglish about 250 common English words that come back in Devanagari are written
+  in English letters (`src/lib/roman.ts`).
+- Note's +: one "Photo" row (tap = gallery, one or many; camera button on the row = take a photo).
+  Both + menus: no second lines, blue = alarm/reminder, yellow = notes, a thin line between groups,
+  the most used at the bottom. Outside +: Alarm, Reminder | Note, Voice note, Photo note, Scan to
+  PDF (bottom up). Note's +: Photo, Voice note | Alarm, Reminder | Dictate, Scan, File or PDF, Web
+  link (bottom up).
+- Note lists (Notes home and folders): bold section titles; each section in a rounded card;
+  Pinned on soft yellow with a pin icon; a small square on the right of a note's row: its first
+  photo, else a PDF, voice or file tile (only attachments still in the note; never crashes the
+  list, falls back to the full photo, then a tile).
+- Photo ⋯ → "Show as small card" / "Show as photo" (the card shows the picture small with its name
+  and size; saved in the note as `data-display="card"`, not counted as an edit).

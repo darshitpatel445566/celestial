@@ -316,6 +316,7 @@ export function NoteListRow({
   snippet,
   find,
   onOpen,
+  bg,
 }: {
   note: NoteItem;
   /** Its folder, when the list shows notes from more than one */
@@ -329,6 +330,8 @@ export function NoteListRow({
   find?: string;
   /** Just before the note opens (Search remembers what was searched) */
   onOpen?: () => void;
+  /** Inside a card (see Group): the card's colour */
+  bg?: string;
 }) {
   const swiping = useRef(false);
   const picking = actions.picking;
@@ -346,6 +349,8 @@ export function NoteListRow({
         preview={snippet ? snippet.replace(/[\u0001\u0002]/g, '') : previewOf(note)}
         previewNode={snippet ? <Snippet text={snippet} /> : undefined}
         path={path}
+        bg={bg}
+        thumb={note.thumb}
         ticked={picking ? actions.isPicked(note.id) : undefined}
         rowRef={actions.rowRef(note.id)}
         onPress={() => {

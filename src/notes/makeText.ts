@@ -2,9 +2,9 @@
  * Make text: the words in a voice note, written under its card as a heading ("Text") and plain
  * paragraphs that fold under it. The recording is turned into 16 kHz mono WAV (native, any audio
  * the phone plays), then read by the phone's speech recognition from the file (Android 13+), on
- * the phone when its language is downloaded. Same language as Dictate (Hindi comes out in Roman
- * letters). One voice note at a time; it keeps going if the note is closed, and the text goes in
- * when the note is next open.
+ * the phone when its language is downloaded. English, or Hinglish (Hindi with English words, written
+ * in Roman letters; common English words keep their English spelling). One voice note at a time;
+ * it keeps going if the note is closed, and the text goes in when the note is next open.
  */
 import { File, Paths } from 'expo-file-system';
 import {
@@ -21,11 +21,11 @@ import { logProblem } from '../lib/problems';
 import { hasDevanagari, romanize } from '../lib/roman';
 import { appStorage } from '../lib/storage';
 import { Problem } from './attach';
-import { explain, MIX_KEY, savedLang, type Lang } from './DictateBar';
+import { explain, MIX_KEY, type Lang } from './DictateBar';
 import { fileOf } from './files';
 import type { Attachment } from './sql';
 
-export const TEXT_TITLE = 'Text';
+export const TEXT_TITLE = 'Text from voice note';
 
 type Job = { attId: string; noteId: string; status: string };
 const useJob = create<{ job: Job | null }>(() => ({ job: null }));
@@ -199,8 +199,11 @@ function listen(wav: string, lang: Lang, local: boolean, mixing: boolean, durati
   });
 }
 
+/** English, or Hinglish (Hindi with English words, in Roman letters). */
+export type TextLanguage = 'english' | 'hinglish';
+
 /** Makes the text for a voice note and puts it under its card. Throws a Problem to show. */
-export async function makeText(a: Attachment): Promise<void> {
+export async function makeText(a: Attachment, language: TextLanguage = 'english'): Promise<void> {
   if (Platform.OS !== 'android' || Number(Platform.Version) < 33) {
     throw new Problem('Making text from a recording needs Android 13 or newer.');
   }
@@ -215,7 +218,7 @@ export async function makeText(a: Attachment): Promise<void> {
     if (!perm.granted)
       throw new Problem('Celestial needs speech recognition for this. Allow it in the phone’s settings for Celestial.');
     const { durationMs } = await CelestialAudio.toSpeechWav(src.uri, wav.uri);
-    const lang = savedLang();
+    const lang: Lang = language === 'hinglish' ? 'hi-IN' : 'en-IN';
     const local = await onPhone(lang);
     let mixing = lang === 'hi-IN' && appStorage.getItem(MIX_KEY) !== '0';
     status('Making text…');

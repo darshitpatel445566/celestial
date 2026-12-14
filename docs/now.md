@@ -17,6 +17,19 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
   it already contains 4b (attachments). Waiting for his check (test list in the 4b message). Job logs are readable
   with `gh api repos/.../actions/jobs/<id>/logs`; artifacts are NOT (blob host blocked).
 
+## 14 Dec ~16:40: Round A built and pushed (quick update on build 30); waiting for his test
+- All 8 items done (see next-build.md "Round A"). Checks: tsc, eslint, all tests/*.test.ts (notes
+  27, roman 5 …), editor page tests /tmp/harness test1–15 (test15 = end line + photo card), web
+  preview screenshots of Notes home / folder / + menu / new alarm (/tmp/ra/*.png).
+- OCR "No words found": still open. try-ocr emulator run (try-apk f5861d0) shows the emulator's Play
+  services has no text reader ("remote module com.google.android.gms.vision.ocr:0"), so it can't
+  test reading. Asked Darshit for Try phone features → Read words in a picture (shows what the
+  reader returns or the error) + Problems report. Then: fix the cause (likely a native change →
+  APK); consider reading old scans again from the PDF's own page images (pdf-lib, JS) since their
+  page pictures are deleted after reading.
+- Next after his test: Round B (link boxes; Celestial's own browser with highlights → "Add to
+  note"; PDF highlights → "Add to note"), then templates + linking (design in text first).
+
 ## Agreed 13 Dec (after Darshit checked build 22)
 
 - Scanner: still failing in build 22 (NullPointerException). Cause found in the APK: Android's code

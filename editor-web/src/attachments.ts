@@ -54,7 +54,15 @@ type Attrs = AttachmentInfo;
 function render(dom: HTMLElement, a: Attrs) {
   dom.className = `att att-${a.kind}`;
   dom.dataset.att = a.id;
+  dom.dataset.display = a.display ?? '';
   dom.contentEditable = 'false';
+  if (a.kind === 'photo' && a.display === 'card') {
+    const src = pictures.get(a.id);
+    dom.classList.add('as-card');
+    dom.innerHTML = `<div class="att-card"><span class="att-icon att-thumb"><img alt=""${src ? ` src="${src}"` : ''}></span><span class="att-text"><b>${esc(a.name || 'Photo')}</b><small>${esc(['Photo', sizeText(a.size)].filter(Boolean).join(' · '))}</small></span><button type="button" class="att-more" aria-label="More for this photo">${MORE}</button></div>`;
+    if (src === undefined) askWhenNear(dom.querySelector('img') as HTMLElement, a.id);
+    return;
+  }
   if (a.kind === 'photo') {
     const ratio = a.width && a.height ? `${a.width} / ${a.height}` : '4 / 3';
     const src = pictures.get(a.id);
@@ -138,6 +146,8 @@ export function attachmentNode(post: (m: CelMessage) => void) {
         duration: n('duration', 'data-duration'),
         width: n('width', 'data-w'),
         height: n('height', 'data-h'),
+        // Photos: 'card' shows a small card (like a PDF's) instead of the whole picture.
+        display: str('display', 'data-display'),
       };
     },
     parseHTML() {
@@ -186,7 +196,7 @@ export function attachmentTapPlugin(post: (m: CelMessage) => void) {
         const id = box?.dataset.att;
         if (!box || !id) return false;
         const kind = (box.className.match(/att-(photo|pdf|file|voice)/)?.[1] ?? 'file') as AttachmentInfo['kind'];
-        if (target?.closest('.att-more')) post({ type: 'cel-att-more', payload: { id, kind } });
+        if (target?.closest('.att-more')) post({ type: 'cel-att-more', payload: { id, kind, display: box.dataset.display === 'card' ? 'card' : '' } });
         else post({ type: 'cel-att-open', payload: { id, kind } });
         return true;
       };
@@ -299,7 +309,7 @@ export function setPicture(id: string, url: string) {
   pictures.set(id, url);
   document.querySelectorAll<HTMLElement>(`.att[data-att="${CSS.escape(id)}"]`).forEach((el) => {
     el.classList.toggle('missing', !url);
-    const img = el.querySelector<HTMLImageElement>('img.att-img');
+    const img = el.querySelector<HTMLImageElement>('img.att-img, .att-thumb img');
     if (img && url) img.src = url;
   });
 }

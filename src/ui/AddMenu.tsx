@@ -21,45 +21,25 @@ export function newNoteParams(choice: 'note' | 'voice' | 'photo'): { attach?: st
 /** Scan to PDF opens its own screen, so the pages that show the + don't handle it. */
 type Choice = AddChoice | 'pdf';
 
-type Row = { key: Choice; label: string; sub: string; icon: IconName; iconColor: string; bg: string };
+/** Yellow: notes and what goes into them. Blue: alarms and reminders (things with a time). */
+type Row = { key: Choice; label: string; icon: IconName; kind: 'note' | 'time'; say: string };
 
-/** Where a new note will land, shown under "Note". */
-function rows(noteFolder: string): Row[] {
+/**
+ * Top to bottom; the most used sit lowest, nearest the thumb: Alarm, then Reminder, then Note.
+ * A thin line parts the notes from the alarms and reminders.
+ */
+function rows(noteFolder: string): Row[][] {
   return [
-    { key: 'note', label: 'Note', sub: `Lands in ${noteFolder}`, icon: 'note-text-outline', iconColor: color.ink, bg: color.yellowSoft },
-    {
-      key: 'reminder',
-      label: 'Reminder',
-      sub: 'A notification, or tick to ring',
-      icon: 'bell-outline',
-      iconColor: color.blue,
-      bg: color.blueSoft,
-    },
-    { key: 'alarm', label: 'Alarm', sub: 'Always rings, even on silent', icon: 'alarm', iconColor: color.ink, bg: color.fill },
-    {
-      key: 'voice',
-      label: 'Voice note',
-      sub: `Record; lands in ${noteFolder}`,
-      icon: 'microphone-outline',
-      iconColor: color.ink,
-      bg: color.yellowSoft,
-    },
-    {
-      key: 'photo',
-      label: 'Photo note',
-      sub: `Camera; lands in ${noteFolder}`,
-      icon: 'camera-outline',
-      iconColor: color.ink,
-      bg: color.yellowSoft,
-    },
-    {
-      key: 'pdf',
-      label: 'Scan to PDF',
-      sub: 'From the camera or photos',
-      icon: 'file-pdf-box',
-      iconColor: color.ink,
-      bg: color.fill,
-    },
+    [
+      { key: 'pdf', label: 'Scan to PDF', icon: 'file-pdf-box', kind: 'note', say: 'From the camera or photos' },
+      { key: 'photo', label: 'Photo note', icon: 'camera-outline', kind: 'note', say: `Camera; lands in ${noteFolder}` },
+      { key: 'voice', label: 'Voice note', icon: 'microphone-outline', kind: 'note', say: `Record; lands in ${noteFolder}` },
+      { key: 'note', label: 'Note', icon: 'note-text-outline', kind: 'note', say: `Lands in ${noteFolder}` },
+    ],
+    [
+      { key: 'reminder', label: 'Reminder', icon: 'bell-outline', kind: 'time', say: 'A notification, or tick to ring' },
+      { key: 'alarm', label: 'Alarm', icon: 'alarm', kind: 'time', say: 'Always rings, even on silent' },
+    ],
   ];
 }
 
@@ -87,31 +67,67 @@ export function AddChoices({
         <Pressable style={[StyleSheet.absoluteFill, s.dim]} onPress={onClose} accessibilityLabel="Close menu" />
       </Animated.View>
       <Animated.View entering={FadeIn.duration(140)} style={[s.card, { bottom }]} accessibilityRole="menu">
-        {rows(noteFolder).map((r) => (
-          <Pressable
-            key={r.key}
-            onPress={() => {
-              tick();
-              onClose();
-              onPick(r.key);
-            }}
-            style={({ pressed }) => [s.row, pressed && s.pressed]}
-            accessibilityRole="menuitem"
-            accessibilityLabel={`${r.label}. ${r.sub}`}>
-            <View style={[s.icon, { backgroundColor: r.bg }]}>
-              <Icon name={r.icon} size={20} c={r.iconColor} />
-            </View>
-            <View style={s.text}>
-              <T v="body">{r.label}</T>
-              <T v="foot" c={color.ink2} numberOfLines={1}>
-                {r.sub}
-              </T>
-            </View>
-          </Pressable>
+        {rows(noteFolder).map((group, gi) => (
+          <View key={gi} style={gi > 0 && s.group}>
+            {group.map((r) => (
+              <MenuItem
+                key={r.key}
+                label={r.label}
+                icon={r.icon}
+                kind={r.kind}
+                say={r.say}
+                onPress={() => {
+                  tick();
+                  onClose();
+                  onPick(r.key);
+                }}
+              />
+            ))}
+          </View>
         ))}
       </Animated.View>
       {children}
     </Modal>
+  );
+}
+
+/**
+ * One choice in a + menu: a round tile in its kind's colour (yellow for notes and what goes into
+ * them, blue for alarms and reminders) and a short name. `say` is read aloud only. `trailing`: an
+ * extra button at the row's end (the note's Photo row has the camera there).
+ */
+export function MenuItem({
+  label,
+  icon,
+  kind,
+  say,
+  onPress,
+  trailing,
+}: {
+  label: string;
+  icon: IconName;
+  kind: 'note' | 'time';
+  say?: string;
+  onPress: () => void;
+  trailing?: React.ReactNode;
+}) {
+  const time = kind === 'time';
+  return (
+    <View style={s.rowWrap}>
+      <Pressable
+        onPress={onPress}
+        style={({ pressed }) => [s.row, pressed && s.pressed]}
+        accessibilityRole="menuitem"
+        accessibilityLabel={say ? `${label}. ${say}` : label}>
+        <View style={[s.icon, { backgroundColor: time ? color.blueSoft : color.yellowSoft }]}>
+          <Icon name={icon} size={20} c={time ? color.blue : color.ink} />
+        </View>
+        <T v="body" style={s.text}>
+          {label}
+        </T>
+      </Pressable>
+      {trailing}
+    </View>
   );
 }
 
@@ -184,7 +200,9 @@ const s = StyleSheet.create({
     shadowRadius: 24,
     shadowOffset: { width: 0, height: 8 },
   },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 10, paddingHorizontal: 16 },
+  group: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line, marginTop: 6, paddingTop: 6 },
+  rowWrap: { flexDirection: 'row', alignItems: 'center' },
+  row: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 52, paddingHorizontal: 16 },
   pressed: { backgroundColor: color.fill },
   icon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1 },

@@ -3,8 +3,8 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { bump, tick } from '../lib/haptics';
+import { MenuItem } from '../ui/AddMenu';
 import { Icon, type IconName } from '../ui/Icon';
-import { T } from '../ui/Text';
 import { color } from '../ui/theme';
 
 /** What the note's blue + does: a reminder or alarm about the note, a link, or something attached. */
@@ -20,51 +20,29 @@ export type NotePlusChoice =
   | 'record'
   | 'dictate';
 
-type Row = { key: NotePlusChoice; label: string; sub: string; icon: IconName; iconColor: string; bg: string };
+type Row = { key: NotePlusChoice; label: string; icon: IconName; kind: 'note' | 'time'; say: string };
 
-const ROWS: Row[] = [
-  {
-    key: 'reminder',
-    label: 'Reminder about this note',
-    sub: 'Linked to this note',
-    icon: 'bell-plus-outline',
-    iconColor: color.blue,
-    bg: color.blueSoft,
-  },
-  {
-    key: 'alarm',
-    label: 'Alarm about this note',
-    sub: 'Always rings, even on silent',
-    icon: 'alarm-plus',
-    iconColor: color.ink,
-    bg: color.fill,
-  },
-  {
-    key: 'link',
-    label: 'Link',
-    sub: 'Add a web address',
-    icon: 'link-variant',
-    iconColor: color.ink,
-    bg: color.fill,
-  },
-];
-
-/** Attachments go in where the caret is. */
-const ATTACH: Row[] = [
-  { key: 'camera', label: 'Take a photo', sub: 'Then crop it', icon: 'camera-outline', iconColor: color.ink, bg: color.yellowSoft },
-  { key: 'photo', label: 'Choose a photo', sub: 'From the gallery, then crop it', icon: 'image-outline', iconColor: color.ink, bg: color.yellowSoft },
-  {
-    key: 'photos',
-    label: 'Choose several photos',
-    sub: 'No crop; in the order picked',
-    icon: 'image-multiple-outline',
-    iconColor: color.ink,
-    bg: color.yellowSoft,
-  },
-  { key: 'scan', label: 'Scan pages', sub: 'Becomes a searchable PDF', icon: 'scanner', iconColor: color.ink, bg: color.fill },
-  { key: 'file', label: 'File or PDF', sub: 'From the phone or Drive', icon: 'paperclip', iconColor: color.ink, bg: color.fill },
-  { key: 'record', label: 'Record a voice note', sub: 'Keeps going with the screen off', icon: 'microphone-outline', iconColor: color.ink, bg: color.fill },
-  { key: 'dictate', label: 'Dictate', sub: 'Your words typed as you speak', icon: 'account-voice', iconColor: color.ink, bg: color.fill },
+/**
+ * Top to bottom; the most used sit lowest, nearest the thumb: Photo, then Voice note, then the
+ * reminder and alarm about this note. Thin lines part the groups; yellow is what goes into the
+ * note, blue is a reminder or alarm about it.
+ */
+const GROUPS: Row[][] = [
+  [
+    { key: 'link', label: 'Web link', icon: 'link-variant', kind: 'note', say: 'Add a web address' },
+    { key: 'file', label: 'File or PDF', icon: 'paperclip', kind: 'note', say: 'From the phone or Drive' },
+    { key: 'scan', label: 'Scan', icon: 'scanner', kind: 'note', say: 'Pages become a searchable PDF' },
+    { key: 'dictate', label: 'Dictate', icon: 'account-voice', kind: 'note', say: 'Your words typed as you speak' },
+  ],
+  [
+    { key: 'reminder', label: 'Reminder', icon: 'bell-plus-outline', kind: 'time', say: 'About this note, linked to it' },
+    { key: 'alarm', label: 'Alarm', icon: 'alarm-plus', kind: 'time', say: 'About this note, always rings' },
+  ],
+  [
+    { key: 'record', label: 'Voice note', icon: 'microphone-outline', kind: 'note', say: 'Keeps recording with the screen off' },
+    // Tap: the gallery (one photo or several, in the order picked). The camera button: a new photo.
+    { key: 'photos', label: 'Photo', icon: 'image-outline', kind: 'note', say: 'From the gallery, one or several' },
+  ],
 ];
 
 /**
@@ -100,6 +78,11 @@ export function NotePlusMenu({
 }) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const pick = (choice: NotePlusChoice) => {
+    tick();
+    onClose();
+    onPick(choice);
+  };
   return (
     <Modal visible={visible} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
       <Animated.View entering={FadeIn.duration(120)} exiting={FadeOut.duration(100)} style={StyleSheet.absoluteFill}>
@@ -110,50 +93,35 @@ export function NotePlusMenu({
         style={[s.card, { bottom, maxHeight: height - bottom - insets.top - 16 }]}
         accessibilityRole="menu">
         <ScrollView bounces={false}>
-          <T v="footMedium" c={color.ink2} style={s.head}>
-            For this note
-          </T>
-          {ROWS.map((r) => (
-            <MenuRow key={r.key} row={r} onPick={() => {
-              tick();
-              onClose();
-              onPick(r.key);
-            }} />
-          ))}
-          <View style={s.divider} />
-          <T v="footMedium" c={color.ink2} style={s.head}>
-            Add at the caret
-          </T>
-          {ATTACH.map((r) => (
-            <MenuRow key={r.key} row={r} onPick={() => {
-              tick();
-              onClose();
-              onPick(r.key);
-            }} />
+          {GROUPS.map((group, gi) => (
+            <View key={gi} style={gi > 0 && s.group}>
+              {group.map((r) => (
+                <MenuItem
+                  key={r.key}
+                  label={r.label}
+                  icon={r.icon}
+                  kind={r.kind}
+                  say={r.say}
+                  onPress={() => pick(r.key)}
+                  trailing={
+                    r.key === 'photos' ? (
+                      <Pressable
+                        onPress={() => pick('camera')}
+                        style={({ pressed }) => [s.camera, pressed && s.pressed]}
+                        hitSlop={4}
+                        accessibilityRole="button"
+                        accessibilityLabel="Take a photo">
+                        <Icon name="camera-outline" size={22} c={color.ink} />
+                      </Pressable>
+                    ) : undefined
+                  }
+                />
+              ))}
+            </View>
           ))}
         </ScrollView>
       </Animated.View>
     </Modal>
-  );
-}
-
-function MenuRow({ row: r, onPick }: { row: Row; onPick: () => void }) {
-  return (
-    <Pressable
-      onPress={onPick}
-      style={({ pressed }) => [s.row, pressed && s.pressed]}
-      accessibilityRole="menuitem"
-      accessibilityLabel={`${r.label}. ${r.sub}`}>
-      <View style={[s.icon, { backgroundColor: r.bg }]}>
-        <Icon name={r.icon} size={20} c={r.iconColor} />
-      </View>
-      <View style={s.text}>
-        <T v="body">{r.label}</T>
-        <T v="foot" c={color.ink2} numberOfLines={1}>
-          {r.sub}
-        </T>
-      </View>
-    </Pressable>
   );
 }
 
@@ -181,11 +149,15 @@ const s = StyleSheet.create({
     shadowRadius: 24,
     shadowOffset: { width: 0, height: 8 },
   },
-  head: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 9, paddingHorizontal: 16 },
+  group: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line, marginTop: 6, paddingTop: 6 },
   pressed: { backgroundColor: color.fill },
-  coming: { opacity: 0.6 },
-  icon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  text: { flex: 1 },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: color.line, marginVertical: 4 },
+  camera: {
+    width: 44,
+    height: 44,
+    marginRight: 10,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: color.yellowSoft,
+  },
 });
