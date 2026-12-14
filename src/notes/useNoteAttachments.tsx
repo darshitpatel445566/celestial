@@ -15,7 +15,7 @@ import { DictateBar } from './DictateBar';
 import type { NoteEditor } from './editor/bridge';
 import type { AttachmentInfo, CelMessage } from './editor/protocol';
 import { addVoice, fileOf, photoDataUrl } from './files';
-import { makeText, onVoiceText, takePendingText, useMakingText } from './makeText';
+import { isMakingText, makeText, onVoiceText, takePendingText, useMakingText } from './makeText';
 import { RecordSheet } from './RecordSheet';
 import { getAttachment, updateAttachment, type Attachment } from './sql';
 import { changeNotes, notesDb } from './store';
@@ -86,6 +86,12 @@ export function useNoteAttachments({
     blur();
     voice.current?.stop();
     if (choice === 'record' || choice === 'dictate') {
+      if (choice === 'dictate' && isMakingText()) {
+        // Speech recognition does one thing at a time.
+        showToast('Making text from a voice note… dictate when it’s done.', undefined, 'microphone-off');
+        onFlowEnd?.(0);
+        return;
+      }
       // The microphone shouldn't hear the phone reading aloud.
       if (readingNow()) pauseReading();
       if (choice === 'record') setRecording(true);

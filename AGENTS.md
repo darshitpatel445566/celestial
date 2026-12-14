@@ -33,7 +33,8 @@ Run lint and typecheck before declaring any task done.
   `(tabs)/_layout.tsx`. A note, the alarm editor, Settings, Scan to PDF (`pdf`), the photo viewer (`photo`) and the ring screen are
   root routes that open over the tabs. The quick note card, the web search sheet, Read aloud, Ask AI and the Notes
   side panel live over every screen in the root layout (`QuickNoteHost`, `WebSearchHost`,
-  `ReadAloudHost`, `AskAiHost`, `SidePanelEdge`/`SidePanelHost`).
+  `ReadAloudHost`, `AskAiHost`, `SidePanelEdge`/`SidePanelHost`). The PDF viewer (`pdfview`) is a root
+  route too; `ScanWordsHost` (the hidden PDF tools page) lives in the root layout.
 
 ## Building and shipping (this project)
 
@@ -61,7 +62,16 @@ The editor's web views get `menuItems={QUIET_MENU}` on Android: our patched reac
 (`patches/`, applied by `patch-package` on every install) then shows no Android text bar and calls
 `window.celNativeMenu(true|false)` in the page, which draws its own menus (`editor-web/src/extras.ts`).
 A patch is native code: changing it changes the fingerprint and needs a new APK. Local native
-modules live in `modules/` (celestial-alarm, celestial-text, celestial-scan, celestial-ocr).
+modules live in `modules/` (celestial-alarm, celestial-text, celestial-scan, celestial-ocr,
+celestial-audio (any recording → 16 kHz WAV for Make text), celestial-share (Share / Open with)).
+
+## The PDF pages (this project)
+
+The PDF viewer (`/pdfview`) and the hidden tools page that writes a scan's read words into its PDF
+are web pages too. Their source is `pdf-web/` (own package.json: PDF.js, pdf-lib, fontkit, the
+Devanagari font); the built pages are committed as `src/notes/pdf/pdfViewerHtml.js` and
+`pdfToolsHtml.js`. After changing `pdf-web/src` or `src/notes/pdf/protocol.ts`, run
+`npm --prefix pdf-web install` (once), `npx tsc -p pdf-web` and `npm --prefix pdf-web run build`.
 
 ## Rules
 

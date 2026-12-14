@@ -30,6 +30,9 @@ export const TEXT_TITLE = 'Text';
 type Job = { attId: string; noteId: string; status: string };
 const useJob = create<{ job: Job | null }>(() => ({ job: null }));
 
+/** Whether any voice note is being made into text (speech recognition is busy). */
+export const isMakingText = () => useJob.getState().job !== null;
+
 /** The Make text running for this note, if any (for its progress pill). */
 export function useMakingText(noteId: string): Job | null {
   return useJob((s) => (s.job?.noteId === noteId ? s.job : null));

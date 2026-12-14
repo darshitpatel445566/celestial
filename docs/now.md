@@ -132,9 +132,21 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
         `tools.ts` (`celTools` part/op add|remove → tools-part/tools-same/tools-failed). Tests
         /tmp/scanw/t-words.mjs (node) and t-tools.py (browser + pdftotext reads English & Hindi)
         ALL OK. ~5 KB per scan.
-      - [ ] App side: DB v5 (attachments.marks JSON, words_added bytes), viewer screen
-        `src/app/pdfview.tsx`, tools host + queue, Settings switch with space used.
-      - [ ] Share / Open with (native), Make text (native converter), checks, push.
+      - [x] App side: DB v5 (attachments.marks JSON, words_added bytes; notes tests 26 pass),
+        viewer screen `src/app/pdfview.tsx` (saves before leaving, Back closes grid/Find, Read
+        aloud marks, note sheet, Share/Save/Open in another app), `src/notes/pdf/scanWords.tsx`
+        (hidden tools page + queue; a fresh scan gets its words right before it opens), Settings
+        switch with space used, shared `src/ui/FindBar.tsx`, Read aloud bar goes back to PDFs too.
+        Viewer page test /tmp/pdfh/t3.py (scan with words: find English + Hindi, highlight, remove
+        after a save) ALL OK.
+      - [x] Share / Open with: `modules/celestial-share` (copies content:// in, take() + "shared"
+        event), intent filters in app.json, `+native-intent` ignores content:// links,
+        `src/notes/shareIn.ts` (+ pure `shareText.ts`, tests/share.test.ts).
+      - [x] Make text: `modules/celestial-audio` (toSpeechWav), `src/notes/makeText.ts`, voice card
+        ⋯ → Make text, page command `voiceText` (heading + paragraphs with `data-of`, folding only
+        that text; editor test /tmp/harness/test14.py ALL OK; tests 1–13 still OK).
+      - [ ] Push to main → CI builds APK 29 (Kotlin is compiled only there) → emulator smoke →
+        release → message Darshit with one test list.
    (old note) PDF viewer in Celestial (pdf.js in a WebView) with highlights saved inside the PDF
       (pdf-lib Highlight annotations with colour and note); scanned PDFs get their read words as an
       invisible text layer so they can be selected, highlighted and searched in any app.
