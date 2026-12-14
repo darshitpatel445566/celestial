@@ -35,23 +35,38 @@ if [ -n "$ID" ]; then
   sleep 8
   screen 3-opened-pdf
   # Tap the PDF card: it opens in Celestial's viewer.
-  B=$(grep -o '<node [^>]*text="celestial-test.pdf"[^>]*>' out/3-opened-pdf.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]')
-  echo "card bounds: $B"
-  if [ -n "$B" ]; then
+  tapnode() { # file, attribute match → taps the middle of that node
+    local B
+    B=$(grep -o "<node [^>]*$2[^>]*>" "out/$1.xml" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]')
+    echo "tap $2 at $B"
+    [ -z "$B" ] && return 1
     read X1 Y1 X2 Y2 <<< "$(echo "$B" | tr -d '[]' | tr ',' ' ' | awk '{print $1, $2, $3, $4}')"
     adb shell input tap $(( (X1 + X2) / 2 )) $(( (Y1 + Y2) / 2 ))
+  }
+  sleep 4
+  tapnode 3-opened-pdf 'text="celestial-test.pdf"'
+  sleep 2
+  screen 4a-after-tap
+  sleep 8
+  screen 4b-after-tap
+  if ! grep -q 'Find words in this PDF' out/4b-after-tap.xml; then
+    adb shell input keyevent KEYCODE_BACK; sleep 2
+    adb shell am start -W -n "$PKG/.MainActivity"; sleep 3
+    screen 5-note-again
+    tapnode 5-note-again 'text="More for this file"'
+    sleep 3
+    screen 6-sheet
+    tapnode 6-sheet 'text="Open"'
     sleep 10
-    screen 4-viewer
-    # Find a word in the PDF: the magnifier, type, the count.
-    F=$(grep -o '<node [^>]*content-desc="Find words in this PDF"[^>]*>' out/4-viewer.xml | head -1 | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]')
-    if [ -n "$F" ]; then
-      read X1 Y1 X2 Y2 <<< "$(echo "$F" | tr -d '[]' | tr ',' ' ' | awk '{print $1, $2, $3, $4}')"
-      adb shell input tap $(( (X1 + X2) / 2 )) $(( (Y1 + Y2) / 2 ))
-      sleep 2
-      adb shell input text discipline
-      sleep 4
-      screen 5-find
-    fi
+    screen 7-viewer
+  fi
+  V=out/4b-after-tap.xml; [ -f out/7-viewer.xml ] && V=out/7-viewer.xml
+  if grep -q 'Find words in this PDF' "$V"; then
+    tapnode "$(basename "$V" .xml)" 'content-desc="Find words in this PDF"'
+    sleep 2
+    adb shell input text discipline
+    sleep 4
+    screen 8-find
   fi
 fi
 echo "pid at the end: $(adb shell pidof $PKG)"
