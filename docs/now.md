@@ -17,7 +17,7 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
   it already contains 4b (attachments). Waiting for his check (test list in the 4b message). Job logs are readable
   with `gh api repos/.../actions/jobs/<id>/logs`; artifacts are NOT (blob host blocked).
 
-## 14 Dec ~17:30: Update 32 (his check of Update 31) — see next-build.md "His check of Update 31"
+## 14 Dec ~17:30: Update 32 published (commit 1a68a24, run 49278528961, runtime f00ac6391f15 = build 30) — see next-build.md "His check of Update 31"
 - His report (16:48): 22× "[write] Cannot convert 'undefined'" = PDF pieces bug (fixed, 95%).
   Make text: his choice "Never replace, add a new block" (done). Selection: tap clears, menu off
   the handles, hidden while dragging (done, test16 ALL OK).
