@@ -33,13 +33,47 @@ export const QuoteSource = Extension.create({
   },
 });
 
-/** Puts the quotes under the card `of` (after what is there), or at the end of the note. */
+/** A top-level block that carries a link to `url`. */
+function hasLink(node: PMNode, url: string): boolean {
+  let found = false;
+  node.descendants((n) => {
+    if (found) return false;
+    if (n.isText && n.marks.some((m) => m.type.name === 'link' && m.attrs.href === url)) found = true;
+    return !found;
+  });
+  return found;
+}
+
+/**
+ * Where quotes for `of` go: after its card (a PDF), its link box (`lb:<address>`) or the line with
+ * its link (`link:<address>`), and after the quotes already there for it. Null when it's gone.
+ */
+function afterAnchor(editor: Editor, of: string): number | null {
+  const box = of.startsWith('lb:');
+  if (!box && !of.startsWith('link:')) return afterCardText(editor, of);
+  const url = of.slice(of.indexOf(':') + 1);
+  const { doc } = editor.state;
+  let index = -1;
+  let end = 0;
+  doc.forEach((node, offset, i) => {
+    if (index >= 0) return;
+    if (box ? node.type.name === 'linkBox' && node.attrs.url === url : hasLink(node, url)) {
+      index = i;
+      end = offset + node.nodeSize;
+    }
+  });
+  if (index < 0) return null;
+  for (let i = index + 1; i < doc.childCount && doc.child(i).attrs.of === of; i++) end += doc.child(i).nodeSize;
+  return end;
+}
+
+/** Puts the quotes under the card, box or link `of` (after what is there), or at the end of the note. */
 export function insertQuotes(editor: Editor, of: string | null, items: QuoteItem[]): boolean {
   const clean = items.map((q) => ({ ...q, text: q.text.replace(/[ \t]+/g, ' ').trim() })).filter((q) => q.text);
   if (!clean.length) return false;
   const { state } = editor;
   const { schema } = state;
-  const under = of ? afterCardText(editor, of) : null;
+  const under = of ? afterAnchor(editor, of) : null;
   const mark = under !== null ? of : null;
   const text = (t: string) => (t ? schema.text(t) : null);
   const nodes: PMNode[] = [];

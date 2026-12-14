@@ -17,6 +17,13 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
   it already contains 4b (attachments). Waiting for his check (test list in the 4b message). Job logs are readable
   with `gh api repos/.../actions/jobs/<id>/logs`; artifacts are NOT (blob host blocked).
 
+## 14 Dec ~19:30: Update 34 = Round B part 2 (Celestial's browser) — see next-build.md
+- Checks: tsc, eslint, all tests (notes 29 …), page tests 1–18, viewer t1–t4, browser page test
+  /tmp/web/t1.py, Android bundle exports.
+- Not testable here: the real phone WebView (native selection handles + celNativeMenu with
+  QUIET_MENU on arbitrary sites, CSS highlight support); first check is his phone.
+- After his test of 33/34: templates + linking notes/sections (design in text first).
+
 ## 14 Dec ~18:15: Update 33 published (a157d42, run 49288408275, runtime f00ac6391f15 = build 30) = Round B part 1 (link boxes + PDF quotes) — see next-build.md
 - All checks: tsc, eslint, all tests (linkMeta 7, notes 28, share 3, pieces 5 …), page tests
   test1–17 (test17 = boxes + quotes; test9 selector now skips the link bar), viewer t1–t4.

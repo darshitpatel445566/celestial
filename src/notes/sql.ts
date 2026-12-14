@@ -138,6 +138,21 @@ CREATE TABLE IF NOT EXISTS link_previews (
 );
 `;
 
+/** Highlights made on web pages in Celestial's browser (found again on the page by their words). */
+const SCHEMA_V7 = `
+CREATE TABLE IF NOT EXISTS web_highlights (
+  id TEXT PRIMARY KEY NOT NULL,
+  url TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  quote TEXT NOT NULL,
+  prefix TEXT NOT NULL DEFAULT '',
+  suffix TEXT NOT NULL DEFAULT '',
+  color TEXT NOT NULL DEFAULT 'yellow',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS web_highlights_url ON web_highlights (url, created_at);
+`;
+
 const SCHEMA_V2 = `
 CREATE TABLE IF NOT EXISTS note_pins (
   note_id TEXT NOT NULL,
@@ -238,6 +253,12 @@ export async function migrate(db: SqlDb, now: number = Date.now()): Promise<void
     await db.tx(async () => {
       await db.exec(SCHEMA_V6);
       await db.exec('PRAGMA user_version = 6');
+    });
+  }
+  if (version < 7) {
+    await db.tx(async () => {
+      await db.exec(SCHEMA_V7);
+      await db.exec('PRAGMA user_version = 7');
     });
   }
   if (!(await hasSearchIndex(db))) {
@@ -528,6 +549,12 @@ export async function listPinnedHome(db: SqlDb): Promise<NoteItem[]> {
 export async function getNote(db: SqlDb, id: string): Promise<NoteRow | null> {
   const row = await db.get<NoteSql>('SELECT * FROM notes WHERE id = ?', [id]);
   return row ? toNote(row) : null;
+}
+
+/** The notes edited last (not deleted), newest first. */
+export async function recentNotes(db: SqlDb, limit = 8): Promise<NoteItem[]> {
+  const rows = await db.all<NoteSql>(`SELECT ${ITEM_COLUMNS} FROM notes WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT ?`, [limit]);
+  return rows.map(toItem);
 }
 
 export async function createNote(
@@ -880,6 +907,62 @@ export async function putLinkPreview(db: SqlDb, p: LinkPreview): Promise<string[
   return ids;
 }
 
+// ── Highlights on web pages ─────────────────────────────────────────────────
+
+/** A highlight on a web page: its words, and a little of the text before and after (to find it again). */
+export type WebHighlight = {
+  id: string;
+  /** The page's address without its #part */
+  url: string;
+  title: string;
+  quote: string;
+  prefix: string;
+  suffix: string;
+  color: string;
+  createdAt: number;
+};
+
+type WebHighlightSql = { id: string; url: string; title: string; quote: string; prefix: string; suffix: string; color: string; created_at: number };
+
+const toWebHighlight = (r: WebHighlightSql): WebHighlight => ({
+  id: r.id,
+  url: r.url,
+  title: r.title,
+  quote: r.quote,
+  prefix: r.prefix,
+  suffix: r.suffix,
+  color: r.color,
+  createdAt: r.created_at,
+});
+
+/** The page a web address shows (its #part only scrolls within it). */
+export const pageKey = (url: string) => url.split('#')[0];
+
+export async function listWebHighlights(db: SqlDb, url: string): Promise<WebHighlight[]> {
+  const rows = await db.all<WebHighlightSql>('SELECT * FROM web_highlights WHERE url = ? ORDER BY created_at', [pageKey(url)]);
+  return rows.map(toWebHighlight);
+}
+
+export async function getWebHighlight(db: SqlDb, id: string): Promise<WebHighlight | null> {
+  const r = await db.get<WebHighlightSql>('SELECT * FROM web_highlights WHERE id = ?', [id]);
+  return r ? toWebHighlight(r) : null;
+}
+
+export async function putWebHighlight(db: SqlDb, h: WebHighlight): Promise<void> {
+  await db.run(
+    'INSERT OR REPLACE INTO web_highlights (id, url, title, quote, prefix, suffix, color, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [h.id, pageKey(h.url), h.title, h.quote, h.prefix, h.suffix, h.color, h.createdAt]
+  );
+}
+
+export async function setWebHighlightColor(db: SqlDb, id: string, color: string): Promise<void> {
+  await db.run('UPDATE web_highlights SET color = ? WHERE id = ?', [color, id]);
+}
+
+export async function removeWebHighlight(db: SqlDb, id: string): Promise<void> {
+  await db.run('DELETE FROM web_highlights WHERE id = ?', [id]);
+}
+
 /** Notes with a link box for this address. */
 export async function notesWithLink(db: SqlDb, url: string): Promise<string[]> {
   const attr = `data-url="${url.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`;
@@ -1177,13 +1260,16 @@ export type NotesBackup = {
   notes: NoteRow[];
   /** Photos, scans, files and voice notes (their files travel in the .zip backup) */
   attachments?: Attachment[];
+  /** Highlights made on web pages in Celestial's browser */
+  webHighlights?: WebHighlight[];
 };
 
 /** Everything, Recently deleted included. */
 export async function exportAll(db: SqlDb): Promise<NotesBackup> {
   const folders = (await db.all<FolderSql>('SELECT * FROM folders WHERE deleted_at IS NULL')).map(toFolder);
   const notes = (await db.all<NoteSql>(`SELECT *, ${PINS} FROM notes`)).map(toNote);
-  return { folders, notes, attachments: await listAttachments(db) };
+  const webHighlights = (await db.all<WebHighlightSql>('SELECT * FROM web_highlights ORDER BY created_at')).map(toWebHighlight);
+  return { folders, notes, attachments: await listAttachments(db), ...(webHighlights.length ? { webHighlights } : {}) };
 }
 
 /**
@@ -1193,6 +1279,7 @@ export async function exportAll(db: SqlDb): Promise<NotesBackup> {
 export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number> {
   let added = 0;
   await db.tx(async () => {
+    for (const h of backup.webHighlights ?? []) await putWebHighlight(db, h);
     // Attachments first, so the notes' search words include their names and read words.
     for (const a of backup.attachments ?? []) {
       await db.run(

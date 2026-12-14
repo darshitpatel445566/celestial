@@ -272,6 +272,24 @@ export function normalizeNotes(v: unknown): { notes: NotesBackup; skipped: numbe
     });
   }
   if (atts.length) out.attachments = atts;
+  const marks: NonNullable<NotesBackup['webHighlights']> = [];
+  for (const h of Array.isArray(v.webHighlights) ? v.webHighlights : []) {
+    if (!isObj(h) || !isStr(h.id) || !h.id || !isStr(h.url) || !/^https?:\/\//i.test(h.url) || !isStr(h.quote) || !h.quote) {
+      skipped++;
+      continue;
+    }
+    marks.push({
+      id: h.id,
+      url: h.url,
+      title: isStr(h.title) ? h.title : '',
+      quote: h.quote,
+      prefix: isStr(h.prefix) ? h.prefix : '',
+      suffix: isStr(h.suffix) ? h.suffix : '',
+      color: isStr(h.color) && /^(yellow|green|blue|pink|purple)$/.test(h.color) ? h.color : 'yellow',
+      createdAt: isNum(h.createdAt) ? h.createdAt : Date.now(),
+    });
+  }
+  if (marks.length) out.webHighlights = marks;
   return { notes: out, skipped };
 }
 

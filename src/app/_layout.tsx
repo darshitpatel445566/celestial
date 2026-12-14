@@ -150,6 +150,7 @@ export default function RootLayout() {
         <Stack.Screen name="pdf" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="photo" options={{ animation: 'fade' }} />
         <Stack.Screen name="pdfview" />
+        <Stack.Screen name="browse" />
         <Stack.Screen name="ring" options={{ gestureEnabled: false, animation: 'fade' }} />
       </Stack>
       {/* Over every screen: the strip that opens the Notes side panel from the left edge, the quick

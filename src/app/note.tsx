@@ -349,7 +349,7 @@ function NoteEditing({
         });
         return;
       default:
-        handleSharedMessage(m, editor);
+        handleSharedMessage(m, editor, { noteId: id, label: 'Note' });
     }
   };
   const onMessageRef = useRef(onMessage);

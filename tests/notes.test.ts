@@ -53,6 +53,11 @@ import {
   extraOf,
   getAttachment,
   getLinkPreview,
+  getWebHighlight,
+  listWebHighlights,
+  putWebHighlight,
+  removeWebHighlight,
+  setWebHighlightColor,
   notesWithLink,
   putLinkPreview,
   HIT_END,
@@ -664,6 +669,26 @@ async function main() {
     const p = await getLinkPreview(db, 'https://www.amazon.in/dp/B0C1?tag=a&ref=b');
     assert.equal(p?.title, 'Aishwarya Premium Sona Masoori Rice');
     assert.equal(p?.ok, true);
+  });
+
+  await test('web highlights: kept by page (not its #part), recoloured, removed, and in backups', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    const h = { id: 'w1', url: 'https://agrowon.com/news/paddy#top', title: 'Paddy prices rise', quote: 'Common paddy touched ₹2,450', prefix: 'week. ', suffix: ' a quintal', color: 'yellow', createdAt: NOW };
+    await putWebHighlight(db, h);
+    await putWebHighlight(db, { ...h, id: 'w2', quote: 'Traders expect prices to hold', createdAt: NOW + 1 });
+    const list = await listWebHighlights(db, 'https://agrowon.com/news/paddy');
+    assert.deepEqual(list.map((x) => x.id), ['w1', 'w2']);
+    assert.equal(list[0].url, 'https://agrowon.com/news/paddy');
+    await setWebHighlightColor(db, 'w1', 'green');
+    assert.equal((await getWebHighlight(db, 'w1'))?.color, 'green');
+    await removeWebHighlight(db, 'w2');
+    const backup = await exportAll(db);
+    assert.deepEqual(backup.webHighlights?.map((x) => x.id), ['w1']);
+    const other = nodeDb();
+    await migrate(other, NOW);
+    await importAll(other, backup);
+    assert.equal((await getWebHighlight(other, 'w1'))?.quote, 'Common paddy touched ₹2,450');
   });
 
   await test('links: typed web addresses become usable, other words are refused', async () => {

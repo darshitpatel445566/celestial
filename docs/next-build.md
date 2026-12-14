@@ -621,3 +621,23 @@ Agreed 14 Dec: one APK with all of it, then one test pass.
   end. Tapping the source line while reading opens the PDF at that page (`pdfview?page=`). Into
   the note now if it is open, else when it next opens (`src/notes/noteInbox.ts`, shared with Make
   text). Page tests: /tmp/harness/test17.py; viewer test /tmp/pdfh/t4.py.
+
+## Round B part 2: Celestial's own browser — built 14 Dec (quick update 34 on build 30)
+- `/browse` (src/app/browse.tsx, root route): ✕ and the page's title + site on top, a thin
+  progress line, ⋯ = Highlights on this page (n) / Open in phone's browser / Copy link / Share /
+  Reload; Android Back = the page before. Other apps' links (mailto, tel, WhatsApp, Play Store)
+  go to their apps. Opens from link boxes, links tapped in a note (while reading), Look up's "Open
+  in browser", and web quotes' source lines (scrolls to the highlight).
+- In the page (`src/notes/web/pageScript.ts`, injected; Android's text bar off via QUIET_MENU):
+  selected words → our menu (5 colours = highlight; Add to note; Copy; Look up; Share); tapping a
+  highlight → colours / Add to note / Remove; the page's own text boxes get Cut / Copy / Paste /
+  Select all (Paste from the app's clipboard). Highlights are drawn with the browser's highlight
+  layer (the page isn't changed) and kept in the notes database v7 `web_highlights` (words + 32
+  letters before/after; found again by them, the right one when the words repeat; re-found when
+  the page changes under them); in backups (`webHighlights`). Not found → listed as "Not found on
+  the page now".
+- Add to note: a quote ("— Page title · site", tap = the page at that highlight) into the note the
+  page was opened from, under its link box (`lb:<address>`) or the line with its link
+  (`link:<address>`), after earlier quotes; opened without a note (Look up) → "Add to which note?"
+  (New note — named after the page, the quote in it — or the 8 last edited); later quotes from that
+  browser go to the same note. Tests: /tmp/web/t1.py (page script), /tmp/harness/test18.py.

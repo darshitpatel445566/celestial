@@ -10,6 +10,7 @@ import { readAloud } from '../../ui/ReadAloud';
 import { openWebSearch } from '../../ui/WebSearch';
 import { openLinkBoxSheet } from '../LinkBoxSheet';
 import { boxPreview, previewFor } from '../linkPreview';
+import { openBrowser, parseWebSource } from '../web/openBrowser';
 import type { CelInstance } from './bridge';
 import type { CelMessage } from './protocol';
 
@@ -39,11 +40,14 @@ async function paste(editor: CelInstance, plain: boolean) {
  * What both editors (a note's page and the quick card) do the same way: links, haptics, the menu's
  * Cut, Copy and Paste, the search sheet, Read aloud and Ask AI. True when the message was handled.
  */
-export function handleSharedMessage(m: CelMessage, editor: CelInstance): boolean {
+export function handleSharedMessage(m: CelMessage, editor: CelInstance, from?: { noteId: string; label?: string }): boolean {
   const showToast = useUi.getState().showToast;
   switch (m.type) {
     case 'cel-open':
-      if (/^(https?:|mailto:|tel:)/i.test(m.payload)) Linking.openURL(m.payload).catch(() => {});
+      // Web pages open in Celestial's browser (quotes from them come back under this link).
+      if (/^https?:/i.test(m.payload))
+        openBrowser({ url: m.payload, from: from?.label ?? 'Note', noteId: from?.noteId, anchor: from ? `link:${m.payload}` : null });
+      else if (/^(mailto:|tel:)/i.test(m.payload)) Linking.openURL(m.payload).catch(() => {});
       return true;
     case 'cel-lb-need': {
       const url = m.payload;
@@ -53,13 +57,18 @@ export function handleSharedMessage(m: CelMessage, editor: CelInstance): boolean
       return true;
     }
     case 'cel-lb-open':
-      if (/^https?:/i.test(m.payload)) Linking.openURL(m.payload).catch(() => {});
+      openBrowser({ url: m.payload, from: from?.label ?? 'Note', noteId: from?.noteId, anchor: from ? `lb:${m.payload}` : null });
       return true;
     case 'cel-lb-more':
       openLinkBoxSheet({ url: m.payload.url, pos: m.payload.pos, send: (c) => editor.cel(c) });
       return true;
     case 'cel-qsrc': {
-      // "pdf:<attachment id>:<page>": the PDF at that page.
+      // "pdf:<attachment id>:<page>": the PDF at that page; "web:<highlight>:<address>": the page, at the highlight.
+      const web = parseWebSource(m.payload);
+      if (web) {
+        openBrowser({ url: web.url, from: from?.label ?? 'Note', noteId: from?.noteId, hl: web.id });
+        return true;
+      }
       const [kind, id, page] = m.payload.split(':');
       if (kind === 'pdf' && id) router.push({ pathname: '/pdfview', params: { id, page: page ?? '1', from: 'Note' } });
       return true;

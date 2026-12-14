@@ -8,6 +8,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { create } from 'zustand';
 
 import { tick } from '../lib/haptics';
+import { openBrowser } from '../notes/web/openBrowser';
 import { Icon } from './Icon';
 import { T } from './Text';
 import { color } from './theme';
@@ -41,7 +42,7 @@ const MIN_HEIGHT = 140;
 /**
  * Google results for the selected words, in a sheet from the bottom (like Look Up on an iPhone).
  * It opens halfway; drag the top up to read more, down to close. Results open inside the sheet;
- * "Open in browser" takes the page you are on to the phone's browser.
+ * "Open in browser" takes the page you are on to Celestial's browser (highlights, Add to note).
  */
 function SearchSheet({ query, onClose }: { query: string; onClose: () => void }) {
   const insets = useSafeAreaInsets();
@@ -126,7 +127,8 @@ function SearchSheet({ query, onClose }: { query: string; onClose: () => void })
 
   const openOutside = () => {
     tick();
-    Linking.openURL(page.url).catch(() => {});
+    onClose();
+    openBrowser({ url: page.url, from: 'Look up' });
   };
 
   return (
