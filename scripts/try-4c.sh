@@ -20,7 +20,7 @@ screen 1-home
 
 # 1. Text and a link shared while Celestial is open.
 adb shell "am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'Paddy prices today https://example.com/paddy' --es android.intent.extra.SUBJECT 'Paddy page' -n $PKG/.MainActivity"
-sleep 8
+sleep 14
 screen 2-shared-text
 
 # 2. A PDF opened with Celestial (content:// from the media store).
@@ -35,13 +35,23 @@ if [ -n "$ID" ]; then
   sleep 8
   screen 3-opened-pdf
   # Tap the PDF card: it opens in Celestial's viewer.
-  B=$(grep -o 'text="[^"]*celestial-test[^"]*"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' out/3-opened-pdf.xml | head -1 | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]')
+  B=$(grep -o '<node [^>]*text="celestial-test.pdf"[^>]*>' out/3-opened-pdf.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]')
   echo "card bounds: $B"
   if [ -n "$B" ]; then
     read X1 Y1 X2 Y2 <<< "$(echo "$B" | tr -d '[]' | tr ',' ' ' | awk '{print $1, $2, $3, $4}')"
     adb shell input tap $(( (X1 + X2) / 2 )) $(( (Y1 + Y2) / 2 ))
-    sleep 8
+    sleep 10
     screen 4-viewer
+    # Find a word in the PDF: the magnifier, type, the count.
+    F=$(grep -o '<node [^>]*content-desc="Find words in this PDF"[^>]*>' out/4-viewer.xml | head -1 | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]')
+    if [ -n "$F" ]; then
+      read X1 Y1 X2 Y2 <<< "$(echo "$F" | tr -d '[]' | tr ',' ' ' | awk '{print $1, $2, $3, $4}')"
+      adb shell input tap $(( (X1 + X2) / 2 )) $(( (Y1 + Y2) / 2 ))
+      sleep 2
+      adb shell input text discipline
+      sleep 4
+      screen 5-find
+    fi
   fi
 fi
 echo "pid at the end: $(adb shell pidof $PKG)"
