@@ -44,31 +44,30 @@ if [ -n "$ID" ]; then
     adb shell input tap $(( (X1 + X2) / 2 )) $(( (Y1 + Y2) / 2 ))
   }
   sleep 4
-  tapnode 3-opened-pdf 'text="celestial-test.pdf"'
-  sleep 2
-  screen 4a-after-tap
-  sleep 8
-  screen 4b-after-tap
-  if ! grep -q 'Find words in this PDF' out/4b-after-tap.xml; then
-    adb shell input keyevent KEYCODE_BACK; sleep 2
-    adb shell am start -W -n "$PKG/.MainActivity"; sleep 3
-    screen 5-note-again
-    tapnode 5-note-again 'text="More for this file"'
-    sleep 3
-    screen 6-sheet
-    tapnode 6-sheet 'text="Open"'
-    sleep 10
-    screen 7-viewer
-  fi
-  V=out/4b-after-tap.xml; [ -f out/7-viewer.xml ] && V=out/7-viewer.xml
-  if grep -q 'Find words in this PDF' "$V"; then
-    tapnode "$(basename "$V" .xml)" 'content-desc="Find words in this PDF"'
+  # Does a tap reach the note's page here at all? The folder chip opens a native sheet.
+  tapnode 3-opened-pdf 'text="Folder: Inbox. Change folder"'
+  sleep 3
+  screen 4-folder-chip
+  adb shell input keyevent KEYCODE_BACK; sleep 2
+  # The PDF card, with a slower press (down, 120 ms, up).
+  B=$(grep -o '<node [^>]*text="celestial-test.pdf"[^>]*>' out/3-opened-pdf.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]')
+  read X1 Y1 X2 Y2 <<< "$(echo "$B" | tr -d '[]' | tr ',' ' ' | awk '{print $1, $2, $3, $4}')"
+  CX=$(( (X1 + X2) / 2 )); CY=$(( (Y1 + Y2) / 2 ))
+  adb shell "input motionevent DOWN $CX $CY; sleep 0.12; input motionevent UP $CX $CY"
+  sleep 10
+  screen 5-after-card
+  if grep -q 'Find words in this PDF' out/5-after-card.xml; then
+    tapnode 5-after-card 'content-desc="Find words in this PDF"'
     sleep 2
     adb shell input text discipline
     sleep 4
-    screen 8-find
+    screen 6-find
   fi
 fi
+# The viewer screen itself, by its address (a made-up id: it must say the PDF isn't here).
+adb shell "am start -W -a android.intent.action.VIEW -d 'celestial://pdfview?id=nope' -n $PKG/.MainActivity"
+sleep 8
+screen 7-viewer-route
 echo "pid at the end: $(adb shell pidof $PKG)"
 adb logcat -d -b crash > out/crash.txt 2>&1
 adb logcat -d -v time > out/all.txt 2>&1
