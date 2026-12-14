@@ -28,7 +28,9 @@ export type PdfCommand =
   | { cmd: 'read'; from: 'page' | 'selection' }
   | { cmd: 'readMark'; page: number; start: number; end: number }
   | { cmd: 'readFollow' }
-  | { cmd: 'readEnd' };
+  | { cmd: 'readEnd' }
+  /** The PDF belongs to a note: its menus offer Add to note. */
+  | { cmd: 'canQuote'; on: boolean };
 
 /** Viewer page → app. */
 export type PdfMessage =
@@ -52,7 +54,9 @@ export type PdfMessage =
   | { type: 'pdf-link'; url: string }
   /** Text to read aloud: one block per page, starting with `page`. */
   | { type: 'pdf-read'; page: number; blocks: string[]; start: number }
-  | { type: 'pdf-read-none' };
+  | { type: 'pdf-read-none' }
+  /** Add these highlighted words to the PDF's note (each with its page and the highlight's note). */
+  | { type: 'pdf-quote'; items: { text: string; page: number; note: string }[] };
 
 /** App → tools page. */
 export type ToolsCommand =

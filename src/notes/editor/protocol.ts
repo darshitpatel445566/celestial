@@ -81,8 +81,15 @@ export type CelCommand =
   | { cmd: 'attPlayback'; id: string; pos: number; dur: number; playing: boolean }
   | { cmd: 'attRemove'; id: string }
   | { cmd: 'attUpdate'; id: string; attrs: Partial<AttachmentInfo> }
-  /** A voice note's text, under its card: a heading and paragraphs (replaces text made before). */
+  /** A voice note's text, under its card after text made before: a heading and paragraphs. */
   | { cmd: 'voiceText'; id: string; title: string; paragraphs: string[] }
+  /** Quotes (from a PDF's highlights): under the card `of` after what is already there, else at the end. */
+  | { cmd: 'quotes'; of: string | null; items: QuoteItem[] }
+  /** A link box's preview (or that it couldn't be read); `image` is a picture's data address. */
+  | { cmd: 'lbData'; url: string; preview: LinkBoxPreview }
+  /** A link box back to a link in a line of its own; or gone. `pos` is where its ⋯ was tapped. */
+  | { cmd: 'lbToLink'; url: string; pos: number }
+  | { cmd: 'lbRemove'; url: string; pos: number }
   // Dictation: start (caret marked), words being heard (grey), a finished phrase (typed), stop.
   | { cmd: 'dictStart' }
   | { cmd: 'dictHeard'; text: string }
@@ -111,6 +118,19 @@ export type AttachmentInfo = {
   height?: number | null;
   /** Photos: 'card' shows a small card instead of the whole picture */
   display?: '' | 'card' | null;
+};
+
+/** A quote put into a note: the words, a source line ("Rates.pdf, page 4"), what it opens, a first thought. */
+export type QuoteItem = { text: string; source: string; src: string; note?: string };
+
+/** What a link box shows for its page. */
+export type LinkBoxPreview = {
+  state: 'ready' | 'failed';
+  title: string;
+  description: string;
+  site: string;
+  /** The small picture as a data address, or null */
+  image: string | null;
 };
 
 /** A highlight's note, for the sheet that shows it: the highlighted words, its colour and note. */
@@ -159,6 +179,12 @@ export type CelMessage =
   | { type: 'cel-att-need'; payload: string }
   | { type: 'cel-att-open'; payload: { id: string; kind: AttachmentInfo['kind'] } }
   | { type: 'cel-att-more'; payload: { id: string; kind: AttachmentInfo['kind']; display?: '' | 'card' } }
+  /** Link boxes: its preview is needed; tapped (open); its ⋯ (at `pos`). */
+  | { type: 'cel-lb-need'; payload: string }
+  | { type: 'cel-lb-open'; payload: string }
+  | { type: 'cel-lb-more'; payload: { url: string; pos: number } }
+  /** A quote's source line was tapped: what it opens (`pdf:<id>:<page>`). */
+  | { type: 'cel-qsrc'; payload: string }
   /** Find in note: how many matches, and which one is current (-1: none). */
   | { type: 'cel-find'; payload: { count: number; index: number } }
   /** Quick card only: how tall the writing is, in CSS pixels, so the card can grow with it. */
@@ -181,6 +207,10 @@ export const CEL_MESSAGES = [
   'cel-att-need',
   'cel-att-open',
   'cel-att-more',
+  'cel-lb-need',
+  'cel-lb-open',
+  'cel-lb-more',
+  'cel-qsrc',
   'cel-height',
   'cel-item',
 ] as const;

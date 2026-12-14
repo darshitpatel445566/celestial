@@ -365,7 +365,7 @@ export const VoiceTextMark = Extension.create({
   addGlobalAttributes() {
     return [
       {
-        types: ['paragraph', 'heading'],
+        types: ['paragraph', 'heading', 'blockquote'],
         attributes: {
           of: {
             default: null,
@@ -379,18 +379,24 @@ export const VoiceTextMark = Extension.create({
   },
 });
 
-/** Adds a voice note's text under its card, after any text made before. False when the card isn't in the note. */
-export function setVoiceText(editor: Editor, id: string, title: string, paragraphs: string[]): boolean {
+/** Where text for an attachment goes: after its card and the blocks right under it that carry its id. */
+export function afterCardText(editor: Editor, id: string): number | null {
   const at = positionsOf(editor, id)[0];
-  if (!at) return false;
-  const { state } = editor;
-  const { schema } = state;
+  if (!at) return null;
   const from = at.pos + at.node.nodeSize;
-  const $from = state.doc.resolve(from);
+  const $from = editor.state.doc.resolve(from);
   const parent = $from.parent;
-  // After the card's earlier text (the blocks right under it that carry its id).
   let end = from;
   for (let i = $from.index(); i < parent.childCount && parent.child(i).attrs.of === id; i++) end += parent.child(i).nodeSize;
+  return end;
+}
+
+/** Adds a voice note's text under its card, after any text made before. False when the card isn't in the note. */
+export function setVoiceText(editor: Editor, id: string, title: string, paragraphs: string[]): boolean {
+  const end = afterCardText(editor, id);
+  if (end === null) return false;
+  const { state } = editor;
+  const { schema } = state;
   const heading = schema.nodes.heading.create({ level: 3, of: id }, schema.text(title));
   const paras = (paragraphs.length ? paragraphs : ['']).map((p) =>
     schema.nodes.paragraph.create({ of: id }, p ? schema.text(p) : null)

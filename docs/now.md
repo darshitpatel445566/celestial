@@ -17,6 +17,29 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
   it already contains 4b (attachments). Waiting for his check (test list in the 4b message). Job logs are readable
   with `gh api repos/.../actions/jobs/<id>/logs`; artifacts are NOT (blob host blocked).
 
+## 14 Dec ~18:15: Update 33 = Round B part 1 (link boxes + PDF quotes) — see next-build.md
+- All checks: tsc, eslint, all tests (linkMeta 7, notes 28, share 3, pieces 5 …), page tests
+  test1–17 (test17 = boxes + quotes; test9 selector now skips the link bar), viewer t1–t4.
+- Not testable here: the phone's fetches (WhatsApp/phone UA, YouTube oEmbed, hidden page) and the
+  picture download/shrink — first real check is his phone. Watch Settings → Problems for
+  "Getting a link’s preview".
+- Next: Update 34 = Celestial's own browser (highlights kept per page, Add to note → the note he
+  came from; boxes and links open in it; Look up's "Open in browser" too).
+
+## 14 Dec ~17:45: Round B agreed (after "Everything is working. Lets move forward")
+Plan sent (link boxes; Celestial's own browser; PDF highlights → note; quote = quote block + small
+tappable source line + empty line for thoughts). His answers:
+- Web quotes → the note he came from (opened from its link/box); otherwise pick a note or new.
+- PDF quotes → under the PDF's card, one after another (like voice text).
+- Web highlights stay on the page (come back on reopen in Celestial; ⋯ lists them).
+- Order: Update 33 = link boxes + PDF quotes; Update 34 = the browser.
+Link boxes: paste a link alone on a line → box (thumb left, 2-line title, 1-line description,
+site); link in a sentence stays a link; cursor in a link → bar Open · Show as box · Copy; box ⋯ =
+Open in phone's browser, Copy link, Share, Show as link, Refresh, Delete; shared links arrive as
+boxes; preview fetched on the phone: WhatsApp-style request first, then phone browser, YouTube
+oEmbed, hidden page last; thumb saved small; title/description searchable.
+"No words found": he says everything works; treat as gone unless it comes back.
+
 ## 14 Dec ~17:30: Update 32 published (commit 1a68a24, run 49278528961, runtime f00ac6391f15 = build 30) — see next-build.md "His check of Update 31"
 - His report (16:48): 22× "[write] Cannot convert 'undefined'" = PDF pieces bug (fixed, 95%).
   Make text: his choice "Never replace, add a new block" (done). Selection: tap clears, menu off

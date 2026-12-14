@@ -19,6 +19,13 @@ test('shared text: one paragraph a line, links made links, HTML kept as text', (
   assert.equal(textToHtml('a\r\nb'), '<p>a</p><p>b</p>');
 });
 
+test('a shared link alone on its line becomes a link box', () => {
+  assert.equal(
+    textToHtml('Paddy prices rise\nhttps://agrowon.com/news/paddy?a=1&b=2'),
+    '<p>Paddy prices rise</p><div class="lb" data-link-box="" data-url="https://agrowon.com/news/paddy?a=1&amp;b=2"></div>'
+  );
+});
+
 test('title: the sending app’s subject, else a lone PDF’s name, else none', () => {
   assert.equal(titleFor({ subject: 'Paddy prices today', text: 'https://x.org', files: [] }), 'Paddy prices today');
   assert.equal(titleFor({ subject: 'https://x.org', text: 'https://x.org', files: [] }), '');

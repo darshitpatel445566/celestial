@@ -1,16 +1,19 @@
 /** Turning what another app shared into a note's title and paragraphs (pure, so it is tested). */
 import type { Shared, SharedFile } from '../../modules/celestial-share';
+import { singleUrl } from './linkMeta';
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const URL_RE = /\bhttps?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]}'’”]/gi;
 
-/** Shared text as note paragraphs, links made into links. */
+/** Shared text as note paragraphs, links made into links; a link alone on a line becomes a link box. */
 export function textToHtml(text: string): string {
   return text
     .replace(/\r\n?/g, '\n')
     .split('\n')
     .map((line) => {
+      const alone = singleUrl(line);
+      if (alone) return `<div class="lb" data-link-box="" data-url="${esc(alone)}"></div>`;
       let out = '';
       let at = 0;
       for (const m of line.matchAll(URL_RE)) {

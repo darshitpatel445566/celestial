@@ -160,3 +160,11 @@ body {
 #viewer:focus {
   outline: none;
 }
+
+/* Add to note: only for a PDF that belongs to a note. */
+.menu .quote-row {
+  display: none;
+}
+body.can-quote .menu .quote-row {
+  display: flex;
+}

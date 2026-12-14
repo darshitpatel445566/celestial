@@ -23,6 +23,7 @@ import { appStorage } from '../lib/storage';
 import { Problem } from './attach';
 import { explain, MIX_KEY, type Lang } from './DictateBar';
 import { fileOf } from './files';
+import { deliverToNote } from './noteInbox';
 import type { Attachment } from './sql';
 
 
@@ -41,47 +42,9 @@ const status = (text: string) => useJob.setState((s) => (s.job ? { job: { ...s.j
 
 // ── Getting the text into the note ───────────────────────────────────────────
 
-type Made = { attId: string; title: string; paragraphs: string[] };
-const PENDING_KEY = 'makeText.pending';
-const open = new Map<string, (m: Made) => void>();
-
-/** A note's page takes text as it is made (while the note is open). */
-export function onVoiceText(noteId: string, put: (m: Made) => void): () => void {
-  open.set(noteId, put);
-  return () => {
-    if (open.get(noteId) === put) open.delete(noteId);
-  };
-}
-
-function pendingAll(): Record<string, Made[]> {
-  try {
-    const raw = appStorage.getItem(PENDING_KEY);
-    return JSON.parse(typeof raw === 'string' ? raw : '{}') as Record<string, Made[]>;
-  } catch {
-    return {};
-  }
-}
-
-/** Text made while the note was closed: goes in when it opens. */
-export function takePendingText(noteId: string): Made[] {
-  const all = pendingAll();
-  const mine = all[noteId] ?? [];
-  if (mine.length) {
-    delete all[noteId];
-    appStorage.setItem(PENDING_KEY, JSON.stringify(all));
-  }
-  return mine;
-}
-
-function deliver(noteId: string, m: Made) {
-  const put = open.get(noteId);
-  if (put) {
-    put(m);
-    return;
-  }
-  const all = pendingAll();
-  all[noteId] = [...(all[noteId] ?? []).filter((x) => x.attId !== m.attId), m];
-  appStorage.setItem(PENDING_KEY, JSON.stringify(all));
+/** Into the note now if it is open, else when it next opens (noteInbox). */
+function deliver(noteId: string, m: { attId: string; title: string; paragraphs: string[] }) {
+  deliverToNote(noteId, { cmd: 'voiceText', id: m.attId, title: m.title, paragraphs: m.paragraphs });
 }
 
 // ── Words into paragraphs ───────────────────────────────────────────────────

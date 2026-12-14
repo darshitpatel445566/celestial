@@ -38,6 +38,8 @@ import {
   setPlayback,
   updateAttachmentAttrs,
 } from './attachments';
+import { boxToLink, linkBarPlugin, linkBoxLine, linkBoxNode, removeBox, setLinkPreview } from './linkbox';
+import { insertQuotes, QuoteSource } from './quotes';
 import { TrailingLine } from './trailing';
 import { dictEnd, dictHeard, dictatePlugin, dictStart, dictType } from './dictate';
 import { find, findEnd, findPlugin, findStep } from './find';
@@ -368,23 +370,34 @@ function linkTapPlugin() {
           return false;
         },
         touchend(view, event) {
-          const a = (event.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+          const target = event.target as HTMLElement | null;
+          const a = target?.closest?.('a[href]') as HTMLAnchorElement | null;
+          const src = (target?.closest?.('p[data-qsrc]') as HTMLElement | null)?.dataset.qsrc;
           const s = start;
           start = null;
-          if (!a || !s || view.hasFocus()) return false;
+          if ((!a && !src) || !s || view.hasFocus()) return false;
           const t = event.changedTouches[0];
           if (Math.abs(t.clientX - s.x) > 10 || Math.abs(t.clientY - s.y) > 10 || Date.now() - s.at > 500) return false;
           event.preventDefault();
-          post({ type: 'cel-open', payload: a.href });
+          // A quote's source line opens what it came from (the PDF at its page).
+          if (src) post({ type: 'cel-qsrc', payload: src });
+          else if (a) post({ type: 'cel-open', payload: a.href });
           return true;
         },
         click(view, event) {
-          const a = (event.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
-          if (!a) return false;
+          const target = event.target as HTMLElement | null;
+          const a = target?.closest?.('a[href]') as HTMLAnchorElement | null;
+          const src = (target?.closest?.('p[data-qsrc]') as HTMLElement | null)?.dataset.qsrc;
+          if (!a && !src) return false;
+          if ((event as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities?.firesTouchEvents && src && !a) return false;
           // Never let the page itself navigate away.
-          event.preventDefault();
-          if (!view.hasFocus()) post({ type: 'cel-open', payload: a.href });
-          return true;
+          if (a) event.preventDefault();
+          if (!view.hasFocus()) {
+            if (src) post({ type: 'cel-qsrc', payload: src });
+            else if (a) post({ type: 'cel-open', payload: a.href });
+            return true;
+          }
+          return !!a;
         },
       },
     },
@@ -599,7 +612,11 @@ export function contentOf(editor: Editor): NoteContent {
     // A photo, scan, file or voice note shows in lists as a line naming it.
     text: doc
       .textBetween(start, doc.content.size, '\n', (leaf) =>
-        leaf.type.name === 'attachment' ? attachmentLine(leaf.attrs as AttachmentInfo) : '\n'
+        leaf.type.name === 'attachment'
+          ? attachmentLine(leaf.attrs as AttachmentInfo)
+          : leaf.type.name === 'linkBox'
+            ? linkBoxLine(String(leaf.attrs.url ?? ''))
+            : '\n'
       )
       .replace(/\n{3,}/g, '\n\n')
       .trim(),
@@ -645,7 +662,9 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       Strike,
       Highlight,
       attachmentNode(post),
+      linkBoxNode(post),
       VoiceTextMark,
+      QuoteSource,
       TrailingLine,
       HardBreak,
       ListItem,
@@ -695,6 +714,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       highlightPlugin(() => this.editor, post),
       findPlugin(post),
       attachmentTapPlugin(post),
+      linkBarPlugin(() => this.editor, post),
       dictatePlugin(),
       tableControlsPlugin(() => this.editor, () => post({ type: 'cel-haptic' })),
       ...(this.options.mode === 'quick' ? [heightPlugin(() => kitStorage(this.editor).room)] : []),
@@ -919,6 +939,18 @@ function run(editor: Editor, command: CelCommand) {
       return;
     case 'voiceText':
       setVoiceText(editor, command.id, command.title, command.paragraphs);
+      return;
+    case 'quotes':
+      insertQuotes(editor, command.of, command.items);
+      return;
+    case 'lbData':
+      setLinkPreview(command.url, command.preview);
+      return;
+    case 'lbToLink':
+      boxToLink(editor, command.url, command.pos);
+      return;
+    case 'lbRemove':
+      removeBox(editor, command.url, command.pos);
       return;
     case 'find':
       find(editor, command.query, post);

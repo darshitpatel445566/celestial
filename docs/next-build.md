@@ -592,3 +592,32 @@ Agreed 14 Dec: one APK with all of it, then one test pass.
   touch). Page test /tmp/harness/test16.py.
 - Still open: "No words found". Asked him for Try phone features → Read words in a picture, and
   where he saw it (photo ⋯, scan ⋯ or Search) + Read its words again on that item.
+
+## Round B part 1: link boxes and PDF quotes — built 14 Dec (quick update 33 on build 30)
+- Link boxes (`editor-web/src/linkbox.ts`, node `linkBox`, `<div class="lb" data-link-box
+  data-url>`): a link pasted alone on an empty top-level line becomes a box (also when the
+  keyboard's clipboard types it in at once: handleTextInput ≥ 10 characters); a link inside words
+  stays a link. Box: picture left (56 px), title (2 lines), one line about it, the site; tap opens
+  it (phone's browser until Celestial's browser comes), ⋯ → sheet (`LinkBoxSheet.tsx`, root
+  layout): Open in phone's browser, Copy link, Share, Show as link (title as the link's words),
+  Refresh preview, Delete. Caret in a link → bar Open · Show as box · Copy (a link that is the whole
+  line becomes a box in its place; inside words, the box goes on the line after). The note keeps
+  only the address; its plain-text line is the site (never changes, so a preview arriving isn't an
+  edit). Shared text: a link alone on a line arrives as a box (`shareText.ts`).
+- Previews (`src/notes/linkPreview.ts`, parser `linkMeta.ts` + tests/linkMeta.test.ts): on the
+  phone; asked as WhatsApp first, then as a phone browser (XHR, stops at the headers for anything
+  that isn't a web page or is over 4 MB), YouTube via oEmbed, last a hidden web view
+  (`LinkPeek.tsx`, 15 s, http(s) only, waits past "Just a moment…" pages). Open Graph → Twitter →
+  JSON-LD → Amazon's product title/picture → <title>/description → site icon; site names cut from
+  titles. Picture kept small (320 px JPEG) in `link-previews/`; preview kept in the notes database
+  v6 table `link_previews` (search finds a note by its boxes' titles, words and sites; the notes'
+  `extra` is refreshed when a preview arrives, without moving them). Failed pages retried after 30
+  minutes or on Refresh.
+- PDF quotes: the viewer's selection menu and a highlight's menu get "Add to note" (only for a PDF
+  kept with a note; selection: highlighted in yellow and added); ⋯ → "Add all highlights to note"
+  (saved first, page order). Quote = blockquote (`data-of=<pdf id>`) with the words + a small
+  source line "— Rates.pdf, page 4" (`data-qsrc="pdf:<id>:<page>"`) + a line for thoughts (the
+  highlight's note, if any); under the PDF's card after what is already there; no card → at the
+  end. Tapping the source line while reading opens the PDF at that page (`pdfview?page=`). Into
+  the note now if it is open, else when it next opens (`src/notes/noteInbox.ts`, shared with Make
+  text). Page tests: /tmp/harness/test17.py; viewer test /tmp/pdfh/t4.py.

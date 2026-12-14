@@ -216,6 +216,42 @@ async function save(id: number) {
 
 type TItem = { str: string; transform: number[]; width: number; height: number; hasEOL?: boolean };
 
+/**
+ * The words under a highlight: the part of each piece of text its boxes cover (widened to whole
+ * words; letters are taken as equally wide). `quads`: 8 numbers a box (PDF points); else `rect`.
+ */
+function wordsUnder(items: TItem[], quads: ArrayLike<number> | null | undefined, rect: number[] | null | undefined): string {
+  const boxes: [number, number, number, number][] = [];
+  if (quads && quads.length >= 8) {
+    for (let i = 0; i + 7 < quads.length; i += 8) {
+      const xs = [quads[i], quads[i + 2], quads[i + 4], quads[i + 6]];
+      const ys = [quads[i + 1], quads[i + 3], quads[i + 5], quads[i + 7]];
+      boxes.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+    }
+  } else if (rect && rect.length >= 4) boxes.push([rect[0], rect[1], rect[2], rect[3]]);
+  const parts: string[] = [];
+  for (const it of items) {
+    const x0 = it.transform[4];
+    const x1 = x0 + it.width;
+    const y0 = it.transform[5];
+    const y1 = y0 + (it.height || 10);
+    for (const [bx0, by0, bx1, by1] of boxes) {
+      const vertical = Math.min(y1, by1) - Math.max(y0, by0);
+      const from = Math.max(x0, bx0);
+      const to = Math.min(x1, bx1);
+      if (vertical < (y1 - y0) * 0.4 || to - from < 1 || !it.str) continue;
+      const n = it.str.length;
+      let a = Math.floor(((from - x0) / (x1 - x0 || 1)) * n);
+      let z = Math.ceil(((to - x0) / (x1 - x0 || 1)) * n);
+      while (a > 0 && !/\s/.test(it.str[a - 1])) a--;
+      while (z < n && !/\s/.test(it.str[z])) z++;
+      parts.push(it.str.slice(a, z));
+      break;
+    }
+  }
+  return parts.join(' ').replace(/\s+/g, ' ').trim();
+}
+
 /** Every highlight in a PDF, with the words under it (for search) and its note. */
 async function summarize(d: Doc): Promise<PdfSummary> {
   const highlights: PdfHighlight[] = [];
@@ -225,38 +261,7 @@ async function summarize(d: Doc): Promise<PdfSummary> {
     if (!annots.length) continue;
     const items = (await page.getTextContent()).items.filter((it) => 'str' in it) as unknown as TItem[];
     for (const a of annots as { quadPoints?: ArrayLike<number>; rect: number[]; color?: ArrayLike<number>; contentsObj?: { str: string } }[]) {
-      const boxes: [number, number, number, number][] = [];
-      const q = a.quadPoints;
-      if (q && q.length >= 8) {
-        for (let i = 0; i + 7 < q.length; i += 8) {
-          const xs = [q[i], q[i + 2], q[i + 4], q[i + 6]];
-          const ys = [q[i + 1], q[i + 3], q[i + 5], q[i + 7]];
-          boxes.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
-        }
-      } else boxes.push([a.rect[0], a.rect[1], a.rect[2], a.rect[3]]);
-      // The words under the highlight: the part of each piece of text its boxes cover (widened to
-      // whole words; letters are taken as equally wide).
-      const parts: string[] = [];
-      for (const it of items) {
-        const x0 = it.transform[4];
-        const x1 = x0 + it.width;
-        const y0 = it.transform[5];
-        const y1 = y0 + (it.height || 10);
-        for (const [bx0, by0, bx1, by1] of boxes) {
-          const vertical = Math.min(y1, by1) - Math.max(y0, by0);
-          const from = Math.max(x0, bx0);
-          const to = Math.min(x1, bx1);
-          if (vertical < (y1 - y0) * 0.4 || to - from < 1 || !it.str) continue;
-          const n = it.str.length;
-          let a = Math.floor(((from - x0) / (x1 - x0 || 1)) * n);
-          let z = Math.ceil(((to - x0) / (x1 - x0 || 1)) * n);
-          while (a > 0 && !/\s/.test(it.str[a - 1])) a--;
-          while (z < n && !/\s/.test(it.str[z])) z++;
-          parts.push(it.str.slice(a, z));
-          break;
-        }
-      }
-      const words = parts.join(' ').replace(/\s+/g, ' ').trim();
+      const words = wordsUnder(items, a.quadPoints, a.rect);
       highlights.push({ page: p, text: words, note: a.contentsObj?.str ?? '', color: nearestColor(a.color) });
     }
   }
@@ -269,6 +274,8 @@ const ICON = {
   note: '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M5 3h14a2 2 0 0 1 2 2v10l-6 6H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm0 2v14h9v-5a1 1 0 0 1 1-1h4V5H5Zm11 10v3.6l3.6-3.6H16ZM7 8h10v2H7V8Zm0 4h6v2H7v-2Z"/></svg>',
   copy: '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M8 3h11a2 2 0 0 1 2 2v12h-2V5H8V3ZM5 7h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm0 2v10h10V9H5Z"/></svg>',
   read: '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M3 9h4l5-4v14l-5-4H3V9Zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4ZM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6Z"/></svg>',
+  quote:
+    '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M5 3h10l4 4v6h-2V8h-3V5H5v14h7v2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm1 6h6v2H6V9Zm0 4h6v2H6v-2Zm12 2h2v3h3v2h-3v3h-2v-3h-3v-2h3v-3Z"/></svg>',
   remove: '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12l-1 12H7L6 9Zm3 2v8h2v-8H9Zm4 0v8h2v-8h-2Z"/></svg>',
 };
 
@@ -286,8 +293,12 @@ selMenu.innerHTML =
   `<div class="row">${dots(null)}</div>` +
   `<div class="row"><button type="button" data-act="note">${ICON.note}<span>Note</span></button>` +
   `<button type="button" data-act="copy">${ICON.copy}<span>Copy</span></button>` +
-  `<button type="button" data-act="read">${ICON.read}<span>Read aloud</span></button></div>`;
+  `<button type="button" data-act="read">${ICON.read}<span>Read aloud</span></button></div>` +
+  `<div class="row quote-row"><button type="button" data-act="quote">${ICON.quote}<span>Add to note</span></button></div>`;
 document.body.appendChild(selMenu);
+
+/** The PDF belongs to a note: Add to note is offered (the app says so once the PDF is open). */
+let canQuote = false;
 
 const hlMenu = document.createElement('div');
 hlMenu.className = 'menu';
@@ -381,8 +392,8 @@ async function backToReading() {
   }
 }
 
-/** Highlights the selected words in a colour; then maybe opens the note for it. */
-function highlightSelection(color: string, thenNote: boolean) {
+/** Highlights the selected words in a colour; then maybe opens the note for it, or adds them to the PDF's note. */
+function highlightSelection(color: string, then: 'none' | 'note' | 'quote') {
   const at = selectionInText();
   if (!at || !ui) return;
   const quote = at.sel.toString().replace(/\s+/g, ' ').trim();
@@ -400,7 +411,8 @@ function highlightSelection(color: string, thenNote: boolean) {
     }
     void backToReading().then(() => {
       if (ed) changed();
-      if (ed && thenNote) post({ type: 'pdf-hl-note', key: ed.id, note: '', quote, color });
+      if (ed && then === 'note') post({ type: 'pdf-hl-note', key: ed.id, note: '', quote, color });
+      if (then === 'quote' && quote) post({ type: 'pdf-quote', items: [{ text: quote, page: pageIndex + 1, note: '' }] });
     });
   };
   setTimeout(() => done(20), 30);
@@ -412,12 +424,13 @@ selMenu.addEventListener('click', (e) => {
   e.preventDefault();
   const color = b.getAttribute('data-color');
   if (color) {
-    highlightSelection(color, false);
+    highlightSelection(color, 'none');
     return;
   }
   const act = b.getAttribute('data-act');
   const at = selectionInText();
-  if (act === 'note') highlightSelection('yellow', true);
+  if (act === 'note') highlightSelection('yellow', 'note');
+  else if (act === 'quote') highlightSelection('yellow', 'quote');
   else if (act === 'copy' && at) {
     post({ type: 'pdf-copy', text: at.sel.toString() });
     at.sel.removeAllRanges();
@@ -506,7 +519,8 @@ function showHighlightMenu(ed: Editor, box: DOMRect) {
   hlMenu.innerHTML =
     `<div class="row">${dots(color)}</div>` +
     `<div class="row"><button type="button" data-act="note">${ICON.note}<span>${hasNote ? 'Read note' : 'Note'}</span></button>` +
-    `<button type="button" data-act="remove">${ICON.remove}<span>Remove</span></button></div>`;
+    `<button type="button" data-act="remove">${ICON.remove}<span>Remove</span></button></div>` +
+    (canQuote ? `<div class="row"><button type="button" data-act="quote">${ICON.quote}<span>Add to note</span></button></div>` : '');
   selMenu.classList.remove('shown');
   placeMenu(hlMenu, box);
 }
@@ -577,8 +591,42 @@ hlMenu.addEventListener('click', (e) => {
   } else if (act === 'note') {
     hlMenu.classList.remove('shown');
     post({ type: 'pdf-hl-note', key: ed.id, note: ed.comment?.text ?? '', quote: '', color: colorOfHex(ed.color) });
+  } else if (act === 'quote') {
+    const fileId = tapped.annotationId;
+    hlMenu.classList.remove('shown');
+    tapped = null;
+    void (async () => {
+      const text = await wordsOfHighlight(ed, fileId);
+      void backToReading();
+      // No words (a picture, or a scan before its words are in): the app says so.
+      post({ type: 'pdf-quote', items: text ? [{ text, page: ed.pageIndex + 1, note: ed.comment?.text ?? '' }] : [] });
+    })();
   }
 });
+
+/** The words under a highlight: one saved in the file (by its id), or one made here. */
+async function wordsOfHighlight(ed: Editor, fileId: string | null): Promise<string> {
+  if (!doc) return '';
+  const page = await doc.getPage(ed.pageIndex + 1);
+  let quads: ArrayLike<number> | null | undefined;
+  let rect: number[] | null | undefined;
+  const id = fileId ?? ed.annotationElementId ?? null;
+  if (id) {
+    const a = (await page.getAnnotations()).find((x: { id?: string }) => x.id === id) as
+      | { quadPoints?: ArrayLike<number>; rect?: number[] }
+      | undefined;
+    quads = a?.quadPoints;
+    rect = a?.rect;
+  }
+  if (!quads && !rect) {
+    const made = (ed as unknown as { serialize?: () => { quadPoints?: ArrayLike<number>; rect?: number[] } | null }).serialize?.();
+    quads = made?.quadPoints;
+    rect = made?.rect;
+  }
+  if (!quads && !rect) return '';
+  const items = (await page.getTextContent()).items.filter((it) => 'str' in it) as unknown as TItem[];
+  return wordsUnder(items, quads, rect);
+}
 
 function setNote(key: string, text: string) {
   const ed = ui?.getEditor(key);
@@ -908,6 +956,10 @@ function handle(c: PdfCommand) {
       lastMark = null;
       pending = null;
       clearMarks();
+      return;
+    case 'canQuote':
+      canQuote = c.on;
+      document.body.classList.toggle('can-quote', c.on);
       return;
   }
 }

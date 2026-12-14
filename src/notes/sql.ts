@@ -5,6 +5,7 @@
  * (deleted_at), and notes erased for good leave a tombstone.
  */
 import type { NoteFont } from './editor/protocol';
+import { hostOf, linkBoxUrls } from './linkMeta';
 
 export type SqlParam = string | number | null;
 
@@ -124,6 +125,19 @@ CREATE TABLE IF NOT EXISTS attachments (
 CREATE INDEX IF NOT EXISTS attachments_note ON attachments (note_id);
 `;
 
+/** Link boxes' previews (title, words, site, small picture), by address: a cache, fetched again when missing. */
+const SCHEMA_V6 = `
+CREATE TABLE IF NOT EXISTS link_previews (
+  url TEXT PRIMARY KEY NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  site TEXT NOT NULL DEFAULT '',
+  image TEXT NOT NULL DEFAULT '',
+  ok INTEGER NOT NULL DEFAULT 0,
+  fetched_at INTEGER NOT NULL
+);
+`;
+
 const SCHEMA_V2 = `
 CREATE TABLE IF NOT EXISTS note_pins (
   note_id TEXT NOT NULL,
@@ -218,6 +232,12 @@ export async function migrate(db: SqlDb, now: number = Date.now()): Promise<void
       if (!cols.some((c) => c.name === 'marks')) await db.exec("ALTER TABLE attachments ADD COLUMN marks TEXT NOT NULL DEFAULT ''");
       if (!cols.some((c) => c.name === 'words_added')) await db.exec('ALTER TABLE attachments ADD COLUMN words_added INTEGER');
       await db.exec('PRAGMA user_version = 5');
+    });
+  }
+  if (version < 6) {
+    await db.tx(async () => {
+      await db.exec(SCHEMA_V6);
+      await db.exec('PRAGMA user_version = 6');
     });
   }
   if (!(await hasSearchIndex(db))) {
@@ -810,8 +830,61 @@ async function attachmentWords(db: SqlDb, noteId: string): Promise<string> {
     .join('\n');
 }
 
+/** The words of a note's link boxes (their pages' titles, descriptions and sites), for search. */
+async function linkWords(db: SqlDb, html: string): Promise<string> {
+  const urls = linkBoxUrls(html);
+  if (!urls.length) return '';
+  const out: string[] = [];
+  for (const url of urls) {
+    const p = await getLinkPreview(db, url);
+    out.push(...(p && p.ok ? [p.title, p.description, p.site] : [hostOf(url)]));
+  }
+  return out.filter((x) => x && x.trim()).join('\n');
+}
+
 async function extraFor(db: SqlDb, noteId: string, html: string): Promise<string> {
-  return [extraOf(html), await attachmentWords(db, noteId)].filter(Boolean).join('\n');
+  return [extraOf(html), await attachmentWords(db, noteId), await linkWords(db, html)].filter(Boolean).join('\n');
+}
+
+// ── Link previews ───────────────────────────────────────────────────────────
+
+export type LinkPreview = {
+  url: string;
+  title: string;
+  description: string;
+  site: string;
+  /** The small picture's file name ('' for none) */
+  image: string;
+  /** False: the page couldn't be read (tried again later) */
+  ok: boolean;
+  fetchedAt: number;
+};
+
+type LinkPreviewSql = { url: string; title: string; description: string; site: string; image: string; ok: number; fetched_at: number };
+
+export async function getLinkPreview(db: SqlDb, url: string): Promise<LinkPreview | null> {
+  const r = await db.get<LinkPreviewSql>('SELECT * FROM link_previews WHERE url = ?', [url]);
+  return r
+    ? { url: r.url, title: r.title, description: r.description, site: r.site, image: r.image, ok: !!r.ok, fetchedAt: r.fetched_at }
+    : null;
+}
+
+/** Keeps a page's preview, and the search words of the notes that have a box for it. */
+export async function putLinkPreview(db: SqlDb, p: LinkPreview): Promise<string[]> {
+  await db.run(
+    `INSERT OR REPLACE INTO link_previews (url, title, description, site, image, ok, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [p.url, p.title, p.description, p.site, p.image, p.ok ? 1 : 0, p.fetchedAt]
+  );
+  const ids = await notesWithLink(db, p.url);
+  for (const id of ids) await refreshExtra(db, id);
+  return ids;
+}
+
+/** Notes with a link box for this address. */
+export async function notesWithLink(db: SqlDb, url: string): Promise<string[]> {
+  const attr = `data-url="${url.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`;
+  const rows = await db.all<{ id: string; html: string }>('SELECT id, html FROM notes WHERE instr(html, ?) > 0', [attr]);
+  return rows.filter((r) => linkBoxUrls(r.html).includes(url)).map((r) => r.id);
 }
 
 /** A note's search words again (its highlight notes, and its attachments' names and words). */

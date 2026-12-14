@@ -1,4 +1,5 @@
 import { getStringAsync, setStringAsync, StringFormat } from 'expo-clipboard';
+import { router } from 'expo-router';
 import { Linking, Platform } from 'react-native';
 
 import { tick } from '../../lib/haptics';
@@ -7,6 +8,8 @@ import { useUi } from '../../lib/store';
 import { openAskAi } from '../../ui/AskAi';
 import { readAloud } from '../../ui/ReadAloud';
 import { openWebSearch } from '../../ui/WebSearch';
+import { openLinkBoxSheet } from '../LinkBoxSheet';
+import { boxPreview, previewFor } from '../linkPreview';
 import type { CelInstance } from './bridge';
 import type { CelMessage } from './protocol';
 
@@ -42,6 +45,25 @@ export function handleSharedMessage(m: CelMessage, editor: CelInstance): boolean
     case 'cel-open':
       if (/^(https?:|mailto:|tel:)/i.test(m.payload)) Linking.openURL(m.payload).catch(() => {});
       return true;
+    case 'cel-lb-need': {
+      const url = m.payload;
+      void previewFor(url)
+        .then(boxPreview)
+        .then((preview) => editor.cel({ cmd: 'lbData', url, preview }));
+      return true;
+    }
+    case 'cel-lb-open':
+      if (/^https?:/i.test(m.payload)) Linking.openURL(m.payload).catch(() => {});
+      return true;
+    case 'cel-lb-more':
+      openLinkBoxSheet({ url: m.payload.url, pos: m.payload.pos, send: (c) => editor.cel(c) });
+      return true;
+    case 'cel-qsrc': {
+      // "pdf:<attachment id>:<page>": the PDF at that page.
+      const [kind, id, page] = m.payload.split(':');
+      if (kind === 'pdf' && id) router.push({ pathname: '/pdfview', params: { id, page: page ?? '1', from: 'Note' } });
+      return true;
+    }
     case 'cel-haptic':
       tick();
       return true;

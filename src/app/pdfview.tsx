@@ -15,6 +15,7 @@ import { openInPhoneApp, outName, shareAttachment } from '../notes/attach';
 import { QUIET_MENU, type HighlightNote } from '../notes/editor/protocol';
 import { fileOf } from '../notes/files';
 import { HighlightNoteSheet } from '../notes/HighlightNoteSheet';
+import { deliverToNote } from '../notes/noteInbox';
 import { pdfPieces, Pieces, writeOver } from '../notes/pdf/pdfFiles';
 import { pdfViewerHtml } from '../notes/pdf/pdfViewerHtml';
 import type { PdfCommand, PdfMessage, PdfSummary } from '../notes/pdf/protocol';
@@ -38,6 +39,8 @@ type Params = {
   q?: string;
   /** What Back goes to */
   from?: string;
+  /** Opens at this page (a quote's source line) */
+  page?: string;
 };
 
 /** The stack navigator's part this screen uses to save before it closes. */
@@ -270,6 +273,9 @@ export default function PdfViewer() {
         return;
       case 'pdf-loaded': {
         setPhase('ready');
+        // A PDF kept with a note: its highlights can go into the note as quotes.
+        send({ cmd: 'canQuote', on: !!attId });
+        if (params.page && Number(params.page) > 1) send({ cmd: 'goto', page: Number(params.page) });
         if (finding) send({ cmd: 'find', q: finding });
         const now = readingNow();
         if (now?.noteId === readKey && now.mark) markFor(now.start, now.mark);
@@ -285,6 +291,10 @@ export default function PdfViewer() {
         return;
       case 'pdf-page':
         setAt({ page: m.page, pages: m.pages });
+        return;
+      case 'pdf-quote':
+        if (!m.items.length) showToast('No words found under this highlight', undefined, 'alert-circle-outline');
+        else addQuotes(m.items);
         return;
       case 'pdf-grid':
         setGridOpen(m.open);
@@ -366,11 +376,34 @@ export default function PdfViewer() {
     return live.current.file;
   };
 
+  /** Highlighted words into the PDF's note: quotes under its card (now, or when the note opens). */
+  const addQuotes = (items: { text: string; page: number; note: string }[]) => {
+    if (!att) return;
+    deliverToNote(att.noteId, {
+      cmd: 'quotes',
+      of: att.id,
+      items: items.map((q) => ({ text: q.text, note: q.note, source: `${att.name}, page ${q.page}`, src: `pdf:${att.id}:${q.page}` })),
+    });
+    showToast(items.length === 1 ? 'Added to the note' : `${items.length} quotes added to the note`, undefined, 'note-plus-outline');
+  };
+
   const act = async (key: string) => {
     setMenu(false);
     tick();
     try {
-      if (key === 'read') send({ cmd: 'read', from: 'page' });
+      if (key === 'quotes') {
+        // Every highlight, in page order (saved first, so the list is current).
+        if (live.current.dirty) setBusy('Saving highlights…');
+        try {
+          await flush();
+        } finally {
+          setBusy(null);
+        }
+        const a = attId ? await getAttachment(await notesDb(), attId) : null;
+        const hs = (a?.marks ?? []).filter((h) => h.text.trim());
+        if (!hs.length) showToast('No highlights with words in this PDF yet', undefined, 'alert-circle-outline');
+        else addQuotes(hs.map((h) => ({ text: h.text, page: h.page, note: h.note })));
+      } else if (key === 'read') send({ cmd: 'read', from: 'page' });
       else if (key === 'pages') send({ cmd: 'grid', open: true });
       else if (key === 'find') setFinding((f) => f ?? '');
       else if (key === 'share') {
@@ -405,6 +438,7 @@ export default function PdfViewer() {
     { key: 'read', label: 'Read aloud from this page', icon: 'volume-high' },
     { key: 'find', label: 'Find words', icon: 'magnify' },
     { key: 'pages', label: 'Pages', icon: 'view-grid-outline' },
+    ...(attId && att?.marks?.length ? [{ key: 'quotes', label: 'Add all highlights to note', icon: 'note-plus-outline' as IconName }] : []),
     { key: 'share', label: 'Share', icon: 'share-variant-outline' },
     { key: 'save', label: 'Save to phone', icon: 'folder-download-outline' },
     { key: 'open', label: 'Open in another app', icon: 'open-in-new' },

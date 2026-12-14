@@ -15,7 +15,8 @@ import { DictateBar } from './DictateBar';
 import type { NoteEditor } from './editor/bridge';
 import type { AttachmentInfo, CelMessage } from './editor/protocol';
 import { addVoice, fileOf, pageOf, photoDataUrl, readWordsSoon } from './files';
-import { isMakingText, makeText, onVoiceText, takePendingText, useMakingText, type TextLanguage } from './makeText';
+import { isMakingText, makeText, useMakingText, type TextLanguage } from './makeText';
+import { onNoteCommands, takePending } from './noteInbox';
 import { RecordSheet } from './RecordSheet';
 import { getAttachment, updateAttachment, type Attachment } from './sql';
 import { changeNotes, notesDb } from './store';
@@ -54,11 +55,11 @@ export function useNoteAttachments({
   const voice = useRef<VoiceControl>(null);
   const makingText = useMakingText(noteId);
 
-  // Text made from a voice note goes under its card: now if the note is open, else when it opens.
+  // Text made from a voice note and quotes from a PDF go in: now if the note is open, else when it opens.
   useEffect(() => {
     if (!ready) return;
-    for (const m of takePendingText(noteId)) editor.cel({ cmd: 'voiceText', id: m.attId, title: m.title, paragraphs: m.paragraphs });
-    return onVoiceText(noteId, (m) => editor.cel({ cmd: 'voiceText', id: m.attId, title: m.title, paragraphs: m.paragraphs }));
+    for (const c of takePending(noteId)) editor.cel(c);
+    return onNoteCommands(noteId, (c) => editor.cel(c));
   }, [ready, noteId, editor]);
 
   const insert = (atts: Attachment[], afterLine = false) => {

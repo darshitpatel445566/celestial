@@ -52,6 +52,9 @@ import {
   exportAll,
   extraOf,
   getAttachment,
+  getLinkPreview,
+  notesWithLink,
+  putLinkPreview,
   HIT_END,
   importAll,
   isEmptyDraft,
@@ -635,6 +638,32 @@ async function main() {
     assert.ok(Math.abs(back.h - 215) < 1e-9 && Math.abs(back.s - 0.6) < 1e-9);
     assert.equal(readableTint('#3F80FF'), '#3F80FF');
     for (const pale of ['#FFFFFF', '#FFF7C2', '#E8F7FF']) assert.ok(contrastOnWhite(readableTint(pale)) >= 2);
+  });
+
+  await test('link boxes: their pages’ titles are found by search; the note isn’t edited when a preview comes', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    const box = '<div class="lb" data-link-box="" data-url="https://www.amazon.in/dp/B0C1?tag=a&amp;ref=b"></div>';
+    await createNote(db, { id: 'L', folderId: INBOX_ID, font: 'sans', title: 'Rice for the shop', html: `<p>Compare:</p>${box}`, text: 'Compare:\namazon.in', checks: 0, checked: 0 }, NOW - 5000);
+    await createNote(db, { id: 'M', folderId: INBOX_ID, font: 'sans', ...draft('Other', 'nothing here') }, NOW - 4000);
+    assert.deepEqual(await notesWithLink(db, 'https://www.amazon.in/dp/B0C1?tag=a&ref=b'), ['L']);
+    assert.equal(await getLinkPreview(db, 'https://www.amazon.in/dp/B0C1?tag=a&ref=b'), null);
+    const ids = await putLinkPreview(db, {
+      url: 'https://www.amazon.in/dp/B0C1?tag=a&ref=b',
+      title: 'Aishwarya Premium Sona Masoori Rice',
+      description: 'Aged raw rice, 10 kg',
+      site: 'amazon.in',
+      image: 'abc.jpg',
+      ok: true,
+      fetchedAt: NOW,
+    });
+    assert.deepEqual(ids, ['L']);
+    assert.deepEqual((await searchNotes(db, { query: 'sona masoori' })).map((h) => h.id), ['L']);
+    const n = await getNote(db, 'L');
+    assert.equal(n?.updatedAt, NOW - 5000);
+    const p = await getLinkPreview(db, 'https://www.amazon.in/dp/B0C1?tag=a&ref=b');
+    assert.equal(p?.title, 'Aishwarya Premium Sona Masoori Rice');
+    assert.equal(p?.ok, true);
   });
 
   await test('links: typed web addresses become usable, other words are refused', async () => {

@@ -455,6 +455,8 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
           return;
         }
         place(caret.menu, host, view, s.from, s.from);
+        // The link bar (caret in a link) gives way to Paste or select.
+        document.querySelector('.link-bar')?.classList.remove('shown');
       };
 
       const schedule = () => {

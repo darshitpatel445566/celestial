@@ -10,6 +10,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { addPendingListener, addRingListener, getRingState, syncSchedule, takePendingActions } from '../lib/engine';
 import { installProblemHandlers, logProblem } from '../lib/problems';
 import { ensureViews, readWordsSoon, sweepFiles } from '../notes/files';
+import { LinkBoxSheetHost } from '../notes/LinkBoxSheet';
+import { LinkPeekHost } from '../notes/LinkPeek';
 import { ScanWordsHost, scanWordsSoon } from '../notes/pdf/scanWords';
 import { listenForShares } from '../notes/shareIn';
 import { useStore, useUi } from '../lib/store';
@@ -161,6 +163,8 @@ export default function RootLayout() {
       <AskAiHost />
       <SidePanelHost />
       <ScanWordsHost />
+      <LinkPeekHost />
+      <LinkBoxSheetHost />
       <Toast />
     </GestureHandlerRootView>
   );
