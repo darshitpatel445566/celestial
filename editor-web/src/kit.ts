@@ -39,8 +39,10 @@ import {
   updateAttachmentAttrs,
 } from './attachments';
 import { boxToLink, linkBarPlugin, linkBoxLine, linkBoxNode, removeBox, setLinkPreview } from './linkbox';
-import { insertQuotes, QuoteSource } from './quotes';
+import { insertQuotes, lookupPlugin, QuoteSource } from './quotes';
+import { applyTemplate, insertBlocks } from './templates';
 import { TrailingLine } from './trailing';
+import { isTyping, setKeyboard } from './typing';
 import { dictEnd, dictHeard, dictatePlugin, dictStart, dictType } from './dictate';
 import { find, findEnd, findPlugin, findStep } from './find';
 import { changeHighlight, Highlight, highlightPlugin } from './highlight';
@@ -358,48 +360,76 @@ function swipePlugin(editor: () => Editor) {
 
 // ── Links: tapping one while reading opens it ───────────────────────────────
 
+/**
+ * While reading (the keyboard down), a tap on a link or a quote's source line opens it; typing, it
+ * places the caret. The touch is listened to here, not through ProseMirror: ProseMirror listens to
+ * touchend "passively", so it can't stop the tap from also putting the caret in the note (that left
+ * the note focused, so after coming back the next tap started typing).
+ */
 function linkTapPlugin() {
-  let start: { x: number; y: number; at: number } | null = null;
   return new Plugin({
     key: new PluginKey('celLinkTap'),
-    props: {
-      handleDOMEvents: {
-        touchstart(_view, event) {
-          const t = event.touches[0];
-          start = t ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
-          return false;
-        },
-        touchend(view, event) {
-          const target = event.target as HTMLElement | null;
-          const a = target?.closest?.('a[href]') as HTMLAnchorElement | null;
-          const src = (target?.closest?.('p[data-qsrc]') as HTMLElement | null)?.dataset.qsrc;
-          const s = start;
-          start = null;
-          if ((!a && !src) || !s || view.hasFocus()) return false;
-          const t = event.changedTouches[0];
-          if (Math.abs(t.clientX - s.x) > 10 || Math.abs(t.clientY - s.y) > 10 || Date.now() - s.at > 500) return false;
+    view(view) {
+      let start: { x: number; y: number; at: number } | null = null;
+      /** When a tap last opened something: the click Android makes from it is not a second one. */
+      let openedAt = 0;
+      const targetOf = (event: Event) => {
+        const target = event.target as HTMLElement | null;
+        const a = target?.closest?.('a[href]') as HTMLAnchorElement | null;
+        const src = (target?.closest?.('p[data-qsrc]') as HTMLElement | null)?.dataset.qsrc;
+        return { a, src };
+      };
+      const open = (a: HTMLAnchorElement | null, src: string | undefined) => {
+        openedAt = Date.now();
+        // A quote's source line opens what it came from (the PDF at its page).
+        if (src) post({ type: 'cel-qsrc', payload: src });
+        else if (a) post({ type: 'cel-open', payload: a.href });
+      };
+      const onStart = (event: TouchEvent) => {
+        const t = event.touches[0];
+        start = t && event.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+      };
+      const onEnd = (event: TouchEvent) => {
+        const { a, src } = targetOf(event);
+        const s = start;
+        start = null;
+        if ((!a && !src) || !s || isTyping(view)) return;
+        const t = event.changedTouches[0];
+        if (!t || Math.abs(t.clientX - s.x) > 10 || Math.abs(t.clientY - s.y) > 10 || Date.now() - s.at > 500) return;
+        // No caret, no focus, no keyboard: only the link opens.
+        if (event.cancelable) event.preventDefault();
+        open(a, src);
+      };
+      const onClick = (event: MouseEvent) => {
+        const { a, src } = targetOf(event);
+        if (!a && !src) return;
+        // Never let the page itself navigate away.
+        if (a) event.preventDefault();
+        if (Date.now() - openedAt < 800) {
+          // The tap's own click (if Android still sends one): already opened.
           event.preventDefault();
-          // A quote's source line opens what it came from (the PDF at its page).
-          if (src) post({ type: 'cel-qsrc', payload: src });
-          else if (a) post({ type: 'cel-open', payload: a.href });
-          return true;
+          event.stopPropagation();
+          return;
+        }
+        const touchMade = (event as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities?.firesTouchEvents;
+        // A slow touch on a source line stays with the text (a link still opens).
+        if (touchMade && src && !a) return;
+        if (!isTyping(view)) {
+          event.stopPropagation();
+          open(a, src);
+        }
+      };
+      const dom = view.dom as HTMLElement;
+      dom.addEventListener('touchstart', onStart, { passive: true });
+      dom.addEventListener('touchend', onEnd, { passive: false });
+      dom.addEventListener('click', onClick, true);
+      return {
+        destroy() {
+          dom.removeEventListener('touchstart', onStart);
+          dom.removeEventListener('touchend', onEnd);
+          dom.removeEventListener('click', onClick, true);
         },
-        click(view, event) {
-          const target = event.target as HTMLElement | null;
-          const a = target?.closest?.('a[href]') as HTMLAnchorElement | null;
-          const src = (target?.closest?.('p[data-qsrc]') as HTMLElement | null)?.dataset.qsrc;
-          if (!a && !src) return false;
-          if ((event as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities?.firesTouchEvents && src && !a) return false;
-          // Never let the page itself navigate away.
-          if (a) event.preventDefault();
-          if (!view.hasFocus()) {
-            if (src) post({ type: 'cel-qsrc', payload: src });
-            else if (a) post({ type: 'cel-open', payload: a.href });
-            return true;
-          }
-          return !!a;
-        },
-      },
+      };
     },
   });
 }
@@ -705,6 +735,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
     return [
       swipePlugin(() => this.editor),
       linkTapPlugin(),
+      lookupPlugin(),
       keptSelectionPlugin(),
       chipPlugin(this.options.folder),
       foldPlugin(),
@@ -942,6 +973,15 @@ function run(editor: Editor, command: CelCommand) {
       return;
     case 'quotes':
       insertQuotes(editor, command.of, command.items);
+      return;
+    case 'kb':
+      setKeyboard(command.up);
+      return;
+    case 'template':
+      applyTemplate(editor, command.title, command.html);
+      return;
+    case 'insertBlocks':
+      insertBlocks(editor, command.html);
       return;
     case 'lbData':
       setLinkPreview(command.url, command.preview);

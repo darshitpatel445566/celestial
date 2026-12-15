@@ -641,3 +641,45 @@ Agreed 14 Dec: one APK with all of it, then one test pass.
   (`link:<address>`), after earlier quotes; opened without a note (Look up) → "Add to which note?"
   (New note — named after the page, the quote in it — or the 8 last edited); later quotes from that
   browser go to the same note. Tests: /tmp/web/t1.py (page script), /tmp/harness/test18.py.
+
+## His check of 33/34 + templates — built 15 Dec (quick update 35 on build 30)
+- Links in done mode: a tap on a link, a quote's source line or a highlight opens it while the
+  keyboard is down (the app tells the page: `kb` command, `editor-web/src/typing.ts`); with the
+  keyboard up and the caret in the note it places the caret. Link taps are caught by our own
+  touchend listener (ProseMirror's is passive, so cancelling never worked and the tap also focused
+  the note). Coming back to a note with the keyboard down, it goes back to reading (blur).
+- Tap rule (notes, PDFs, web pages, Look up): a tap on the selected words keeps them and shows
+  their menu (the tap is cancelled: no caret, no link followed); a tap elsewhere lets them go (in a
+  note the caret goes there; on a highlight in a PDF/web page its menu opens). While the words keep
+  changing with no finger on the page (a handle dragged), the menu waits until they settle (600 ms).
+- A handle dragged into the last 56 px of an edge scrolls (notes and web: up/down; PDFs: also
+  sideways when zoomed), 3–18 px a frame by depth; each change keeps it going 450 ms
+  (`editor-web/src/edgeScroll.ts`, shared by the PDF viewer; plain-JS copy in the page script).
+- PDF pinch keeps the selection: saved (page + place in its words) when the first finger lands, put
+  back after the zoom redraws the pages (and its menu shown).
+- Same menus in PDFs and web pages: colours / Note · Copy · Look up / Add to note · Share (PDF:
+  + Read aloud; Add to note only for a PDF in a note); a highlight: colours / Note|Read note ·
+  Remove / Add to note. PDF Look up → the Look up sheet (Add to note there goes under the PDF's
+  card); Share → "“words” — Name.pdf, page N". Menus are measured with the full width free (they
+  were squeezed onto two lines near the right edge).
+- Web highlights have notes (DB v8 `web_highlights.note`, backups too): Note on selected words =
+  yellow highlight + the note sheet; a highlight with a note gets a small mark at its end (tap =
+  read it); Add to note puts the note as the thought line under the quote.
+- Look up sheet = the browser's page menus (shared hook `src/notes/web/useWebPage.tsx`; store in
+  `src/ui/webSearchStore.ts`, `openWebSearch(query, target)`). Add to note goes: from a note →
+  under the line the words were looked up from (`quotes` with `of: 'lookup'`; the page remembers
+  that line, mapped through edits, `quotes.ts`), from a PDF → under its card, from the browser →
+  its note; else "Add to which note?". Open in browser keeps the same target.
+- Templates: Templates folder (kind `templates`, id `templates`, last in every folder list, no
+  folder actions, no folders inside), made once with starters Meeting, Call, Daily review, Book
+  (`src/notes/templates.ts` STARTERS, `ensureTemplates` on opening the DB). Templates are ordinary
+  notes, kept out of search (unless searching in Templates), tags and recent notes. A new empty
+  note shows "Start from" chips (most used first, `templateUse.ts`) until something is written;
+  yellow + → From template opens the list first. Note's + → Template: each template (All of it) and
+  its parts (top-level headings with what is under them) go in at the cursor (in place of an empty
+  line, else after the caret's line; from the title or a note only being read: at the end).
+  {date} {time} {day} filled in when used; files left out, boxes unticked, highlight ids renewed.
+  ⋯ → Save as template copies the note into Templates. The caret goes to the first line to fill (an
+  open title like "Book: ", a "With: " line, an empty line). Tests: tests/templates.test.ts,
+  notes.test.ts, /tmp/harness/test19.py, /tmp/pdfh/t5.py, /tmp/web/t2.py.
+

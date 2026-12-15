@@ -12,6 +12,7 @@ import {
   folderCounts,
   INBOX_ID,
   setFavourite,
+  TEMPLATES_ID,
   undoDeleteFolder,
   updateFolder,
   type Folder,
@@ -25,7 +26,8 @@ export type FolderAction = 'fav' | 'sub' | 'edit' | 'delete';
  * levels at most), name and colour, delete.
  */
 export function folderMenuOptions(folder: Folder, folders: Folder[]): MenuOption<FolderAction>[] {
-  if (folder.id === INBOX_ID) return [];
+  // Inbox and Templates are always there, as they are.
+  if (folder.id === INBOX_ID || folder.id === TEMPLATES_ID) return [];
   const canNest = depthOf(folders, folder.id) < MAX_FOLDER_DEPTH;
   return [
     {

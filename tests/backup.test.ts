@@ -190,6 +190,7 @@ test('notes and folders travel in the backup; broken ones are left out; old back
       folders: [
         { id: 'inbox', parentId: null, name: 'Inbox', kind: 'inbox', color: '#FFC93D', favourite: true, favOrder: 0, createdAt: 1, updatedAt: 1 },
         { id: 'p', parentId: null, name: 'Philosophy', kind: 'folder', color: '#3F80FF', favourite: false, favOrder: 0, createdAt: 2, updatedAt: 2 },
+        { id: 'templates', parentId: null, name: 'Templates', kind: 'templates', color: '#8E6BD8', favourite: false, favOrder: 0, createdAt: 3, updatedAt: 3 },
       ],
       notes: [
         {
@@ -218,6 +219,7 @@ test('notes and folders travel in the backup; broken ones are left out; old back
   if (!parsed.ok) return;
   assert.deepEqual(parsed.data.notes, data.notes);
   assert.equal(parsed.skipped, 1);
+  // Inbox and Templates aren't counted as folders.
   assert.equal(countsLine(parsed.data), '1 alarm · 1 reminder · 1 tag · 1 note · 1 folder');
   // Backups from before Update 22 marked a note pinned in its own folder.
   const legacy = text.replace('"pinnedIn":["p"]', '"pinFolder":true');
@@ -227,6 +229,16 @@ test('notes and folders travel in the backup; broken ones are left out; old back
   old.version = 1;
   const parsedOld = parseBackup(JSON.stringify(old));
   assert.equal(parsedOld.ok && parsedOld.data.notes, undefined);
+});
+
+test('web highlights keep their notes in a backup (older backups have none)', () => {
+  const h = { id: 'w1', url: 'https://agrowon.com/a', title: 'A', quote: 'Arrivals fell', prefix: '', suffix: '', color: 'green', note: 'ask Ramesh', createdAt: 3 };
+  const data: BackupData = { ...sample(), notes: { folders: [], notes: [], webHighlights: [h] } };
+  const parsed = parseBackup(makeBackup(data, NOW));
+  assert.ok(parsed.ok && parsed.data.notes?.webHighlights?.[0].note === 'ask Ramesh');
+  const old = makeBackup(data, NOW).replace(',"note":"ask Ramesh"', '');
+  const parsedOld = parseBackup(old);
+  assert.ok(parsedOld.ok && parsedOld.data.notes?.webHighlights?.[0].note === '');
 });
 
 test('an alarm made from a note keeps its link to the note', () => {

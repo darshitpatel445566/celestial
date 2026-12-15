@@ -1,50 +1,42 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Linking, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Linking, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture, type PanGestureActiveEvent } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import WebView, { type WebViewNavigation } from 'react-native-webview';
 import { scheduleOnRN } from 'react-native-worklets';
-import { create } from 'zustand';
 
 import { tick } from '../lib/haptics';
+import { QUIET_MENU } from '../notes/editor/protocol';
 import { openBrowser } from '../notes/web/openBrowser';
+import { PAGE_SCRIPT } from '../notes/web/pageScript';
+import { useWebPage } from '../notes/web/useWebPage';
 import { Icon } from './Icon';
 import { T } from './Text';
 import { color } from './theme';
+import { searchUrl, useSearch, type LookupTarget } from './webSearchStore';
 
-type Search = { query: string | null; open: (query: string) => void; close: () => void };
-
-const useSearch = create<Search>()((set) => ({
-  query: null,
-  open: (query) => set({ query }),
-  close: () => set({ query: null }),
-}));
-
-/** Opens the search sheet over whatever is on screen. */
-export function openWebSearch(query: string) {
-  const q = query.replace(/\s+/g, ' ').trim();
-  if (q) useSearch.getState().open(q.slice(0, 300));
-}
-
-export const searchUrl = (query: string) => `https://www.google.com/search?q=${encodeURIComponent(query)}`;
+export { openWebSearch, searchUrl } from './webSearchStore';
 
 /** Over every screen (in the root layout): the search sheet, while there is something to search. */
 export function WebSearchHost() {
   const query = useSearch((s) => s.query);
+  const target = useSearch((s) => s.target);
   const close = useSearch((s) => s.close);
   if (query === null) return null;
-  return <SearchSheet key={query} query={query} onClose={close} />;
+  return <SearchSheet key={query} query={query} target={target} onClose={close} />;
 }
 
 const MIN_HEIGHT = 140;
 
 /**
  * Google results for the selected words, in a sheet from the bottom (like Look Up on an iPhone).
- * It opens halfway; drag the top up to read more, down to close. Results open inside the sheet;
- * "Open in browser" takes the page you are on to Celestial's browser (highlights, Add to note).
+ * It opens halfway; drag the top up to read more, down to close. Results open inside the sheet,
+ * with the same menu as Celestial's browser: highlight, Note, Add to note (under the line the words
+ * were looked up from, under a PDF's card, or a note picked here), Copy, Look up, Share. "Open in
+ * browser" takes the page you are on to the browser, full screen.
  */
-function SearchSheet({ query, onClose }: { query: string; onClose: () => void }) {
+function SearchSheet({ query, target, onClose }: { query: string; target: LookupTarget | null; onClose: () => void }) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const half = Math.round(height * 0.6);
@@ -54,6 +46,7 @@ function SearchSheet({ query, onClose }: { query: string; onClose: () => void })
   const [first] = useState(() => searchUrl(query));
   const [page, setPage] = useState({ url: first, canGoBack: false });
   const [progress, setProgress] = useState(0);
+  const webPage = useWebPage({ web, target, url: first });
 
   const sheetH = useSharedValue(half);
   const startH = useSharedValue(half);
@@ -128,7 +121,8 @@ function SearchSheet({ query, onClose }: { query: string; onClose: () => void })
   const openOutside = () => {
     tick();
     onClose();
-    openBrowser({ url: page.url, from: 'Look up' });
+    const t = webPage.target.current;
+    openBrowser({ url: page.url, from: 'Look up', noteId: t?.noteId, anchor: t?.anchor ?? undefined });
   };
 
   return (
@@ -171,6 +165,9 @@ function SearchSheet({ query, onClose }: { query: string; onClose: () => void })
           ref={web}
           source={{ uri: first }}
           style={s.web}
+          injectedJavaScript={PAGE_SCRIPT}
+          menuItems={Platform.OS === 'android' ? QUIET_MENU : undefined}
+          onMessage={webPage.onMessage}
           onNavigationStateChange={onNav}
           onLoadProgress={(e) => setProgress(e.nativeEvent.progress)}
           setSupportMultipleWindows={false}
@@ -183,6 +180,7 @@ function SearchSheet({ query, onClose }: { query: string; onClose: () => void })
         />
         <View style={{ height: insets.bottom, backgroundColor: color.bg }} />
       </Animated.View>
+      {webPage.sheets}
     </View>
   );
 }

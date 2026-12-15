@@ -17,16 +17,19 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
   it already contains 4b (attachments). Waiting for his check (test list in the 4b message). Job logs are readable
   with `gh api repos/.../actions/jobs/<id>/logs`; artifacts are NOT (blob host blocked).
 
-## 15 Dec 11:00: Update 35 IN PROGRESS on branch `wip/update-35` (not on main yet)
-To resume: `git fetch && git checkout wip/update-35`. Done there: editor-web (typing.ts kb rule,
-edgeScroll.ts, extras.ts tap-on-selection + edge scroll, quotes.ts lookup anchor, templates.ts
-apply/insert, kit.ts commands kb/template/insertBlocks), pdf-web viewer (menus with Look up/Share,
-tap rule, drag settle, pinch keeps selection, edge scroll), pageScript.ts (same menus, notes, dots,
-tap rule, edge scroll), sql.ts (v8 note column, TEMPLATES_ID, exclusions), src/notes/templates.ts.
-Still to do: sql ensureTemplates/listTemplates + store call; backup.ts; model folderTree; folder
-actions/pickers; useWebPage hook + browse.tsx + WebSearch.tsx; shared.ts/note.tsx (kb, blur on
-return, lookup target, chips, pick sheet, + Template, Save as template); pdfview (lookup/share);
-NotePlus + AddMenu; tests; builds; docs; merge to main (squash) and push.
+## 15 Dec ~13:00: Update 35 pushed to main = his 6 fixes + templates (see next-build.md)
+- Waiting for: CI (Check code + Publish quick update on runtime f00ac6391f15 = build 30; nothing
+  native changed), then his check on the phone (test list sent with confidence scores).
+- Found while testing (likely the real cause of fix 4): ProseMirror listens to touchend passively,
+  so the link tap's preventDefault never worked: a tap opened the link AND put the caret in the
+  note; back from the browser the note still had focus → the next tap typed. Link taps now use
+  our own non-passive listener (kit.ts linkTapPlugin), plus the keyboard rule and blur-on-return.
+- Checks: tsc, eslint, unit tests (notes 31, templates 6, backup 14, …), page tests 1–19
+  (/tmp/harness; 16 updated for the tap rule, 19 new), viewer t1–t5 (/tmp/pdfh; t5 new), web
+  t1–t2 (/tmp/web; t2 new), Android bundle exports.
+- Not testable here: real handle drags (Android keeps their touches; tests set the selection with
+  no finger, the same thing the page sees), real pinch losing the selection (test removes it).
+- Next after his check: Update 36 = linking notes (design below).
 
 ## 14 Dec ~22:10: his check of 33/34 ("everything's working great") + plan agreed for Update 35/36
 Fixes (Update 35, with templates):

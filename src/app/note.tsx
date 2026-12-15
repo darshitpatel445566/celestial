@@ -33,6 +33,9 @@ import { dropUnused, eraseFilesOf } from '../notes/files';
 import { NotePlusButton, NotePlusMenu, type NotePlusChoice } from '../notes/NotePlus';
 import { GOLD_TEXT } from '../notes/rows';
 import { SidePanelButton } from '../notes/SidePanel';
+import { fillPart, fillTemplate, forNewNote, templateName } from '../notes/templates';
+import { TemplateChips, TemplatePartSheet, TemplatePickSheet } from '../notes/TemplateSheets';
+import { byUse, noteTemplateUse } from '../notes/templateUse';
 import {
   createFolder,
   createNote,
@@ -41,11 +44,13 @@ import {
   INBOX_ID,
   isEmptyDraft,
   listFolders,
+  listTemplates,
   moveNotes,
   purgeNotes,
   recoverNotes,
   saveNote,
   setNoteFont,
+  TEMPLATES_ID,
   trashNotes,
   type Folder,
   type NoteRow,
@@ -55,6 +60,7 @@ import { useNoteAttachments } from '../notes/useNoteAttachments';
 import { FindBar } from '../ui/FindBar';
 import { Icon } from '../ui/Icon';
 import { PopupMenu, useAnchor } from '../ui/popups';
+import { openWebSearch } from '../ui/WebSearch';
 import {
   hideReadingBar,
   onReading,
@@ -70,7 +76,17 @@ import { color, font, SIDE } from '../ui/theme';
 
 // focus=end: opened from the quick card's ⤢, so the caret goes back to the end of the writing.
 // attach=record|camera: a voice note or photo note from the yellow +, the recorder or camera opening first.
-type Params = { id?: string; folder?: string; from?: string; deleted?: string; focus?: string; find?: string; attach?: string };
+// template=pick: From template on the yellow +, the list of templates opening first.
+type Params = {
+  id?: string;
+  folder?: string;
+  from?: string;
+  deleted?: string;
+  focus?: string;
+  find?: string;
+  attach?: string;
+  template?: string;
+};
 
 /** A note: new from + (lands in Inbox or the folder it was made in), or one from a list. */
 export default function NoteScreen() {
@@ -113,6 +129,7 @@ export default function NoteScreen() {
         folders={folders}
         initial={{ title: '', html: '', folderId, font: 'sans', updatedAt: start.now }}
         attach={params.attach === 'record' || params.attach === 'camera' ? params.attach : undefined}
+        pickTemplate={params.template === 'pick'}
       />
     );
   }
@@ -136,10 +153,11 @@ type Initial = Pick<NoteRow, 'title' | 'html' | 'folderId' | 'font' | 'updatedAt
 
 /** The part of the stack navigator this screen uses to save before it closes. */
 type Leaving = {
-  addListener: (
+  addListener: ((
     type: 'beforeRemove',
     listener: (e: { preventDefault: () => void; data: { action: object } }) => void
-  ) => () => void;
+  ) => () => void) &
+    ((type: 'focus' | 'blur', listener: () => void) => () => void);
   dispatch: (action: object) => void;
 };
 
@@ -153,6 +171,7 @@ function NoteEditing({
   focusEnd = false,
   findFirst,
   attach,
+  pickTemplate = false,
 }: {
   id: string;
   isNew: boolean;
@@ -167,6 +186,8 @@ function NoteEditing({
   findFirst?: string;
   /** A voice note or photo note: the recorder or camera opens first */
   attach?: 'record' | 'camera';
+  /** From template: the list of templates opens first */
+  pickTemplate?: boolean;
 }) {
   const readOnly = deletedAt !== null;
   const insets = useSafeAreaInsets();
@@ -180,6 +201,11 @@ function NoteEditing({
   const [plusOpen, setPlusOpen] = useState(false);
   const [linking, setLinking] = useState(false);
   const [hlNote, setHlNote] = useState<HighlightNote | null>(null);
+  // Templates: the list to start from (From template), and the one to put a part in from (+).
+  const [pickingTemplate, setPickingTemplate] = useState(pickTemplate);
+  const [insertingTemplate, setInsertingTemplate] = useState(false);
+  const templateRows = useNotesQuery('templates', listTemplates).data;
+  const templates = useMemo(() => byUse(templateRows ?? []), [templateRows]);
   // Find in note: the words (null: closed), and what the page found.
   const [finding, setFinding] = useState<string | null>(null);
   const [found, setFound] = useState({ count: 0, index: -1 });
@@ -250,11 +276,52 @@ function NoteEditing({
   // size goes on at the end.
   const focusedOnce = useRef(false);
   useEffect(() => {
-    if ((isNew || focusEnd) && !attach && state.isReady && !focusedOnce.current) {
+    if ((isNew || focusEnd) && !attach && !pickTemplate && state.isReady && !focusedOnce.current) {
       focusedOnce.current = true;
       editor.focus(isNew ? 'start' : 'end');
     }
-  }, [isNew, focusEnd, attach, state.isReady, editor]);
+  }, [isNew, focusEnd, attach, pickTemplate, state.isReady, editor]);
+
+  // The page knows when the keyboard is up: with it down, a tap on a link or a quote's source line
+  // opens it (reading); with it up, the tap places the caret (typing).
+  useEffect(() => {
+    if (!state.isReady || Platform.OS === 'web') return;
+    editor.cel({ cmd: 'kb', up: Keyboard.isVisible() });
+    const shown = Keyboard.addListener('keyboardDidShow', () => editor.cel({ cmd: 'kb', up: true }));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => editor.cel({ cmd: 'kb', up: false }));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, [state.isReady, editor]);
+
+  // A new, empty note offers the templates until something is written in it.
+  const [wroteSomething, setWroteSomething] = useState(false);
+  if (state.celEmpty === false && !wroteSomething) setWroteSomething(true);
+  const showTemplateChips =
+    isNew && !attach && !readOnly && !wroteSomething && state.isReady && state.celEmpty !== false && folderId !== TEMPLATES_ID;
+
+  /** A new note becomes a copy of the template (placeholders filled in), the caret where writing starts. */
+  const startFromTemplate = (t: NoteRow) => {
+    setPickingTemplate(false);
+    setWroteSomething(true);
+    const filled = fillTemplate(t, new Date());
+    editor.cel({ cmd: 'template', title: filled.title, html: filled.html });
+    if (t.font !== live.current.font) void setFont(t.font);
+    noteTemplateUse(t.id);
+    focusedOnce.current = true;
+    editor.focus(null);
+  };
+
+  /** A template (all of it, or one part) at the cursor. */
+  const addFromTemplate = (t: NoteRow, part: number) => {
+    setInsertingTemplate(false);
+    const html = fillPart(t.html, part, new Date());
+    if (!html.trim()) return;
+    editor.cel({ cmd: 'insertBlocks', html });
+    noteTemplateUse(t.id);
+    editor.focus(null);
+  };
 
   // Reminders and alarms made from this note show as blue chips beside its folder.
   const allItems = useStore((st) => st.items);
@@ -323,6 +390,15 @@ function NoteEditing({
         router.push({ pathname: '/edit', params: { id: m.payload, fromNote: '1' } });
         return;
       case 'cel-search':
+        // The keyboard makes way for the sheet. Add to note in it puts the words under the line they
+        // were looked up from.
+        done();
+        openWebSearch(m.payload, {
+          noteId: id,
+          anchor: 'lookup',
+          title: displayTitle({ title: latest.current?.title ?? initial.title, text: latest.current?.text ?? '' }),
+        });
+        return;
       case 'cel-ask':
         // The keyboard makes way for the sheet.
         done();
@@ -449,6 +525,23 @@ function NoteEditing({
   useEffect(() => {
     panelRef.current = panel;
   }, [panel]);
+  // Back from another screen (the browser, a PDF, a photo), Android gives the note its focus back
+  // with the keyboard down: that is reading, so it reads (no typing bar, links open).
+  useEffect(() => {
+    let away = false;
+    const left = navigation.addListener('blur', () => {
+      away = true;
+    });
+    const back = navigation.addListener('focus', () => {
+      if (!away) return;
+      away = false;
+      if (!Keyboard.isVisible() && !panelRef.current) editor.blur();
+    });
+    return () => {
+      left();
+      back();
+    };
+  }, [navigation, editor]);
   useEffect(() => {
     const sub = Keyboard.addListener('keyboardDidShow', () => {
       if (panelRef.current) setPanel(false);
@@ -576,6 +669,11 @@ function NoteEditing({
       setLinking(true);
       return;
     }
+    if (choice === 'template') {
+      done();
+      setInsertingTemplate(true);
+      return;
+    }
     if (choice === 'reminder' || choice === 'alarm') {
       remindAbout(choice).catch((e) => logProblem('Adding a reminder to a note', e));
       return;
@@ -593,6 +691,33 @@ function NoteEditing({
     const c = await flush();
     if (!c || isEmptyDraft(c)) return;
     Share.share({ message: [c.title, c.text].filter(Boolean).join('\n\n') }).catch(() => {});
+  };
+
+  /** A copy of this note in Templates (without its photos, scans and voice notes; boxes unticked). */
+  const saveAsTemplate = async () => {
+    const c = await flush();
+    if (!c || isEmptyDraft(c)) {
+      showToast('Write something first, then save it as a template.', undefined, 'file-document-outline');
+      return;
+    }
+    try {
+      await changeNotes((db) =>
+        createNote(db, {
+          id: uuid(),
+          folderId: TEMPLATES_ID,
+          font: live.current.font,
+          title: c.title,
+          html: forNewNote(c.html),
+          text: c.text,
+          checks: c.checks,
+          checked: 0,
+        })
+      );
+      showToast(`Saved as a template: “${templateName(c)}”`, undefined, 'file-document-multiple-outline');
+    } catch (e) {
+      logProblem('Saving a note as a template', e);
+      showToast('Couldn’t save the template', undefined, 'alert-circle-outline');
+    }
   };
 
   const typing = !readOnly && (!!state.isFocused || panel);
@@ -641,6 +766,7 @@ function NoteEditing({
         </View>
       </View>
 
+      {showTemplateChips ? <TemplateChips templates={templates} onPick={startFromTemplate} /> : null}
       {finding !== null ? (
         <FindBar
           query={finding}
@@ -713,6 +839,9 @@ function NoteEditing({
           { key: 'find', label: 'Find in note', icon: 'magnify' },
           { key: 'move', label: 'Move to folder', icon: 'folder-move-outline' },
           { key: 'share', label: 'Share', icon: 'share-variant-outline' },
+          ...(folderId === TEMPLATES_ID
+            ? []
+            : [{ key: 'template', label: 'Save as template', icon: 'file-document-multiple-outline' as const }]),
           { key: 'delete', label: 'Delete', icon: 'delete-outline', danger: true, dividerBefore: true },
         ]}
         onSelect={(k) => {
@@ -726,6 +855,7 @@ function NoteEditing({
             else editor.cel({ cmd: 'read', all: true });
           } else if (k === 'move') openMove();
           else if (k === 'share') share();
+          else if (k === 'template') void saveAsTemplate();
           else del();
         }}
         onClose={menu.close}
@@ -757,6 +887,25 @@ function NoteEditing({
         onClose={() => setNaming(false)}
       />
       {att.ui}
+      <TemplatePickSheet
+        visible={pickingTemplate && state.isReady && templateRows !== undefined}
+        templates={templates}
+        onPick={startFromTemplate}
+        onClose={() => {
+          setPickingTemplate(false);
+          // None picked: an empty note, the caret in its title as usual.
+          if (!focusedOnce.current) {
+            focusedOnce.current = true;
+            editor.focus('start');
+          }
+        }}
+      />
+      <TemplatePartSheet
+        visible={insertingTemplate}
+        templates={templates}
+        onPick={addFromTemplate}
+        onClose={() => setInsertingTemplate(false)}
+      />
       <NotePlusMenu
         visible={plusOpen}
         bottom={typing ? (keyboardUp ? overlap : insets.bottom) + BAR_H + 8 : insets.bottom + 16 + 52 + 10 + barSpace}

@@ -9,12 +9,16 @@ import { useReadingBarSpace } from './ReadAloud';
 import { T } from './Text';
 import { color } from './theme';
 
-export type AddChoice = 'note' | 'voice' | 'photo' | 'reminder' | 'alarm';
+export type AddChoice = 'note' | 'voice' | 'photo' | 'template' | 'reminder' | 'alarm';
 
-/** A new note's page params for a note choice: a voice note opens the recorder, a photo note the camera. */
-export function newNoteParams(choice: 'note' | 'voice' | 'photo'): { attach?: string } {
+/**
+ * A new note's page params for a note choice: a voice note opens the recorder, a photo note the
+ * camera, From template the list of templates.
+ */
+export function newNoteParams(choice: 'note' | 'voice' | 'photo' | 'template'): { attach?: string; template?: string } {
   if (choice === 'voice') return { attach: 'record' };
   if (choice === 'photo') return { attach: 'camera' };
+  if (choice === 'template') return { template: 'pick' };
   return {};
 }
 
@@ -34,6 +38,7 @@ function rows(noteFolder: string): Row[][] {
       { key: 'pdf', label: 'Scan to PDF', icon: 'file-pdf-box', kind: 'note', say: 'From the camera or photos' },
       { key: 'photo', label: 'Photo note', icon: 'camera-outline', kind: 'note', say: `Camera; lands in ${noteFolder}` },
       { key: 'voice', label: 'Voice note', icon: 'microphone-outline', kind: 'note', say: `Record; lands in ${noteFolder}` },
+      { key: 'template', label: 'From template', icon: 'file-document-multiple-outline', kind: 'note', say: 'Meeting, call log, daily review…' },
       { key: 'note', label: 'Note', icon: 'note-text-outline', kind: 'note', say: `Lands in ${noteFolder}` },
     ],
     [

@@ -15,6 +15,7 @@ import type { EditorView } from '@tiptap/pm/view';
 
 import type { CelMessage } from '../../src/notes/editor/protocol';
 import { place } from './menuPlace';
+import { isTyping } from './typing';
 
 export const HL_COLORS = ['yellow', 'green', 'blue', 'pink', 'purple'] as const;
 export type HlColor = (typeof HL_COLORS)[number];
@@ -324,8 +325,9 @@ export function highlightPlugin(editor: () => Editor, post: (m: CelMessage) => v
           return;
         }
         const id = idAt(target);
-        if (!id) return;
-        if (!view.hasFocus()) {
+        // Words selected: the tap is about them (their menu, or done with them).
+        if (!id || (!view.state.selection.empty && view.hasFocus())) return;
+        if (!isTyping(view)) {
           // Reading, not typing: the tap opens the highlight's menu, not the keyboard.
           e.preventDefault();
           show(id);

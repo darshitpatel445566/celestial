@@ -83,8 +83,18 @@ export type CelCommand =
   | { cmd: 'attUpdate'; id: string; attrs: Partial<AttachmentInfo> }
   /** A voice note's text, under its card after text made before: a heading and paragraphs. */
   | { cmd: 'voiceText'; id: string; title: string; paragraphs: string[] }
-  /** Quotes (from a PDF's highlights): under the card `of` after what is already there, else at the end. */
+  /**
+   * Quotes (from a PDF's highlights, a web page, the Look up sheet): under `of` after what is already
+   * there — a PDF's card (its id), a link box (`lb:<address>`), the line with a link
+   * (`link:<address>`) or the line the words were looked up from (`lookup`) — else at the end.
+   */
   | { cmd: 'quotes'; of: string | null; items: QuoteItem[] }
+  /** The phone's keyboard came up or went down: with it down, taps on links and source lines open them. */
+  | { cmd: 'kb'; up: boolean }
+  /** A new note filled from a template: its title and text (placeholders already filled in). */
+  | { cmd: 'template'; title: string; html: string }
+  /** A template's part (or all of it) at the caret. */
+  | { cmd: 'insertBlocks'; html: string }
   /** A link box's preview (or that it couldn't be read); `image` is a picture's data address. */
   | { cmd: 'lbData'; url: string; preview: LinkBoxPreview }
   /** A link box back to a link in a line of its own; or gone. `pos` is where its ⋯ was tapped. */

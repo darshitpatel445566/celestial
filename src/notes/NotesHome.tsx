@@ -138,7 +138,7 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
                   onToggle={l.hasChildren ? () => toggleFolder(l.folder.id) : undefined}
                   onPress={() => openFolder(l.folder)}
                   rowRef={hold.ref(l.folder.id)}
-                  onLongPress={l.folder.kind === 'inbox' ? undefined : () => hold.show(l.folder.id)}
+                  onLongPress={l.folder.kind !== 'folder' ? undefined : () => hold.show(l.folder.id)}
                   bg={GROUP_BG}
                 />
               ))}

@@ -4,16 +4,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { logProblem } from '../lib/problems';
 import { openNotesDb } from './db';
-import { migrate, purgeExpired, type SqlDb } from './sql';
+import { ensureTemplates, migrate, purgeExpired, type SqlDb } from './sql';
 
 let opening: Promise<SqlDb> | null = null;
 
-/** The notes database, made ready (schema, Inbox) on first use; notes deleted 30 days ago go then. */
+/** The notes database, made ready (schema, Inbox, Templates) on first use; notes deleted 30 days ago go then. */
 export function notesDb(): Promise<SqlDb> {
   if (!opening) {
     opening = (async () => {
       const db = await openNotesDb();
       await migrate(db);
+      try {
+        await ensureTemplates(db);
+      } catch (e) {
+        logProblem('Making the Templates folder', e);
+      }
       try {
         await purgeExpired(db);
       } catch (e) {
