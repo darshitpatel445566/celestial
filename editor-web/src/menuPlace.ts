@@ -15,6 +15,8 @@ export function place(menu: HTMLElement, host: HTMLElement, view: EditorView, fr
   const box = host.getBoundingClientRect();
   menu.classList.remove('docked');
   menu.classList.add('shown');
+  // Measured with the whole width free (where it was last time could squeeze it).
+  menu.style.left = '0px';
   const w = menu.offsetWidth;
   const h = menu.offsetHeight;
   const viewTop = Math.max(0, box.top) + 8;

@@ -230,6 +230,8 @@ export const PAGE_SCRIPT = String.raw`(function () {
     attach();
     menu.classList.add('shown');
     menu.style.visibility = 'hidden';
+    // Measured with the whole width free (where it was last time could squeeze its words).
+    menu.style.left = '0px';
     var w = menu.offsetWidth, h = menu.offsetHeight;
     var cx = (Math.min(first.left, last.left) + Math.max(first.right, last.right)) / 2;
     var left = Math.max(8, Math.min(innerWidth - w - 8, cx - w / 2));

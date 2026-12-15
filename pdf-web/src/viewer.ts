@@ -321,6 +321,8 @@ function hideMenus() {
 /** Above the box when there's room, else below it (leaving room for selection handles), always on screen. */
 function placeMenu(menu: HTMLElement, box: DOMRect) {
   menu.classList.add('shown');
+  // Measured with the whole width free (where it was last time could squeeze its words onto two lines).
+  menu.style.left = '0px';
   const w = menu.offsetWidth;
   const h = menu.offsetHeight;
   const left = Math.max(8, Math.min(window.innerWidth - w - 8, box.left + box.width / 2 - w / 2));
@@ -459,7 +461,8 @@ function saveSel(): SavedSel | null {
   }
 }
 
-function pointIn(page: number, off: number): [Node, number] | null {
+/** The place `off` characters into a page's words. Between two pieces of text, a start goes to the next one, an end stays on the last. */
+function pointIn(page: number, off: number, isStart: boolean): [Node, number] | null {
   const layer = viewerDiv.querySelector(`.page[data-page-number="${page}"] .textLayer`);
   if (!layer) return null;
   const walk = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
@@ -467,7 +470,7 @@ function pointIn(page: number, off: number): [Node, number] | null {
   let last: Text | null = null;
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     const len = (n as Text).length;
-    if (left <= len) return [n, left];
+    if (left < len || (left === len && !isStart)) return [n, left];
     left -= len;
     last = n as Text;
   }
@@ -475,8 +478,8 @@ function pointIn(page: number, off: number): [Node, number] | null {
 }
 
 function rangeOfSaved(saved: SavedSel): Range | null {
-  const a = pointIn(saved.a.page, saved.a.off);
-  const b = pointIn(saved.b.page, saved.b.off);
+  const a = pointIn(saved.a.page, saved.a.off, true);
+  const b = pointIn(saved.b.page, saved.b.off, false);
   if (!a || !b) return null;
   const r = document.createRange();
   try {

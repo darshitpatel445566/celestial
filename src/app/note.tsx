@@ -157,7 +157,7 @@ type Leaving = {
     type: 'beforeRemove',
     listener: (e: { preventDefault: () => void; data: { action: object } }) => void
   ) => () => void) &
-    ((type: 'focus', listener: () => void) => () => void);
+    ((type: 'focus' | 'blur', listener: () => void) => () => void);
   dispatch: (action: object) => void;
 };
 
@@ -528,14 +528,19 @@ function NoteEditing({
   // Back from another screen (the browser, a PDF, a photo), Android gives the note its focus back
   // with the keyboard down: that is reading, so it reads (no typing bar, links open).
   useEffect(() => {
-    let first = true;
-    return navigation.addListener('focus', () => {
-      if (first) {
-        first = false;
-        return;
-      }
+    let away = false;
+    const left = navigation.addListener('blur', () => {
+      away = true;
+    });
+    const back = navigation.addListener('focus', () => {
+      if (!away) return;
+      away = false;
       if (!Keyboard.isVisible() && !panelRef.current) editor.blur();
     });
+    return () => {
+      left();
+      back();
+    };
   }, [navigation, editor]);
   useEffect(() => {
     const sub = Keyboard.addListener('keyboardDidShow', () => {

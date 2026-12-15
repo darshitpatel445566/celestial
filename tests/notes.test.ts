@@ -58,6 +58,12 @@ import {
   putWebHighlight,
   removeWebHighlight,
   setWebHighlightColor,
+  setWebHighlightNote,
+  ensureTemplates,
+  listTemplates,
+  recentNotes,
+  TEMPLATES_ID,
+  trashNotes,
   notesWithLink,
   putLinkPreview,
   HIT_END,
@@ -674,7 +680,7 @@ async function main() {
   await test('web highlights: kept by page (not its #part), recoloured, removed, and in backups', async () => {
     const db = nodeDb();
     await migrate(db, NOW);
-    const h = { id: 'w1', url: 'https://agrowon.com/news/paddy#top', title: 'Paddy prices rise', quote: 'Common paddy touched ₹2,450', prefix: 'week. ', suffix: ' a quintal', color: 'yellow', createdAt: NOW };
+    const h = { id: 'w1', url: 'https://agrowon.com/news/paddy#top', title: 'Paddy prices rise', quote: 'Common paddy touched ₹2,450', prefix: 'week. ', suffix: ' a quintal', color: 'yellow', note: '', createdAt: NOW };
     await putWebHighlight(db, h);
     await putWebHighlight(db, { ...h, id: 'w2', quote: 'Traders expect prices to hold', createdAt: NOW + 1 });
     const list = await listWebHighlights(db, 'https://agrowon.com/news/paddy');
@@ -689,6 +695,76 @@ async function main() {
     await migrate(other, NOW);
     await importAll(other, backup);
     assert.equal((await getWebHighlight(other, 'w1'))?.quote, 'Common paddy touched ₹2,450');
+  });
+
+  await test('web highlights have notes (v8), in backups too', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    await migrate(db, NOW);
+    await putWebHighlight(db, {
+      id: 'w1',
+      url: 'https://agrowon.com/a#top',
+      title: 'A',
+      quote: 'Arrivals fell',
+      prefix: '',
+      suffix: '',
+      color: 'blue',
+      note: '',
+      createdAt: NOW,
+    });
+    assert.equal((await getWebHighlight(db, 'w1'))?.note, '');
+    await setWebHighlightNote(db, 'w1', '  ask Ramesh about Vidarbha  ');
+    assert.equal((await getWebHighlight(db, 'w1'))?.note, 'ask Ramesh about Vidarbha');
+    const backup = await exportAll(db);
+    const other = nodeDb();
+    await migrate(other, NOW);
+    await importAll(other, backup);
+    assert.equal((await getWebHighlight(other, 'w1'))?.note, 'ask Ramesh about Vidarbha');
+  });
+
+  await test('templates: a folder made once with four starters, at the bottom, kept out of search, tags and recent notes', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    assert.equal(await ensureTemplates(db, NOW), true);
+    assert.equal(await ensureTemplates(db, NOW), false);
+    assert.deepEqual(
+      (await listTemplates(db)).map((t) => t.id),
+      ['tpl-book', 'tpl-call', 'tpl-daily', 'tpl-meeting']
+    );
+    // In its folder, the newest first: Meeting on top.
+    assert.deepEqual(
+      (await listNotes(db, [TEMPLATES_ID])).map((n) => n.id),
+      ['tpl-meeting', 'tpl-call', 'tpl-daily', 'tpl-book']
+    );
+    await createFolder(db, 'Zeta', null, 'fz', { now: NOW });
+    await createFolder(db, 'Alpha', null, 'fa', { now: NOW });
+    const tree = folderTree(await listFolders(db));
+    assert.deepEqual(tree.map((l) => l.folder.id), [INBOX_ID, 'fa', 'fz', TEMPLATES_ID]);
+    assert.equal(tree[3].folder.kind, 'templates');
+    // A starter you delete doesn't come back.
+    await trashNotes(db, ['tpl-book'], NOW);
+    assert.equal(await ensureTemplates(db, NOW), false);
+    assert.deepEqual((await listTemplates(db)).map((t) => t.id), ['tpl-call', 'tpl-daily', 'tpl-meeting']);
+    // Notes find notes; templates are found in their folder.
+    await createNote(db, { id: 'n1', folderId: INBOX_ID, font: 'sans', ...draft('Meeting with brokers', 'With: Ramesh #rates') }, NOW + 1);
+    await createNote(db, { id: 't5', folderId: TEMPLATES_ID, font: 'sans', ...draft('Meeting plan', 'Agenda #weekly') }, NOW + 2);
+    assert.deepEqual((await searchAll(db, 'meeting')).notes.map((n) => n.id), ['n1']);
+    assert.deepEqual((await searchNotes(db, { query: 'meeting' })).map((h) => h.id), ['n1']);
+    assert.deepEqual(
+      (await searchNotes(db, { query: 'meeting', folderIds: [TEMPLATES_ID] })).map((h) => h.id).sort(),
+      ['t5', 'tpl-meeting']
+    );
+    assert.deepEqual(await listTags(db), ['rates']);
+    assert.deepEqual((await listTagged(db, 'weekly')).map((n) => n.id), []);
+    assert.deepEqual((await recentNotes(db, 8)).map((n) => n.id), ['n1']);
+    // A backup's Templates folder lands on the one already there.
+    const backup = await exportAll(db);
+    const other = nodeDb();
+    await migrate(other, NOW);
+    await ensureTemplates(other, NOW);
+    await importAll(other, backup);
+    assert.equal((await listFolders(other)).filter((f) => f.id === TEMPLATES_ID).length, 1);
+    assert.ok((await listTemplates(other)).some((t) => t.id === 't5'));
   });
 
   await test('links: typed web addresses become usable, other words are refused', async () => {
