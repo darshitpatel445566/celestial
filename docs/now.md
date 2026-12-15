@@ -17,6 +17,17 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
   it already contains 4b (attachments). Waiting for his check (test list in the 4b message). Job logs are readable
   with `gh api repos/.../actions/jobs/<id>/logs`; artifacts are NOT (blob host blocked).
 
+## 15 Dec 11:00: Update 35 IN PROGRESS on branch `wip/update-35` (not on main yet)
+To resume: `git fetch && git checkout wip/update-35`. Done there: editor-web (typing.ts kb rule,
+edgeScroll.ts, extras.ts tap-on-selection + edge scroll, quotes.ts lookup anchor, templates.ts
+apply/insert, kit.ts commands kb/template/insertBlocks), pdf-web viewer (menus with Look up/Share,
+tap rule, drag settle, pinch keeps selection, edge scroll), pageScript.ts (same menus, notes, dots,
+tap rule, edge scroll), sql.ts (v8 note column, TEMPLATES_ID, exclusions), src/notes/templates.ts.
+Still to do: sql ensureTemplates/listTemplates + store call; backup.ts; model folderTree; folder
+actions/pickers; useWebPage hook + browse.tsx + WebSearch.tsx; shared.ts/note.tsx (kb, blur on
+return, lookup target, chips, pick sheet, + Template, Save as template); pdfview (lookup/share);
+NotePlus + AddMenu; tests; builds; docs; merge to main (squash) and push.
+
 ## 14 Dec ~22:10: his check of 33/34 ("everything's working great") + plan agreed for Update 35/36
 Fixes (Update 35, with templates):
 1. Dragging a selection handle to an edge scrolls (PDF both ways when zoomed; notes; web pages),
