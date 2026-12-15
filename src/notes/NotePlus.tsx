@@ -12,6 +12,7 @@ export type NotePlusChoice =
   | 'reminder'
   | 'alarm'
   | 'link'
+  | 'template'
   | 'camera'
   | 'photo'
   | 'photos'
@@ -29,6 +30,7 @@ type Row = { key: NotePlusChoice; label: string; icon: IconName; kind: 'note' | 
  */
 const GROUPS: Row[][] = [
   [
+    { key: 'template', label: 'Template', icon: 'file-document-multiple-outline', kind: 'note', say: 'All of one, or a part, at the cursor' },
     { key: 'link', label: 'Web link', icon: 'link-variant', kind: 'note', say: 'Add a web address' },
     { key: 'file', label: 'File or PDF', icon: 'paperclip', kind: 'note', say: 'From the phone or Drive' },
     { key: 'scan', label: 'Scan', icon: 'scanner', kind: 'note', say: 'Pages become a searchable PDF' },

@@ -3,7 +3,7 @@ import { File } from 'expo-file-system';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, BackHandler, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Linking, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
@@ -28,6 +28,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import { onReading, readAloud, readingNow, useNoteOnScreen, type ReadMark } from '../ui/ReadAloud';
 import { T } from '../ui/Text';
 import { color } from '../ui/theme';
+import { openWebSearch } from '../ui/WebSearch';
 
 type Params = {
   /** A PDF kept with a note (its attachment id) */
@@ -331,6 +332,13 @@ export default function PdfViewer() {
         return;
       case 'pdf-hl-note':
         setHlNote({ id: m.key, text: m.quote, note: m.note, color: m.color, editable: true });
+        return;
+      case 'pdf-lookup':
+        // Add to note in the Look up sheet puts the words under this PDF's card, like its highlights.
+        openWebSearch(m.text, att ? { noteId: att.noteId, anchor: att.id } : null);
+        return;
+      case 'pdf-share':
+        Share.share({ message: `“${m.text}”\n— ${name}, page ${m.page}` }).catch(() => {});
         return;
       case 'pdf-copy':
         setStringAsync(m.text).catch((err) => logProblem('Copying from a PDF', err));

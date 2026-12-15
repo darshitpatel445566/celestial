@@ -210,7 +210,7 @@ export function normalizeNotes(v: unknown): { notes: NotesBackup; skipped: numbe
       id: f.id,
       parentId: isStr(f.parentId) && f.parentId ? f.parentId : null,
       name: f.name.slice(0, 80) || 'Folder',
-      kind: f.kind === 'inbox' ? 'inbox' : 'folder',
+      kind: f.kind === 'inbox' || f.kind === 'templates' ? f.kind : 'folder',
       color: isStr(f.color) ? f.color : '',
       favourite: f.favourite === true,
       favOrder: isNum(f.favOrder) ? f.favOrder : 0,
@@ -286,6 +286,7 @@ export function normalizeNotes(v: unknown): { notes: NotesBackup; skipped: numbe
       prefix: isStr(h.prefix) ? h.prefix : '',
       suffix: isStr(h.suffix) ? h.suffix : '',
       color: isStr(h.color) && /^(yellow|green|blue|pink|purple)$/.test(h.color) ? h.color : 'yellow',
+      note: isStr(h.note) ? h.note : '',
       createdAt: isNum(h.createdAt) ? h.createdAt : Date.now(),
     });
   }
@@ -364,7 +365,7 @@ export function countsLine(data: BackupData): string {
   const parts = [part(alarms, 'alarm', 'alarms'), part(reminders, 'reminder', 'reminders'), part(data.tags.length, 'tag', 'tags')];
   if (data.notes) {
     const live = data.notes.notes.filter((n) => n.deletedAt === null).length;
-    const folders = data.notes.folders.filter((f) => f.kind !== 'inbox').length;
+    const folders = data.notes.folders.filter((f) => f.kind === 'folder').length;
     parts.push(part(live, 'note', 'notes'), part(folders, 'folder', 'folders'));
   }
   return parts.join(' · ');

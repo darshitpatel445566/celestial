@@ -30,7 +30,7 @@ export const STARTERS: Starter[] = [
   },
   {
     id: 'tpl-daily',
-    title: '{day}, {date}',
+    title: 'Daily review – {day}, {date}',
     html: `<h2>Done today</h2>${task}<h2>What went well</h2><p></p><h2>What to change</h2><p></p><h2>Tomorrow</h2>${task}`,
     text: 'Done today\nWhat went well\nWhat to change\nTomorrow',
     checks: 2,
@@ -43,6 +43,16 @@ export const STARTERS: Starter[] = [
     checks: 1,
   },
 ];
+
+/** A template's short name (its title without the placeholders): "Meeting", "Call", "Daily review", "Book". */
+export function templateName(t: { title: string; text: string }): string {
+  const bare = t.title
+    .replace(/\{(date|time|day)\}/gi, '')
+    .replace(/[\s,:;|·–—-]+$/u, '')
+    .replace(/^[\s,:;|·–—-]+/u, '')
+    .trim();
+  return bare || t.text.split('\n').map((l) => l.trim()).find(Boolean) || 'Untitled template';
+}
 
 /** {date} → "14 December 2026", {time} → "10:07 PM", {day} → "Monday" (the words as they are when used). */
 export function fillWords(s: string, now: Date): string {

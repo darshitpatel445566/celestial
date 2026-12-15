@@ -2,7 +2,7 @@
 import { addDays, today as todayYmd, ymd } from '../lib/dates';
 import { fmtTime, MONTHS_LONG, MONTHS_SHORT, WEEKDAYS_LONG } from '../lib/format';
 import type { Folder, NoteItem } from './sql';
-import { INBOX_ID } from './sql';
+import { INBOX_ID, TEMPLATES_ID } from './sql';
 
 /** Random v4-style id (sync later wants ids no other phone will ever make). */
 export function uuid(): string {
@@ -114,7 +114,7 @@ export type FolderLine = { folder: Folder; depth: number; hasChildren: boolean }
 export function folderTree(folders: Folder[]): FolderLine[] {
   const kids = new Map<string | null, Folder[]>();
   for (const f of folders) {
-    if (f.id === INBOX_ID) continue;
+    if (f.id === INBOX_ID || f.id === TEMPLATES_ID) continue;
     const parent = f.parentId && folders.some((p) => p.id === f.parentId) ? f.parentId : null;
     const list = kids.get(parent) ?? [];
     list.push(f);
@@ -131,6 +131,9 @@ export function folderTree(folders: Folder[]): FolderLine[] {
     }
   };
   walk(null, 0);
+  // Templates at the bottom.
+  const templates = folders.find((f) => f.id === TEMPLATES_ID);
+  if (templates) out.push({ folder: templates, depth: 0, hasChildren: false });
   return out;
 }
 

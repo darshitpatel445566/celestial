@@ -210,10 +210,11 @@ export function NewFolderSheet({
       setChoosingWhere(false);
     }
   }
-  const canHold = (id: string) => id !== 'inbox' && depthOf(folders, id) < MAX_FOLDER_DEPTH;
+  // Inbox and Templates hold notes only.
+  const canHold = (id: string) => id !== 'inbox' && id !== 'templates' && depthOf(folders, id) < MAX_FOLDER_DEPTH;
   const inside = where && canHold(where) ? where : null;
   const places = useMemo(
-    () => folderTree(folders).filter((l) => l.folder.kind !== 'inbox' && canHold(l.folder.id)),
+    () => folderTree(folders).filter((l) => l.folder.kind === 'folder' && canHold(l.folder.id)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [folders]
   );

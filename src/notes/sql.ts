@@ -6,6 +6,7 @@
  */
 import type { NoteFont } from './editor/protocol';
 import { hostOf, linkBoxUrls } from './linkMeta';
+import { STARTERS } from './templates';
 
 export type SqlParam = string | number | null;
 
@@ -559,6 +560,36 @@ export async function listPinnedHome(db: SqlDb): Promise<NoteItem[]> {
 export async function getNote(db: SqlDb, id: string): Promise<NoteRow | null> {
   const row = await db.get<NoteSql>('SELECT * FROM notes WHERE id = ?', [id]);
   return row ? toNote(row) : null;
+}
+
+/**
+ * The Templates folder, made once with its four starters (Meeting, Call log, Daily review, Book
+ * notes). It can't be deleted, so starters you delete don't come back. True when it was just made.
+ */
+export async function ensureTemplates(db: SqlDb, now: number = Date.now()): Promise<boolean> {
+  const there = await db.get<{ id: string }>('SELECT id FROM folders WHERE id = ?', [TEMPLATES_ID]);
+  if (there) return false;
+  await db.tx(async () => {
+    await db.run(
+      `INSERT OR IGNORE INTO folders (id, parent_id, name, kind, color, favourite, fav_order, created_at, updated_at)
+       VALUES (?, NULL, 'Templates', 'templates', '#8E6BD8', 0, 0, ?, ?)`,
+      [TEMPLATES_ID, now, now]
+    );
+    for (const [i, t] of STARTERS.entries()) {
+      const had = await db.get<{ id: string }>('SELECT id FROM notes WHERE id = ?', [t.id]);
+      if (had) continue;
+      // A moment apart, so they list in this order (newest edit first: Meeting on top).
+      const at = now - i;
+      await createNote(db, { id: t.id, folderId: TEMPLATES_ID, font: 'sans', title: t.title, html: t.html, text: t.text, checks: t.checks, checked: 0 }, at);
+    }
+  });
+  return true;
+}
+
+/** The templates (notes in the Templates folder, not deleted), A to Z. */
+export async function listTemplates(db: SqlDb): Promise<NoteRow[]> {
+  const rows = await db.all<NoteSql>('SELECT * FROM notes WHERE deleted_at IS NULL AND folder_id = ? ORDER BY lower(title)', [TEMPLATES_ID]);
+  return rows.map(toNote);
 }
 
 /** The notes edited last (not deleted, not templates), newest first. */
