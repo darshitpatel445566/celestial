@@ -3,6 +3,36 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 15 Dec 13:09: his check of Update 35 ("everything's working great") → Update 36 being built
+Plan sent ~13:25 (auto mode: building without waiting; he can redirect before it ships).
+Fixes:
+1. Folder lists: Templates + Recently deleted in their own card under the folders (Notes home);
+   side panel: Templates moves below the rule with Recently deleted; FolderSheet: thin line, then
+   Templates (after New folder). Inbox stays first among folders.
+2. Template chips whenever the note is completely empty (kit.ts isEmptyDoc: only title/paragraph/
+   heading/hardBreak/whitespace = empty; photos, boxes, tables, lists, checks count), in the full
+   note AND the quick card (top of the card, `room` minus the row); gone on typing, back when emptied.
+3. Quick card bar: Template button (between table and undo; EditorBar `onTemplate`, TOOLS counts
+   it, min button 34) → TemplatePartSheet → insertBlocks at the cursor.
+4. Template sheets: search box (shared SearchField, also used by FolderSheet and the link sheet);
+   "Most used" parts (top 4, appStorage notes.templatePartUse) on top of the part sheet.
+5. Dictate = text only (DictateBar: no recordingOptions/onRecorded; no keepVoice).
+Linking (design sent; chip as agreed 14 Dec):
+- + → "Link to a note" (top group, last row) → LinkNoteSheet: search + recent (not this note, not
+  templates); › expands a note's headings (sectionsOf(html)); a part without data-sid gets one
+  patched into the target's html (setSectionId, no updated_at change).
+- Chip = inline atom `noteLink` {note, section, label}: `<span data-note-link data-section>label</span>`.
+  Shows the live title (cel-nl-need → nlData), grey if deleted/gone. Keyboard down: tap → cel-nl-open
+  → note opens at the part (goTo: unfold, scroll, flash); already open further back → pop to it
+  (jump store) instead of a second copy. Keyboard up: caret after the chip + bar Open · Remove.
+- Headings get `data-sid` (assigned by a plugin on load/changes, not in undo); saveNote's quiet
+  compare ignores data-sid; forNewNote/fillTemplate/fillPart strip it.
+- "Linked from" footer (page, mode note): backlinksOf (instr data-note-link="id"; not deleted, not
+  templates) + the line around the link (linkContext); tap → that note at the link.
+- Not now: [[ typing, link map, quick-card linking, same-note part links.
+Remaining list sent: WhatsApp next (APK), energy (design first), Tasks, revision, export, Journal
+question, sync/login, Claude (after Friday), widgets last.
+
 ## 13 Dec ~18:00: build 26 closed on open (also build 23, which he never installed)
 - Reproduced on an emulator (branch `try-apk`, workflow try-apk.yml: downloads a release APK,
   opens it on an API 35 emulator, prints the crash; tag in `.github/try-apk-tag.txt`). Cause:
