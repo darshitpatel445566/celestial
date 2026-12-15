@@ -162,9 +162,9 @@ body {
 }
 
 /* Add to note: only for a PDF that belongs to a note. */
-.menu .quote-row {
+.menu .quote-btn {
   display: none;
 }
-body.can-quote .menu .quote-row {
-  display: flex;
+body.can-quote .menu .quote-btn {
+  display: inline-flex;
 }

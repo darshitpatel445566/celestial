@@ -19,11 +19,13 @@ export interface SqlDb {
 }
 
 export const INBOX_ID = 'inbox';
+/** The folder of templates: ordinary notes, used to start new notes or put parts into one. */
+export const TEMPLATES_ID = 'templates';
 /** Notes stay in Recently deleted this long. */
 export const KEEP_DELETED_DAYS = 30;
 const DAY_MS = 86_400_000;
 
-export type FolderKind = 'inbox' | 'folder';
+export type FolderKind = 'inbox' | 'templates' | 'folder';
 
 export type Folder = {
   id: string;
@@ -261,6 +263,14 @@ export async function migrate(db: SqlDb, now: number = Date.now()): Promise<void
       await db.exec('PRAGMA user_version = 7');
     });
   }
+  if (version < 8) {
+    // A web highlight can have a note, like a PDF's.
+    await db.tx(async () => {
+      const cols = await db.all<{ name: string }>('PRAGMA table_info(web_highlights)');
+      if (!cols.some((c) => c.name === 'note')) await db.exec("ALTER TABLE web_highlights ADD COLUMN note TEXT NOT NULL DEFAULT ''");
+      await db.exec('PRAGMA user_version = 8');
+    });
+  }
   if (!(await hasSearchIndex(db))) {
     try {
       await db.exec(SEARCH_INDEX);
@@ -322,7 +332,7 @@ function toFolder(r: FolderSql): Folder {
     id: r.id,
     parentId: r.parent_id,
     name: r.name,
-    kind: r.kind === 'inbox' ? 'inbox' : 'folder',
+    kind: r.kind === 'inbox' || r.kind === 'templates' ? r.kind : 'folder',
     color: r.color,
     favourite: !!r.favourite,
     favOrder: r.fav_order,
@@ -551,9 +561,12 @@ export async function getNote(db: SqlDb, id: string): Promise<NoteRow | null> {
   return row ? toNote(row) : null;
 }
 
-/** The notes edited last (not deleted), newest first. */
+/** The notes edited last (not deleted, not templates), newest first. */
 export async function recentNotes(db: SqlDb, limit = 8): Promise<NoteItem[]> {
-  const rows = await db.all<NoteSql>(`SELECT ${ITEM_COLUMNS} FROM notes WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT ?`, [limit]);
+  const rows = await db.all<NoteSql>(
+    `SELECT ${ITEM_COLUMNS} FROM notes WHERE deleted_at IS NULL AND folder_id <> ? ORDER BY updated_at DESC LIMIT ?`,
+    [TEMPLATES_ID, limit]
+  );
   return rows.map(toItem);
 }
 
@@ -919,10 +932,22 @@ export type WebHighlight = {
   prefix: string;
   suffix: string;
   color: string;
+  /** What you wrote about it ('' for none) */
+  note: string;
   createdAt: number;
 };
 
-type WebHighlightSql = { id: string; url: string; title: string; quote: string; prefix: string; suffix: string; color: string; created_at: number };
+type WebHighlightSql = {
+  id: string;
+  url: string;
+  title: string;
+  quote: string;
+  prefix: string;
+  suffix: string;
+  color: string;
+  note?: string | null;
+  created_at: number;
+};
 
 const toWebHighlight = (r: WebHighlightSql): WebHighlight => ({
   id: r.id,
@@ -932,6 +957,7 @@ const toWebHighlight = (r: WebHighlightSql): WebHighlight => ({
   prefix: r.prefix,
   suffix: r.suffix,
   color: r.color,
+  note: r.note ?? '',
   createdAt: r.created_at,
 });
 
@@ -950,13 +976,17 @@ export async function getWebHighlight(db: SqlDb, id: string): Promise<WebHighlig
 
 export async function putWebHighlight(db: SqlDb, h: WebHighlight): Promise<void> {
   await db.run(
-    'INSERT OR REPLACE INTO web_highlights (id, url, title, quote, prefix, suffix, color, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    [h.id, pageKey(h.url), h.title, h.quote, h.prefix, h.suffix, h.color, h.createdAt]
+    'INSERT OR REPLACE INTO web_highlights (id, url, title, quote, prefix, suffix, color, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [h.id, pageKey(h.url), h.title, h.quote, h.prefix, h.suffix, h.color, h.note ?? '', h.createdAt]
   );
 }
 
 export async function setWebHighlightColor(db: SqlDb, id: string, color: string): Promise<void> {
   await db.run('UPDATE web_highlights SET color = ? WHERE id = ?', [color, id]);
+}
+
+export async function setWebHighlightNote(db: SqlDb, id: string, note: string): Promise<void> {
+  await db.run('UPDATE web_highlights SET note = ? WHERE id = ?', [note.trim(), id]);
 }
 
 export async function removeWebHighlight(db: SqlDb, id: string): Promise<void> {
@@ -1045,6 +1075,10 @@ export async function searchNotes(db: SqlDb, o: SearchOptions): Promise<SearchHi
   if (o.folderIds?.length) {
     where.push(`n.folder_id IN (${o.folderIds.map(() => '?').join(', ')})`);
     args.push(...o.folderIds);
+  } else {
+    // Templates are found by looking in their folder, not among notes.
+    where.push('n.folder_id <> ?');
+    args.push(TEMPLATES_ID);
   }
   if (o.editedFrom !== undefined) {
     where.push('n.updated_at >= ?');
@@ -1143,10 +1177,10 @@ export async function searchAll(db: SqlDb, query: string, limit = 30): Promise<F
     try {
       notes = (
         await db.all<NoteSql>(
-          `SELECT ${ITEM_COLUMNS} FROM notes WHERE deleted_at IS NULL AND seq IN
+          `SELECT ${ITEM_COLUMNS} FROM notes WHERE deleted_at IS NULL AND folder_id <> ? AND seq IN
              (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?)
            ORDER BY updated_at DESC LIMIT ?`,
-          [match, limit]
+          [TEMPLATES_ID, match, limit]
         )
       ).map(toItem);
     } catch {
@@ -1157,10 +1191,10 @@ export async function searchAll(db: SqlDb, query: string, limit = 30): Promise<F
     const like = `%${lower.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
     notes = (
       await db.all<NoteSql>(
-        `SELECT ${ITEM_COLUMNS} FROM notes WHERE deleted_at IS NULL AND
+        `SELECT ${ITEM_COLUMNS} FROM notes WHERE deleted_at IS NULL AND folder_id <> ? AND
            (lower(title) LIKE ? ESCAPE '\\' OR lower(text) LIKE ? ESCAPE '\\' OR lower(extra) LIKE ? ESCAPE '\\')
          ORDER BY updated_at DESC LIMIT ?`,
-        [like, like, like, limit]
+        [TEMPLATES_ID, like, like, like, limit]
       )
     ).map(toItem);
   }
@@ -1169,9 +1203,11 @@ export async function searchAll(db: SqlDb, query: string, limit = 30): Promise<F
   return { notes, folders, tags };
 }
 
-/** Every #tag on notes outside Recently deleted, A to Z. */
+/** Every #tag on notes outside Recently deleted (and outside Templates), A to Z. */
 export async function listTags(db: SqlDb): Promise<string[]> {
-  const rows = await db.all<{ tags: string }>("SELECT tags FROM notes WHERE deleted_at IS NULL AND tags <> ''");
+  const rows = await db.all<{ tags: string }>("SELECT tags FROM notes WHERE deleted_at IS NULL AND tags <> '' AND folder_id <> ?", [
+    TEMPLATES_ID,
+  ]);
   const all = new Set<string>();
   for (const r of rows) for (const t of r.tags.split(' ')) if (t) all.add(t);
   return [...all].sort((a, b) => a.localeCompare(b));
@@ -1182,8 +1218,8 @@ export async function listTagged(db: SqlDb, tag: string): Promise<NoteItem[]> {
   const t = tag.replace(/^#/, '').toLowerCase().trim();
   if (!t) return [];
   const rows = await db.all<NoteSql>(
-    `SELECT ${ITEM_COLUMNS} FROM notes WHERE deleted_at IS NULL AND instr(' ' || tags || ' ', ?) > 0 ORDER BY updated_at DESC`,
-    [` ${t} `]
+    `SELECT ${ITEM_COLUMNS} FROM notes WHERE deleted_at IS NULL AND folder_id <> ? AND instr(' ' || tags || ' ', ?) > 0 ORDER BY updated_at DESC`,
+    [TEMPLATES_ID, ` ${t} `]
   );
   return rows.map(toItem);
 }
@@ -1308,7 +1344,8 @@ export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number>
       );
     }
     for (const f of backup.folders) {
-      if (f.id === INBOX_ID) continue;
+      // Inbox and Templates are always here already.
+      if (f.id === INBOX_ID || f.id === TEMPLATES_ID) continue;
       await db.run(
         `INSERT INTO folders (id, parent_id, name, kind, color, favourite, fav_order, created_at, updated_at)
          VALUES (?, ?, ?, 'folder', ?, ?, ?, ?, ?)

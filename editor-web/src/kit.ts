@@ -39,8 +39,10 @@ import {
   updateAttachmentAttrs,
 } from './attachments';
 import { boxToLink, linkBarPlugin, linkBoxLine, linkBoxNode, removeBox, setLinkPreview } from './linkbox';
-import { insertQuotes, QuoteSource } from './quotes';
+import { insertQuotes, lookupPlugin, QuoteSource } from './quotes';
+import { applyTemplate, insertBlocks } from './templates';
 import { TrailingLine } from './trailing';
+import { isTyping, setKeyboard } from './typing';
 import { dictEnd, dictHeard, dictatePlugin, dictStart, dictType } from './dictate';
 import { find, findEnd, findPlugin, findStep } from './find';
 import { changeHighlight, Highlight, highlightPlugin } from './highlight';
@@ -358,6 +360,7 @@ function swipePlugin(editor: () => Editor) {
 
 // ── Links: tapping one while reading opens it ───────────────────────────────
 
+/** While reading (the keyboard down), a tap on a link or a quote's source line opens it; typing, it places the caret. */
 function linkTapPlugin() {
   let start: { x: number; y: number; at: number } | null = null;
   return new Plugin({
@@ -375,7 +378,7 @@ function linkTapPlugin() {
           const src = (target?.closest?.('p[data-qsrc]') as HTMLElement | null)?.dataset.qsrc;
           const s = start;
           start = null;
-          if ((!a && !src) || !s || view.hasFocus()) return false;
+          if ((!a && !src) || !s || isTyping(view)) return false;
           const t = event.changedTouches[0];
           if (Math.abs(t.clientX - s.x) > 10 || Math.abs(t.clientY - s.y) > 10 || Date.now() - s.at > 500) return false;
           event.preventDefault();
@@ -392,7 +395,7 @@ function linkTapPlugin() {
           if ((event as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities?.firesTouchEvents && src && !a) return false;
           // Never let the page itself navigate away.
           if (a) event.preventDefault();
-          if (!view.hasFocus()) {
+          if (!isTyping(view)) {
             if (src) post({ type: 'cel-qsrc', payload: src });
             else if (a) post({ type: 'cel-open', payload: a.href });
             return true;
@@ -705,6 +708,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
     return [
       swipePlugin(() => this.editor),
       linkTapPlugin(),
+      lookupPlugin(),
       keptSelectionPlugin(),
       chipPlugin(this.options.folder),
       foldPlugin(),
@@ -942,6 +946,15 @@ function run(editor: Editor, command: CelCommand) {
       return;
     case 'quotes':
       insertQuotes(editor, command.of, command.items);
+      return;
+    case 'kb':
+      setKeyboard(command.up);
+      return;
+    case 'template':
+      applyTemplate(editor, command.title, command.html);
+      return;
+    case 'insertBlocks':
+      insertBlocks(editor, command.html);
       return;
     case 'lbData':
       setLinkPreview(command.url, command.preview);

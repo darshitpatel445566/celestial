@@ -56,7 +56,11 @@ export type PdfMessage =
   | { type: 'pdf-read'; page: number; blocks: string[]; start: number }
   | { type: 'pdf-read-none' }
   /** Add these highlighted words to the PDF's note (each with its page and the highlight's note). */
-  | { type: 'pdf-quote'; items: { text: string; page: number; note: string }[] };
+  | { type: 'pdf-quote'; items: { text: string; page: number; note: string }[] }
+  /** Look up the selected words (the app's search sheet). */
+  | { type: 'pdf-lookup'; text: string }
+  /** Share the selected words (from this page). */
+  | { type: 'pdf-share'; text: string; page: number };
 
 /** App → tools page. */
 export type ToolsCommand =

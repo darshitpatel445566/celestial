@@ -16,6 +16,9 @@ import type { AttachmentInfo, CelMessage } from '../../src/notes/editor/protocol
 const pictures = new Map<string, string>();
 /** Whether the caret was ever put in this note: if not, attachments go at its end. */
 let hadFocus = false;
+
+/** Whether the caret was ever put in this note (opened to read, it never was). */
+export const everFocused = () => hadFocus;
 const asked = new Set<string>();
 const playing = new Map<string, { pos: number; dur: number; on: boolean }>();
 let postOut: (m: CelMessage) => void = () => {};

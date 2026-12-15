@@ -10,8 +10,10 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { EditorView } from '@tiptap/pm/view';
 
 import type { CelMessage } from '../../src/notes/editor/protocol';
+import { edgeScroller } from './edgeScroll';
 import { addHighlight, openHighlightMenu } from './highlight';
 import { place } from './menuPlace';
+import { markLookup } from './quotes';
 import { startReading } from './read';
 
 // ── Folding under headings ──────────────────────────────────────────────────
@@ -343,8 +345,10 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
       let lastTouchEnd = 0;
       /** A finger that may be a tap: where and when it went down, and whether words were selected then. */
       let tapStart: { x: number; y: number; at: number; hadWords: boolean } | null = null;
-      /** No Paste bar for a moment after a tap cleared the selected words. */
+      /** No Paste bar for a moment after a tap on or off selected words. */
       let quietCaretUntil = 0;
+      /** A selection handle dragged to the top or bottom scrolls the note. */
+      const edge = edgeScroller(() => host);
 
       const hideSel = () => sel.menu.classList.remove('shown');
       const hideCaretNow = () => caret.menu.classList.remove('shown');
@@ -410,7 +414,11 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
           }
           case 'search': {
             const words = doc.textBetween(from, to, ' ', ' ').replace(/\s+/g, ' ').trim();
-            if (words) post({ type: 'cel-search', payload: words.slice(0, 300) });
+            // Quotes added from the Look up sheet go under this line.
+            if (words) {
+              markLookup(view, from);
+              post({ type: 'cel-search', payload: words.slice(0, 300) });
+            }
             hideAll();
             return;
           }
@@ -459,13 +467,15 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
         document.querySelector('.link-bar')?.classList.remove('shown');
       };
 
+      /** Words changing with no finger on the page: a selection handle is being dragged (Android keeps those touches to itself). */
+      const handleDragged = () => !touching && Date.now() - lastTouchEnd > 350;
+
       const schedule = () => {
         if (timer) clearTimeout(timer);
         hideSel();
         hideCaretNow();
-        // Words changing with no finger on the page: a selection handle is being dragged (Android
-        // keeps those touches to itself). Wait until it settles, so the menu doesn't pop up under it.
-        const dragging = !touching && Date.now() - lastTouchEnd > 350;
+        // While a handle is dragged, the menu waits until it settles, so it doesn't pop up under it.
+        const dragging = handleDragged();
         timer = setTimeout(
           () => {
             timer = null;
@@ -476,9 +486,32 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
         );
       };
 
+      /** The end of the selected words that a dragged handle moved: near the top or bottom, the note scrolls. */
+      const followHandle = (v: EditorView, before: Selection) => {
+        const s = v.state.selection;
+        if (s.empty || !handleDragged() || !v.hasFocus()) return;
+        const moved =
+          s.from !== before.from && s.to === before.to ? s.from : s.to !== before.to && s.from === before.from ? s.to : s.head;
+        try {
+          const c = v.coordsAtPos(moved);
+          edge.follow({ left: c.left, right: c.right, top: c.top, bottom: c.bottom });
+        } catch {
+          // A position the view can't place on screen.
+        }
+      };
+
+      /** Whether a point is on the selected words (with a little room for a finger). */
+      const onSelectedWords = (x: number, y: number) => {
+        const sel = document.getSelection();
+        if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
+        return Array.from(sel.getRangeAt(0).getClientRects()).some(
+          (r) => (r.width >= 1 || r.height >= 1) && x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 6 && y <= r.bottom + 6
+        );
+      };
+
       /**
-       * A tap while words are selected means "done with them": the caret goes where the finger was.
-       * Android itself treats a tap on selected words as "show the menu" and keeps them selected.
+       * A tap away from the selected words means "done with them": the caret goes where the finger
+       * was. (A tap on them shows their menu instead, see onTouchEnd.)
        */
       const clearAfterTap = (x: number, y: number) => {
         setTimeout(() => {
@@ -511,11 +544,12 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
 
       const onTouchStart = (e: TouchEvent) => {
         touching = true;
+        edge.stop();
         const t = e.touches[0];
         const onMenu = e.target instanceof Element && !!e.target.closest('.sel-menu');
         tapStart =
           t && e.touches.length === 1 && !onMenu
-            ? { x: t.clientX, y: t.clientY, at: Date.now(), hadWords: !view.state.selection.empty }
+            ? { x: t.clientX, y: t.clientY, at: Date.now(), hadWords: !view.state.selection.empty && view.hasFocus() }
             : null;
         hideSel();
         dropCaret();
@@ -533,13 +567,24 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
         if (tap?.hadWords && e.type === 'touchend' && Date.now() - tap.at < 450) {
           // Android may ask for its Paste bar for this tap: not wanted.
           quietCaretUntil = Date.now() + 800;
+          if (onSelectedWords(tap.x, tap.y)) {
+            // On the selected words: they stay selected (no caret, no keyboard) and their menu shows.
+            if (e.cancelable) e.preventDefault();
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => {
+              timer = null;
+              refresh();
+            }, 60);
+            return;
+          }
           clearAfterTap(tap.x, tap.y);
         }
         schedule();
       };
       document.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
       document.addEventListener('touchmove', onTouchMove, { passive: true, capture: true });
-      document.addEventListener('touchend', onTouchEnd, { passive: true, capture: true });
+      // Not passive: a tap on the selected words is kept from moving the caret.
+      document.addEventListener('touchend', onTouchEnd, { passive: false, capture: true });
       document.addEventListener('touchcancel', onTouchEnd, { passive: true, capture: true });
       host.addEventListener('scroll', schedule, { passive: true });
       // The menus' buttons cancel mousedown, so they keep focus; any other blur means leaving.
@@ -548,10 +593,12 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
         update(v, prev) {
           if (prev && prev.selection.eq(v.state.selection) && prev.doc.eq(v.state.doc)) return;
           if (prev && !prev.doc.eq(v.state.doc)) dropCaret();
+          else if (prev) followHandle(v, prev.selection);
           schedule();
         },
         destroy() {
           if (timer) clearTimeout(timer);
+          edge.stop();
           const w = window as unknown as NativeMenuWindow;
           if (w.celNativeMenu) delete w.celNativeMenu;
           document.removeEventListener('touchstart', onTouchStart, { capture: true });

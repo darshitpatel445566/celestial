@@ -8,6 +8,7 @@ import { pdfjsLib } from './pdfjs';
 import 'pdfjs-dist/legacy/web/pdf_viewer.css';
 import { EventBus, PDFFindController, PDFLinkService, PDFViewer } from 'pdfjs-dist/legacy/web/pdf_viewer.mjs';
 
+import { edgeScroller, endRect } from '../../editor-web/src/edgeScroll';
 import type { PdfCommand, PdfHighlight, PdfMessage, PdfSummary } from '../../src/notes/pdf/protocol';
 import { Assembler, pieces, post as postAny } from './bridge';
 import './viewer.css';
@@ -277,6 +278,9 @@ const ICON = {
   quote:
     '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M5 3h10l4 4v6h-2V8h-3V5H5v14h7v2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm1 6h6v2H6V9Zm0 4h6v2H6v-2Zm12 2h2v3h3v2h-3v3h-2v-3h-3v-2h3v-3Z"/></svg>',
   remove: '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12l-1 12H7L6 9Zm3 2v8h2v-8H9Zm4 0v8h2v-8h-2Z"/></svg>',
+  look: '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3Zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"/></svg>',
+  share:
+    '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M18 3a3 3 0 1 1-2.2 5l-7 4a3 3 0 0 1 0 1.9l7 4A3 3 0 1 1 15 20l-7-4a3 3 0 1 1 0-4.1l7-4A3 3 0 0 1 18 3Z"/></svg>',
 };
 
 function dots(current: string | null) {
@@ -286,15 +290,19 @@ function dots(current: string | null) {
   ).join('');
 }
 
+/** A menu button: its icon and word. */
+const button = (act: string, icon: string, label: string, cls = '') =>
+  `<button type="button" data-act="${act}"${cls ? ` class="${cls}"` : ''}>${icon}<span>${label}</span></button>`;
+
+// The same menus as in Celestial's browser: colours / Note, Copy, Look up / Add to note, Share
+// (and here Read aloud). A highlight's: colours / Note, Remove / Add to note.
 const selMenu = document.createElement('div');
 selMenu.className = 'menu';
 selMenu.setAttribute('role', 'menu');
 selMenu.innerHTML =
   `<div class="row">${dots(null)}</div>` +
-  `<div class="row"><button type="button" data-act="note">${ICON.note}<span>Note</span></button>` +
-  `<button type="button" data-act="copy">${ICON.copy}<span>Copy</span></button>` +
-  `<button type="button" data-act="read">${ICON.read}<span>Read aloud</span></button></div>` +
-  `<div class="row quote-row"><button type="button" data-act="quote">${ICON.quote}<span>Add to note</span></button></div>`;
+  `<div class="row">${button('note', ICON.note, 'Note')}${button('copy', ICON.copy, 'Copy')}${button('look', ICON.look, 'Look up')}</div>` +
+  `<div class="row">${button('quote', ICON.quote, 'Add to note', 'quote-btn')}${button('share', ICON.share, 'Share')}${button('read', ICON.read, 'Read aloud')}</div>`;
 document.body.appendChild(selMenu);
 
 /** The PDF belongs to a note: Add to note is offered (the app says so once the PDF is open). */
@@ -310,7 +318,7 @@ function hideMenus() {
   hlMenu.classList.remove('shown');
 }
 
-/** Above the box when there's room, else below it (leaving room for selection handles). */
+/** Above the box when there's room, else below it (leaving room for selection handles), always on screen. */
 function placeMenu(menu: HTMLElement, box: DOMRect) {
   menu.classList.add('shown');
   const w = menu.offsetWidth;
@@ -320,7 +328,7 @@ function placeMenu(menu: HTMLElement, box: DOMRect) {
   const below = box.bottom + 34;
   const top = above > 8 ? above : Math.min(below, window.innerHeight - h - 8);
   menu.style.left = `${left}px`;
-  menu.style.top = `${top}px`;
+  menu.style.top = `${Math.max(8, top)}px`;
 }
 
 function selectionInText(): { sel: Selection; box: DOMRect } | null {
@@ -336,11 +344,30 @@ function selectionInText(): { sel: Selection; box: DOMRect } | null {
 
 let touching = 0;
 let selTimer: ReturnType<typeof setTimeout> | null = null;
+/** When the last finger left the page: words changing long after that are a handle being dragged. */
+let lastTouchEnd = 0;
+let lastSelChangeAt = 0;
+/** A selection handle is being dragged (Android keeps its touches to itself): the menu waits until it settles. */
+let handleDrag = false;
+/** Our own changes to the selection (putting it back) aren't a handle being dragged. */
+let quietSelUntil = 0;
+const SETTLE_MS = 600;
+/** Where the selection's ends were, to see which one a handle moved. */
+let prevSel: { sc: Node; so: number; ec: Node; eo: number } | null = null;
+/** A handle dragged to an edge scrolls the pages (sideways too when zoomed in). */
+const edge = edgeScroller(() => container);
 
-function refreshSelMenu() {
+function refreshSelMenu(delay = 150) {
   if (selTimer) clearTimeout(selTimer);
   selTimer = setTimeout(() => {
+    selTimer = null;
     if (touching) return;
+    const quiet = Date.now() - lastSelChangeAt;
+    if (handleDrag && quiet < SETTLE_MS) {
+      refreshSelMenu(SETTLE_MS - quiet);
+      return;
+    }
+    handleDrag = false;
     const at = selectionInText();
     if (!at) {
       selMenu.classList.remove('shown');
@@ -348,25 +375,52 @@ function refreshSelMenu() {
     }
     hlMenu.classList.remove('shown');
     placeMenu(selMenu, at.box);
-  }, 80);
+  }, delay);
 }
 
-document.addEventListener('selectionchange', refreshSelMenu);
+function onSelectionChange() {
+  const now = Date.now();
+  lastSelChangeAt = now;
+  const sel = document.getSelection();
+  const range = sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
+  const dragged = !!range && !touching && now - lastTouchEnd > 350 && now > quietSelUntil;
+  if (dragged && range && sel) {
+    handleDrag = true;
+    selMenu.classList.remove('shown');
+    // The end that moved is where the finger is: near an edge, the pages scroll.
+    const p = prevSel;
+    const startMoved = !!p && (p.sc !== range.startContainer || p.so !== range.startOffset);
+    const endMoved = !!p && (p.ec !== range.endContainer || p.eo !== range.endOffset);
+    const focusAtStart = sel.focusNode === range.startContainer && sel.focusOffset === range.startOffset;
+    const which = startMoved && !endMoved ? 'start' : endMoved && !startMoved ? 'end' : focusAtStart ? 'start' : 'end';
+    const r = endRect(range, which);
+    if (r) edge.follow(r);
+  }
+  prevSel = range ? { sc: range.startContainer, so: range.startOffset, ec: range.endContainer, eo: range.endOffset } : null;
+  refreshSelMenu(dragged ? SETTLE_MS : 150);
+}
+
+document.addEventListener('selectionchange', onSelectionChange);
 document.addEventListener(
   'touchstart',
   (e) => {
     touching = e.touches.length;
+    edge.stop();
+    if (e.touches.length === 1) {
+      // A new touch: whatever a zoom was keeping selected is the finger's business now.
+      keepSel = null;
+      firstTouchSel = saveSel();
+    }
   },
   { passive: true, capture: true }
 );
-document.addEventListener(
-  'touchend',
-  (e) => {
-    touching = e.touches.length;
-    refreshSelMenu();
-  },
-  { passive: true, capture: true }
-);
+const touchDone = (e: TouchEvent) => {
+  touching = e.touches.length;
+  lastTouchEnd = Date.now();
+  refreshSelMenu();
+};
+document.addEventListener('touchend', touchDone, { passive: true, capture: true });
+document.addEventListener('touchcancel', touchDone, { passive: true, capture: true });
 container.addEventListener('scroll', () => {
   if (selMenu.classList.contains('shown') || hlMenu.classList.contains('shown')) hideMenus();
   if (!touching) refreshSelMenu();
@@ -375,6 +429,100 @@ container.addEventListener('scroll', () => {
 (window as unknown as { celNativeMenu?: (shown: boolean) => void }).celNativeMenu = (shown) => {
   if (shown) refreshSelMenu();
 };
+
+// ── Keeping the selection through a pinch ───────────────────────────────────
+
+/** A selection by page and place in its words, so it can be found again after the pages are redrawn. */
+type SavedSel = { a: { page: number; off: number }; b: { page: number; off: number } };
+
+const layerOf = (node: Node) => ((node.nodeType === 1 ? (node as Element) : node.parentElement)?.closest('.textLayer') as HTMLElement | null) ?? null;
+const pageOf = (layer: HTMLElement) => Number((layer.closest('.page') as HTMLElement | null)?.dataset.pageNumber ?? 0);
+
+function offsetIn(layer: HTMLElement, node: Node, offset: number): number {
+  const r = document.createRange();
+  r.setStart(layer, 0);
+  r.setEnd(node, offset);
+  return r.toString().length;
+}
+
+function saveSel(): SavedSel | null {
+  const s = document.getSelection();
+  if (!s || s.isCollapsed || !s.rangeCount) return null;
+  const r = s.getRangeAt(0);
+  const la = layerOf(r.startContainer);
+  const lb = layerOf(r.endContainer);
+  if (!la || !lb) return null;
+  try {
+    return { a: { page: pageOf(la), off: offsetIn(la, r.startContainer, r.startOffset) }, b: { page: pageOf(lb), off: offsetIn(lb, r.endContainer, r.endOffset) } };
+  } catch {
+    return null;
+  }
+}
+
+function pointIn(page: number, off: number): [Node, number] | null {
+  const layer = viewerDiv.querySelector(`.page[data-page-number="${page}"] .textLayer`);
+  if (!layer) return null;
+  const walk = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  let left = off;
+  let last: Text | null = null;
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const len = (n as Text).length;
+    if (left <= len) return [n, left];
+    left -= len;
+    last = n as Text;
+  }
+  return last ? [last, last.length] : null;
+}
+
+function rangeOfSaved(saved: SavedSel): Range | null {
+  const a = pointIn(saved.a.page, saved.a.off);
+  const b = pointIn(saved.b.page, saved.b.off);
+  if (!a || !b) return null;
+  const r = document.createRange();
+  try {
+    r.setStart(a[0], a[1]);
+    r.setEnd(b[0], b[1]);
+  } catch {
+    return null;
+  }
+  return r.collapsed ? null : r;
+}
+
+/** The selection when the first finger went down (a pinch's second finger comes a moment later). */
+let firstTouchSel: SavedSel | null = null;
+/** What a zoom keeps selected, until a moment after the pages are redrawn. */
+let keepSel: SavedSel | null = null;
+let keepUntil = 0;
+
+/** Puts the kept selection back (if the zoom took it away) and shows its menu. */
+function putSelectionBack() {
+  if (!keepSel) return;
+  if (Date.now() > keepUntil) {
+    keepSel = null;
+    return;
+  }
+  if (touching) return;
+  const r = rangeOfSaved(keepSel);
+  const s = document.getSelection();
+  if (!r || !s) return;
+  const cur = s.rangeCount && !s.isCollapsed ? s.getRangeAt(0) : null;
+  const same =
+    !!cur && cur.compareBoundaryPoints(Range.START_TO_START, r) === 0 && cur.compareBoundaryPoints(Range.END_TO_END, r) === 0;
+  if (!same) {
+    quietSelUntil = Date.now() + 400;
+    s.removeAllRanges();
+    s.addRange(r);
+  }
+  const box = r.getBoundingClientRect();
+  if (box.bottom > 0 && box.top < window.innerHeight) {
+    hlMenu.classList.remove('shown');
+    placeMenu(selMenu, box);
+  }
+}
+
+eventBus.on('textlayerrendered', ({ pageNumber }: { pageNumber: number }) => {
+  if (keepSel && (pageNumber === keepSel.a.page || pageNumber === keepSel.b.page)) putSelectionBack();
+});
 
 /** The highlight PDF.js made last (the newest editor on that page). */
 function newestEditor(pageIndex: number): Editor | null {
@@ -435,6 +583,13 @@ selMenu.addEventListener('click', (e) => {
     post({ type: 'pdf-copy', text: at.sel.toString() });
     at.sel.removeAllRanges();
     hideMenus();
+  } else if ((act === 'look' || act === 'share') && at) {
+    const text = at.sel.toString().replace(/\s+/g, ' ').trim();
+    const pageEl = (at.sel.anchorNode as Node).parentElement?.closest('.page') as HTMLElement | null;
+    hideMenus();
+    if (!text) return;
+    if (act === 'look') post({ type: 'pdf-lookup', text: text.slice(0, 300) });
+    else post({ type: 'pdf-share', text, page: pageEl ? Number(pageEl.dataset.pageNumber) : viewer.currentPageNumber });
   } else if (act === 'read') {
     hideMenus();
     readFrom('selection');
@@ -525,11 +680,25 @@ function showHighlightMenu(ed: Editor, box: DOMRect) {
   placeMenu(hlMenu, box);
 }
 
-let downAt: { x: number; y: number; t: number } | null = null;
+/** Whether a point is on the words of a range (with a little room for a finger). */
+function onRange(r: Range, x: number, y: number): boolean {
+  return Array.from(r.getClientRects()).some(
+    (q) => (q.width >= 1 || q.height >= 1) && x >= q.left - 8 && x <= q.right + 8 && y >= q.top - 6 && y <= q.bottom + 6
+  );
+}
+
+/** A finger (or the mouse) that may be a tap, and the words selected when it went down. */
+let downAt: { x: number; y: number; t: number; id: number; sel: Range | null } | null = null;
 container.addEventListener(
   'pointerdown',
   (e) => {
-    downAt = { x: e.clientX, y: e.clientY, t: Date.now() };
+    // A second finger: a pinch, not a tap.
+    if (!e.isPrimary) {
+      downAt = null;
+      return;
+    }
+    const at = selectionInText();
+    downAt = { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId, sel: at ? at.sel.getRangeAt(0).cloneRange() : null };
   },
   { capture: true }
 );
@@ -538,8 +707,27 @@ container.addEventListener(
   (e) => {
     const d = downAt;
     downAt = null;
-    if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10 || Date.now() - d.t > 500) return;
-    if (selectionInText()) return;
+    if (!d || e.pointerId !== d.id || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10 || Date.now() - d.t > 500) return;
+    if (d.sel) {
+      const kept = d.sel;
+      if (onRange(kept, e.clientX, e.clientY)) {
+        // On the selected words: they stay selected (put back if the tap took them away) and their menu shows.
+        setTimeout(() => {
+          const s = document.getSelection();
+          if (s && (s.isCollapsed || !s.rangeCount)) {
+            quietSelUntil = Date.now() + 400;
+            s.removeAllRanges();
+            s.addRange(kept);
+          }
+          hlMenu.classList.remove('shown');
+          placeMenu(selMenu, kept.getBoundingClientRect());
+        }, 40);
+        return;
+      }
+      // Away from them: done with them (a tap on a highlight then opens its menu).
+      document.getSelection()?.removeAllRanges();
+      selMenu.classList.remove('shown');
+    }
     const hit = highlightAt(e.clientX, e.clientY);
     if (!hit) {
       // A tap anywhere else closes the menu and leaves the highlight tool.
@@ -714,6 +902,8 @@ container.addEventListener(
   (e) => {
     if (e.touches.length !== 2 || !doc) return;
     const box = container.getBoundingClientRect();
+    // The selected words stay selected through the zoom.
+    keepSel = firstTouchSel ?? saveSel();
     pinch = {
       d0: dist(e.touches),
       s0: viewer.currentScale,
@@ -750,6 +940,11 @@ container.addEventListener('touchend', (e) => {
   // The point between the fingers stays where it was.
   container.scrollLeft = (p.left + p.fx) * ratio - p.fx;
   container.scrollTop = (p.top + p.fy) * ratio - p.fy;
+  // The words that were selected are selected again once the pages are redrawn.
+  if (keepSel) {
+    keepUntil = Date.now() + 1500;
+    for (const ms of [120, 450, 1000]) setTimeout(putSelectionBack, ms);
+  }
 });
 
 // ── Pages (jump to a page) ──────────────────────────────────────────────────
