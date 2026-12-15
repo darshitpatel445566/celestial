@@ -17,9 +17,10 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
   it already contains 4b (attachments). Waiting for his check (test list in the 4b message). Job logs are readable
   with `gh api repos/.../actions/jobs/<id>/logs`; artifacts are NOT (blob host blocked).
 
-## 15 Dec ~13:00: Update 35 pushed to main = his 6 fixes + templates (see next-build.md)
-- Waiting for: CI (Check code + Publish quick update on runtime f00ac6391f15 = build 30; nothing
-  native changed), then his check on the phone (test list sent with confidence scores).
+## 15 Dec ~12:05: Update 35 published = his 6 fixes + templates (see next-build.md)
+- 56b1604, run 49479982499: Check code ✓, Publish quick update ✓ (channel preview, runtime
+  f00ac6391f15 = build 30, update group 3a77bbf3). Waiting for his check on the phone (test list
+  sent with confidence scores). Branch wip/update-35 deleted (squashed into 56b1604).
 - Found while testing (likely the real cause of fix 4): ProseMirror listens to touchend passively,
   so the link tap's preventDefault never worked: a tap opened the link AND put the caret in the
   note; back from the browser the note still had focus → the next tap typed. Link taps now use
