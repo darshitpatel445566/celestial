@@ -888,7 +888,7 @@ function NoteEditing({
       />
       {att.ui}
       <TemplatePickSheet
-        visible={pickingTemplate && state.isReady}
+        visible={pickingTemplate && state.isReady && templateRows !== undefined}
         templates={templates}
         onPick={startFromTemplate}
         onClose={() => {
