@@ -20,7 +20,8 @@ agreed plan is at the top; `next-build.md` keeps the full record of what each bu
 ## 15 Dec ~12:05: Update 35 published = his 6 fixes + templates (see next-build.md)
 - 56b1604, run 49479982499: Check code ✓, Publish quick update ✓ (channel preview, runtime
   f00ac6391f15 = build 30, update group 3a77bbf3). Waiting for his check on the phone (test list
-  sent with confidence scores). Branch wip/update-35 deleted (squashed into 56b1604).
+  sent with confidence scores). Branch wip/update-35 is squashed into 56b1604 (left on GitHub:
+  deleting branches is blocked here; safe to delete, it runs nothing).
 - Found while testing (likely the real cause of fix 4): ProseMirror listens to touchend passively,
   so the link tap's preventDefault never worked: a tap opened the link AND put the caret in the
   note; back from the browser the note still had focus → the next tap typed. Link taps now use
