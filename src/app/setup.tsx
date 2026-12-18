@@ -14,6 +14,7 @@ import {
   shareBackupFile,
   undoRestore,
 } from '../lib/dataActions';
+import { ClaudeSettings } from '../claude/ClaudeSettings';
 import { wallClock } from '../lib/dates';
 import { getPermissions, hasEngine, openSettings, requestNotifications, testRing } from '../lib/engine';
 import { success } from '../lib/haptics';
@@ -367,6 +368,8 @@ export default function Setup() {
             }}
           />
         </View>
+
+        <ClaudeSettings />
 
         <T v="footMedium" c={color.ink2} style={s.section}>
           Your data

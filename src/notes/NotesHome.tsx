@@ -17,7 +17,7 @@ import { NoteListRow, PickHeader, useNoteActions } from './noteActions';
 import { useOpenFolders, visibleTree } from './openFolders';
 import { folderIcon, FolderRow, folderTint, Group, GROUP_BG, PINNED_BG, SectionLabel } from './rows';
 import { SidePanelButton } from './SidePanel';
-import { createFolder, folderCounts, listDeleted, listFolders, listPinnedHome, type Folder } from './sql';
+import { createFolder, folderCounts, isFixedFolder, listDeleted, listFolders, listPinnedHome, type Folder } from './sql';
 import { changeNotes, useNotesQuery } from './store';
 
 /** Total notes in a folder and the folders inside it. */
@@ -65,9 +65,9 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
   const sums = useMemo(() => totals(folders, data?.counts ?? {}), [folders, data]);
   const openFolder = (f: Folder) => router.push({ pathname: '/notes/folder', params: { id: f.id, from: 'Notes' } });
   const lines = useMemo(() => visibleTree(folders, open), [folders, open]);
-  // Your folders in one card; the fixed places (Templates, Recently deleted) in their own below.
-  const ownLines = lines.filter((l) => l.folder.kind !== 'templates');
-  const fixedLines = lines.filter((l) => l.folder.kind === 'templates');
+  // Your folders in one card; the fixed places (Templates, Claude, Recently deleted) in their own below.
+  const ownLines = lines.filter((l) => !isFixedFolder(l.folder));
+  const fixedLines = lines.filter((l) => isFixedFolder(l.folder));
   const folderLine = (l: (typeof lines)[number]) => (
     <FolderRow
       key={l.folder.id}
@@ -145,7 +145,7 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
           <>
             <SectionLabel title="Folders" action="New folder" onAction={() => setNaming(true)} />
             <Group>{ownLines.map(folderLine)}</Group>
-            {data && folders.filter((f) => f.kind !== 'templates').length <= 1 ? (
+            {data && folders.filter((f) => !isFixedFolder(f)).length <= 1 ? (
               <T v="foot" c={color.ink2} style={s.hint}>
                 New notes land in Inbox. Make folders to keep them by topic.
               </T>

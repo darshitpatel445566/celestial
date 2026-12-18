@@ -24,6 +24,12 @@ declare class CelestialAlarmNative extends NativeModule<CelestialAlarmModuleEven
   updateShownTasks(alarmId: string, tasksJson: string): boolean;
   dismissReminder(alarmId: string): boolean;
   haptic(kind: 'success' | 'wrong' | 'tick'): boolean;
+  /** The Claude connector (both blank: no background check) */
+  setClaudeConnection(url: string, key: string): boolean;
+  /** {"url", "key", "seen"} as JSON */
+  getClaudeConnection(): string;
+  /** The app has every page up to this time (ms) */
+  setClaudeSeen(ms: number): boolean;
 }
 
 // Optional so the app still opens where the module is missing (web preview, iPhone later).

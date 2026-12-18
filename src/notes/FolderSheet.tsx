@@ -21,7 +21,7 @@ import { readableTint, SWATCHES } from './colors';
 import { ColorPicker } from './ColorPicker';
 import { depthOf, folderPath, folderTree, MAX_FOLDER_DEPTH } from './model';
 import { folderIcon, folderTint, GOLD_TEXT } from './rows';
-import type { Folder } from './sql';
+import { isFixedFolder, type Folder } from './sql';
 
 const RECENT_KEY = 'notes.recentFolders';
 
@@ -125,7 +125,7 @@ export function FolderSheet({
               </T>
             </>
           ) : null}
-          {found.filter((l) => l.folder.kind !== 'templates').map((l) => row(l.folder.id, l.folder, l.folder.name, q ? 0 : l.depth))}
+          {found.filter((l) => !isFixedFolder(l.folder)).map((l) => row(l.folder.id, l.folder, l.folder.name, q ? 0 : l.depth))}
           {q && found.length === 0 ? (
             <T v="sub" c={color.ink2} style={s.none}>
               No folder called “{query.trim()}”.
@@ -146,8 +146,8 @@ export function FolderSheet({
             </Pressable>
           ) : null}
           {/* The fixed place, below a band: Templates. */}
-          {found.some((l) => l.folder.kind === 'templates') ? <View style={s.rule} /> : null}
-          {found.filter((l) => l.folder.kind === 'templates').map((l) => row(l.folder.id, l.folder, l.folder.name, 0))}
+          {found.some((l) => isFixedFolder(l.folder)) ? <View style={s.rule} /> : null}
+          {found.filter((l) => isFixedFolder(l.folder)).map((l) => row(l.folder.id, l.folder, l.folder.name, 0))}
         </ScrollView>
       </View>
     </Modal>
@@ -204,7 +204,10 @@ export function NewFolderSheet({
     }
   }
   // Inbox and Templates hold notes only.
-  const canHold = (id: string) => id !== 'inbox' && id !== 'templates' && depthOf(folders, id) < MAX_FOLDER_DEPTH;
+  const canHold = (id: string) => {
+    const f = folders.find((x) => x.id === id);
+    return id !== 'inbox' && !(f && isFixedFolder(f)) && depthOf(folders, id) < MAX_FOLDER_DEPTH;
+  };
   const inside = where && canHold(where) ? where : null;
   const places = useMemo(
     () => folderTree(folders).filter((l) => l.folder.kind === 'folder' && canHold(l.folder.id)),

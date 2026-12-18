@@ -122,6 +122,11 @@ export function useNoteAttachments({
         router.push({ pathname: '/pdfview', params: { id, from: 'Note' } });
         return;
       }
+      // Web pages (a page from Claude, or any .html) open in Celestial's page viewer.
+      if (/^html?$/i.test(a.ext)) {
+        router.push({ pathname: '/htmlview', params: { id, from: 'Note' } });
+        return;
+      }
       // Other files open in the phone's app for them.
       await openInPhoneApp(a);
     } catch (e) {

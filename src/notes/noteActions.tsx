@@ -18,7 +18,7 @@ import { color, SIDE } from '../ui/theme';
 import { FolderSheet, NewFolderSheet, rememberFolder } from './FolderSheet';
 import { displayTitle, previewOf, rowDate, uuid } from './model';
 import { folderTint, GOLD_TEXT, NoteRow } from './rows';
-import { createFolder, INBOX_ID, moveNotes, pinNotes, recoverNotes, trashNotes, type Folder, type NoteItem } from './sql';
+import { createFolder, INBOX_ID, isClaudePage, moveNotes, pinNotes, recoverNotes, trashNotes, type Folder, type NoteItem } from './sql';
 import { changeNotes } from './store';
 
 /** Where a list of notes is: a folder (Inbox too), the pinned notes on Notes home, or a #tag. */
@@ -358,7 +358,9 @@ export function NoteListRow({
           if (picking) actions.toggle(note.id);
           else {
             onOpen?.();
-            router.push({ pathname: '/note', params: { id: note.id, from, ...(find ? { find } : {}) } });
+            // A page from Claude opens as the page; its note (and the file) stays a tap away in Notes.
+            if (isClaudePage(note.id)) router.push({ pathname: '/htmlview', params: { note: note.id, from } });
+            else router.push({ pathname: '/note', params: { id: note.id, from, ...(find ? { find } : {}) } });
           }
         }}
         onLongPress={picking ? () => actions.toggle(note.id) : () => actions.showMenu(note.id)}

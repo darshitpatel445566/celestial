@@ -20,6 +20,9 @@ on:
     paths-ignore:
       - 'docs/**'
       - '**.md'
+      # The Claude connector deploys on its own (connector.yml).
+      - 'supabase/**'
+      - '.github/workflows/connector.yml'
   workflow_dispatch:
     inputs:
       build_apk:

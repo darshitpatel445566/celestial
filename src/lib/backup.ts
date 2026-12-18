@@ -1,4 +1,4 @@
-import type { NotesBackup } from '../notes/sql';
+import { folderKindOf, type NotesBackup } from '../notes/sql';
 import { newItem } from './defaults';
 import type {
   CustomRepeat,
@@ -210,7 +210,7 @@ export function normalizeNotes(v: unknown): { notes: NotesBackup; skipped: numbe
       id: f.id,
       parentId: isStr(f.parentId) && f.parentId ? f.parentId : null,
       name: f.name.slice(0, 80) || 'Folder',
-      kind: f.kind === 'inbox' || f.kind === 'templates' ? f.kind : 'folder',
+      kind: folderKindOf(f.kind),
       color: isStr(f.color) ? f.color : '',
       favourite: f.favourite === true,
       favOrder: isNum(f.favOrder) ? f.favOrder : 0,

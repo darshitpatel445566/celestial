@@ -9,7 +9,7 @@ import { NoteListRow, PickHeader, useNoteActions } from '../../../notes/noteActi
 import { QuickPill } from '../../../notes/QuickNote';
 import { FolderRow, Group, GROUP_BG, PINNED_BG, SectionLabel, folderIcon, folderTint } from '../../../notes/rows';
 import { SidePanelButton } from '../../../notes/SidePanel';
-import { folderCounts, INBOX_ID, listFolders, listNotes, TEMPLATES_ID } from '../../../notes/sql';
+import { CLAUDE_ID, folderCounts, INBOX_ID, isFixedFolder, listFolders, listNotes, TEMPLATES_ID } from '../../../notes/sql';
 import { useNotesQuery, useRefreshOnFocus } from '../../../notes/store';
 import { AddButton, newNoteParams } from '../../../ui/AddMenu';
 import { BAR_HEIGHT } from '../../../ui/BottomBar';
@@ -41,6 +41,7 @@ export default function FolderScreen() {
   const held = hold.openKey ? folders.find((f) => f.id === hold.openKey) : undefined;
   const isInbox = id === INBOX_ID;
   const isTemplates = id === TEMPLATES_ID;
+  const isClaude = id === CLAUDE_ID;
   const subfolders = useMemo(
     () => folders.filter((f) => f.parentId === id).sort((a, b) => a.name.localeCompare(b.name)),
     [folders, id]
@@ -64,7 +65,7 @@ export default function FolderScreen() {
 
   const name = folder?.name ?? (isInbox ? 'Inbox' : '');
   // Folders go three levels deep; Inbox and Templates have none inside them.
-  const canNest = !!folder && !isInbox && !isTemplates && depthOf(folders, id) < MAX_FOLDER_DEPTH;
+  const canNest = !!folder && !isInbox && !isFixedFolder(folder) && depthOf(folders, id) < MAX_FOLDER_DEPTH;
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
@@ -102,7 +103,7 @@ export default function FolderScreen() {
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + BAR_HEIGHT + 100 }}>
         <View style={s.titleBox}>
           {folder && !isInbox ? (
-            <Icon name={isTemplates ? 'file-document-multiple-outline' : 'folder'} size={26} c={folderTint(folder)} style={s.titleIcon} />
+            <Icon name={folder.kind === 'folder' ? 'folder' : folderIcon(folder)} size={26} c={folderTint(folder)} style={s.titleIcon} />
           ) : null}
           <View style={s.flex}>
             <T v="title" numberOfLines={2}>
@@ -177,9 +178,11 @@ export default function FolderScreen() {
           <T v="sub" c={color.ink2} style={s.empty}>
             {isInbox
               ? 'Inbox is empty. Tap + to write a note.'
-              : isTemplates
-                ? 'No templates. Tap + to write one, or use ⋯ → Save as template on any note.'
-                : 'No notes here yet. Tap + to write one.'}
+              : isClaude
+                ? 'No pages. Pages Claude pushes to Celestial arrive here and in the Claude tab.'
+                : isTemplates
+                  ? 'No templates. Tap + to write one, or use ⋯ → Save as template on any note.'
+                  : 'No notes here yet. Tap + to write one.'}
           </T>
         ) : null}
       </ScrollView>

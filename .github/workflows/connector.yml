@@ -1,0 +1,65 @@
+# Deploys the Celestial connector (supabase/functions/celestial) to the Supabase project.
+# Needs repository secrets SUPABASE_ACCESS_TOKEN (Supabase → Account → Access Tokens) and
+# CELESTIAL_KEY (any long random password; the same key goes into Claude's connector and Celestial).
+# Without them it says what is missing and stops.
+
+name: Claude connector
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/connector.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: claude-connector
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy the connector
+    runs-on: ubuntu-latest
+    env:
+      # The Supabase project's ref (the word before .supabase.co); not a secret.
+      PROJECT_REF: ''
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      CELESTIAL_KEY: ${{ secrets.CELESTIAL_KEY }}
+    steps:
+      - name: Set up?
+        id: ready
+        run: |
+          missing=""
+          [ -n "$PROJECT_REF" ] || missing="$missing PROJECT_REF(in this file)"
+          [ -n "$SUPABASE_ACCESS_TOKEN" ] || missing="$missing SUPABASE_ACCESS_TOKEN"
+          [ -n "$CELESTIAL_KEY" ] || missing="$missing CELESTIAL_KEY"
+          if [ -n "$missing" ]; then
+            echo "::notice::Not set up yet, missing:$missing"
+            echo "go=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.go == 'yes'
+      - uses: supabase/setup-cli@v1
+        if: steps.ready.outputs.go == 'yes'
+        with:
+          version: latest
+      - name: Key
+        if: steps.ready.outputs.go == 'yes'
+        run: supabase secrets set --project-ref "$PROJECT_REF" CELESTIAL_KEY="$CELESTIAL_KEY"
+      - name: Deploy
+        if: steps.ready.outputs.go == 'yes'
+        run: supabase functions deploy celestial --project-ref "$PROJECT_REF" --no-verify-jwt
+      - name: Check it answers
+        if: steps.ready.outputs.go == 'yes'
+        run: |
+          base="https://$PROJECT_REF.supabase.co/functions/v1/celestial"
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$base/latest")
+          [ "$code" = "401" ] || { echo "Expected 401 without the key, got $code"; exit 1; }
+          curl -sf -H "Authorization: Bearer $CELESTIAL_KEY" "$base/latest?after=0" > /dev/null
+          curl -sf -X POST -H "Authorization: Bearer $CELESTIAL_KEY" -H 'Content-Type: application/json' \
+            -H 'Accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "$base/mcp" | grep -q push_page
+          echo "Connector live at $base/mcp"

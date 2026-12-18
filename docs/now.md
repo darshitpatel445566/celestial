@@ -3,6 +3,30 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 18 Dec ~14:30: Update 38 (Claude) built — needs APK build 31; connector deploys once he sends the project ref
+His answers (~13:50): Claude stays on his Claude Pro (no API). He writes the prompts/automations in
+Claude himself; we only build the connector so Claude can push HTML pages into the app, with a
+notification, auto refresh, view, delete → Recently deleted. Browser tab + WhatsApp: my call, cheap first.
+Built (branch `wip/update-38`, then main):
+- Server `supabase/functions/celestial/` (mcp.ts pure + index.ts Deno): MCP over plain HTTP POST
+  (/mcp; tools push_page, list_pages), GET /pages?after&limit, GET /latest?after; key = Bearer
+  CELESTIAL_KEY; pages = JSON files in private bucket `claude-pages`. Tests: tests/connector.test.ts.
+- Deploy: `.github/workflows/connector.yml` (push to supabase/** or run by hand). Needs PROJECT_REF
+  filled in that file + secrets SUPABASE_ACCESS_TOKEN and CELESTIAL_KEY; otherwise prints what's missing.
+- Native (celestial-alarm): ClaudePages.kt — JobScheduler job every ~15 min (network, persisted)
+  → /latest → notification "New from Claude" (channel celestial_claude_v1) → celestial://claude.
+  Functions setClaudeConnection(url,key), getClaudeConnection(), setClaudeSeen(ms).
+- App: src/claude/connector.ts (CONNECTOR_URL — EMPTY until the ref arrives; syncClaude on start,
+  on resume, on the tab, pull to refresh; each page → note `claude-<id>` in fixed folder Claude
+  (kind 'claude', like Templates) with the page as an .html attachment holding its words for search);
+  Claude tab `(tabs)/claude.tsx` (4th tab); viewer `/htmlview` (share, delete → Recently deleted;
+  links → Celestial browser); any .html attachment opens there; Settings → Claude → key.
+To finish when he sends the project ref: put it in connector.yml (PROJECT_REF) and CONNECTOR_URL
+(`https://<ref>.supabase.co/functions/v1/celestial`), push (quick update + deploy), then send him:
+Claude → Settings → Connectors → Add custom connector (name Celestial, URL …/celestial/mcp,
+request header Authorization: Bearer <his key>) and Celestial → Settings → Claude → Add key.
+Next: Browser as its own tab (quick update), then tasks gathered from reminders/alarms (ask first).
+
 ## 18 Dec 13:20: his check of Update 36 ("everything working perfectly") → Update 37 + new priorities
 Update 37 published (ab0cad2, run 50252427511, group 7c30dfbc): wheel typing everywhere + now 64 dp in from the left (next-build.md).
 **WhatsApp postponed.** His order now (tokens are limited, "like a startup: most result for least"):

@@ -35,5 +35,11 @@
       android:name="expo.modules.celestialalarm.RingService"
       android:exported="false"
       android:foregroundServiceType="mediaPlayback" />
+
+    <!-- Checks now and then for pages Claude pushed (the Claude tab) -->
+    <service
+      android:name="expo.modules.celestialalarm.ClaudeCheckJob"
+      android:permission="android.permission.BIND_JOB_SERVICE"
+      android:exported="false" />
   </application>
 </manifest>

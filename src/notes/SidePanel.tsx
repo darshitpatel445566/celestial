@@ -17,7 +17,7 @@ import { NewFolderSheet } from './FolderSheet';
 import { displayTitle, favouriteFolders, folderPath, uuid } from './model';
 import { useOpenFolders, visibleTree } from './openFolders';
 import { folderIcon, folderTint, GOLD_TEXT } from './rows';
-import { createFolder, listFolders, listPinnedHome, listTags, searchAll, type Folder } from './sql';
+import { createFolder, isFixedFolder, listFolders, listPinnedHome, listTags, searchAll, type Folder } from './sql';
 import { changeNotes, useNotesQuery } from './store';
 
 type Panel = { open: boolean; show: () => void; hide: () => void };
@@ -283,7 +283,7 @@ function SidePanel({ onClose }: { onClose: () => void }) {
                 ) : null}
 
                 <Label title="Folders" action="New folder" onAction={() => setNaming(true)} />
-                {lines.filter((l) => l.folder.kind !== 'templates').map((l) => (
+                {lines.filter((l) => !isFixedFolder(l.folder)).map((l) => (
                   <FolderLine
                     key={l.folder.id}
                     folder={l.folder}
@@ -316,7 +316,7 @@ function SidePanel({ onClose }: { onClose: () => void }) {
                 {/* The fixed places, below a line: Templates and Recently deleted. */}
                 <View style={s.rule} />
                 {lines
-                  .filter((l) => l.folder.kind === 'templates')
+                  .filter((l) => isFixedFolder(l.folder))
                   .map((l) => (
                     <FolderLine key={l.folder.id} folder={l.folder} depth={0} onPress={() => pick({ kind: 'folder', id: l.folder.id })} />
                   ))}

@@ -1,0 +1,103 @@
+// The Celestial connector (a Supabase Edge Function). Claude pushes HTML pages here; the phone
+// fetches them into its Claude tab. Every request needs the key: `Authorization: Bearer <key>`
+// (the CELESTIAL_KEY secret; Claude's custom connector sends it as a request header).
+//
+//   POST /celestial/mcp             Claude's custom connector (MCP over plain HTTP, no sessions)
+//   GET  /celestial/pages?after=ms&limit=n  the app: pages made after that time, oldest first (n ≤ 20)
+//   GET  /celestial/latest?after=ms the phone's background check: how many, and the newest title
+//
+// Pages are JSON files in a private Storage bucket (made on first use), named by time.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+import { handleRpc, keyOf, sameKey, type PageStore, type StoredPage } from './mcp.ts';
+
+const BUCKET = 'claude-pages';
+const KEY = Deno.env.get('CELESTIAL_KEY') ?? '';
+const supabase = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', {
+  auth: { persistSession: false },
+});
+
+let ready = false;
+async function bucket() {
+  if (!ready) {
+    const { error } = await supabase.storage.createBucket(BUCKET, { public: false });
+    if (error && !/exist/i.test(error.message)) throw error;
+    ready = true;
+  }
+  return supabase.storage.from(BUCKET);
+}
+
+const fileName = (p: { createdAt: number; id: string }) => `${String(p.createdAt).padStart(15, '0')}_${p.id}.json`;
+const timeOf = (name: string) => Number(name.split('_')[0]);
+
+/** Every page's file name, oldest first. */
+async function names(): Promise<string[]> {
+  const b = await bucket();
+  const out: string[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await b.list('pages', { limit: 1000, offset, sortBy: { column: 'name', order: 'asc' } });
+    if (error) throw error;
+    out.push(...(data ?? []).map((o) => o.name).filter((n) => n.endsWith('.json')));
+    if (!data || data.length < 1000) break;
+  }
+  return out.sort();
+}
+
+async function read(name: string): Promise<StoredPage> {
+  const { data, error } = await (await bucket()).download(`pages/${name}`);
+  if (error || !data) throw error ?? new Error(`No page ${name}`);
+  return JSON.parse(await data.text()) as StoredPage;
+}
+
+const store: PageStore = {
+  async add(page) {
+    const body = new Blob([JSON.stringify(page)], { type: 'application/json' });
+    const { error } = await (await bucket()).upload(`pages/${fileName(page)}`, body, { contentType: 'application/json' });
+    if (error) throw error;
+  },
+  async recent(limit) {
+    const picked = (await names()).slice(-limit).reverse();
+    const pages = await Promise.all(picked.map(read));
+    return pages.map(({ id, title, createdAt }) => ({ id, title, createdAt }));
+  },
+};
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+const afterOf = (url: URL) => Math.max(0, Number(url.searchParams.get('after') ?? 0) || 0);
+
+Deno.serve(async (req) => {
+  const url = new URL(req.url);
+  const path = url.pathname.replace(/^.*?\/celestial(?=\/|$)/, '') || '/';
+  if (!sameKey(keyOf(req.headers.get('authorization'), path), KEY)) return json({ error: 'Not allowed' }, 401);
+  try {
+    if (path === '/mcp' || path.startsWith('/mcp/')) {
+      if (req.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+      let body: unknown;
+      try {
+        body = await req.json();
+      } catch {
+        return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
+      }
+      const out = await handleRpc(body, store);
+      return out === null ? new Response(null, { status: 202 }) : json(out);
+    }
+    if (path === '/pages' && req.method === 'GET') {
+      const after = afterOf(url);
+      const limit = Math.min(20, Math.max(1, Number(url.searchParams.get('limit')) || 20));
+      const fresh = (await names()).filter((n) => timeOf(n) > after).slice(0, limit);
+      return json({ pages: await Promise.all(fresh.map(read)) });
+    }
+    if (path === '/latest' && req.method === 'GET') {
+      const after = afterOf(url);
+      const fresh = (await names()).filter((n) => timeOf(n) > after);
+      const newest = fresh.length ? await read(fresh[fresh.length - 1]) : null;
+      return json({ count: fresh.length, title: newest?.title ?? null, createdAt: newest?.createdAt ?? null });
+    }
+    return json({ error: 'Not found' }, 404);
+  } catch (e) {
+    console.error(e);
+    return json({ error: 'Something went wrong' }, 500);
+  }
+});

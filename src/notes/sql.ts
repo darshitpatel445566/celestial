@@ -23,11 +23,22 @@ export interface SqlDb {
 export const INBOX_ID = 'inbox';
 /** The folder of templates: ordinary notes, used to start new notes or put parts into one. */
 export const TEMPLATES_ID = 'templates';
+/** Where pages Claude pushes arrive (made with the first one). */
+export const CLAUDE_ID = 'claude';
+/** A page from Claude is the note `claude-<page id>` (wherever it is moved); it opens as the page. */
+export const claudeNoteId = (pageId: string) => `claude-${pageId}`;
+export const isClaudePage = (noteId: string) => noteId.startsWith('claude-');
 /** Notes stay in Recently deleted this long. */
 export const KEEP_DELETED_DAYS = 30;
 const DAY_MS = 86_400_000;
 
-export type FolderKind = 'inbox' | 'templates' | 'folder';
+export type FolderKind = 'inbox' | 'templates' | 'claude' | 'folder';
+
+/** Templates and Claude: kept apart from your own folders, below them; nothing goes inside them. */
+export const isFixedFolder = (f: { kind: FolderKind }) => f.kind === 'templates' || f.kind === 'claude';
+
+export const folderKindOf = (k: unknown): FolderKind =>
+  k === 'inbox' || k === 'templates' || k === 'claude' ? k : 'folder';
 
 export type Folder = {
   id: string;
@@ -334,7 +345,7 @@ function toFolder(r: FolderSql): Folder {
     id: r.id,
     parentId: r.parent_id,
     name: r.name,
-    kind: r.kind === 'inbox' || r.kind === 'templates' ? r.kind : 'folder',
+    kind: folderKindOf(r.kind),
     color: r.color,
     favourite: !!r.favourite,
     favOrder: r.fav_order,
@@ -639,6 +650,15 @@ export async function ensureTemplates(db: SqlDb, now: number = Date.now()): Prom
     }
   });
   return true;
+}
+
+/** The Claude folder; made when the first page arrives, so it only shows for those who use it. */
+export async function ensureClaudeFolder(db: SqlDb, now: number = Date.now()): Promise<void> {
+  await db.run(
+    `INSERT OR IGNORE INTO folders (id, parent_id, name, kind, color, favourite, fav_order, created_at, updated_at)
+     VALUES (?, NULL, 'Claude', 'claude', '#D97757', 0, 0, ?, ?)`,
+    [CLAUDE_ID, now, now]
+  );
 }
 
 /** The templates (notes in the Templates folder, not deleted), A to Z. */

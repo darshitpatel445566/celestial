@@ -22,6 +22,7 @@
     "tests",
     "scripts",
     "editor-web",
-    "pdf-web"
+    "pdf-web",
+    "supabase"
   ]
 }

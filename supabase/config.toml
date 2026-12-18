@@ -1,0 +1,6 @@
+# The Celestial connector only (no database of its own yet). Deployed by .github/workflows/connector.yml.
+project_id = "celestial"
+
+[functions.celestial]
+# Claude's connector and the app send our own key, not a Supabase login.
+verify_jwt = false

@@ -39,6 +39,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="index" />
       <Tabs.Screen name="tasks" />
       <Tabs.Screen name="notes" />
+      <Tabs.Screen name="claude" />
     </Tabs>
   );
 }

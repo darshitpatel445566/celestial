@@ -131,6 +131,23 @@ class CelestialAlarmModule : Module() {
       true
     }
 
+    // The Claude connector: where it is and its key (both blank: the background check stops).
+    Function("setClaudeConnection") { url: String, key: String ->
+      ClaudePages.setConnection(context, url, key)
+      true
+    }
+
+    // {"url", "key", "seen"} as JSON.
+    Function("getClaudeConnection") {
+      ClaudePages.connection(context).toString()
+    }
+
+    // The app has every page up to this time (ms): no notification for them.
+    Function("setClaudeSeen") { ms: Double ->
+      ClaudePages.setSeen(context, ms.toLong())
+      true
+    }
+
     // Strong, reliable buzz for missions: "success", "wrong" or "tick".
     Function("haptic") { kind: String ->
       Haptic.play(context, kind)

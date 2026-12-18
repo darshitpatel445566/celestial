@@ -7,6 +7,7 @@ import { useEffect } from 'react';
 import { AppState, Platform, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { syncClaude } from '../claude/connector';
 import { addPendingListener, addRingListener, getRingState, syncSchedule, takePendingActions } from '../lib/engine';
 import { installProblemHandlers, logProblem } from '../lib/problems';
 import { ensureViews, readWordsSoon, sweepFiles } from '../notes/files';
@@ -73,17 +74,21 @@ export default function RootLayout() {
         applyNotificationActions();
         syncSchedule(useStore.getState().items);
         openRingIfRinging();
+        void syncClaude();
       }
     });
     const offRing = addRingListener(() => router.navigate('/ring'));
     // A tick in the notification while the app is open lands here straight away.
     const offPending = addPendingListener(applyNotificationActions);
     const first = setTimeout(openRingIfRinging, 50);
+    // Pages Claude pushed while Celestial was closed.
+    const pages = setTimeout(() => void syncClaude(), 2500);
     return () => {
       sub.remove();
       offRing();
       offPending();
       clearTimeout(first);
+      clearTimeout(pages);
     };
   }, []);
 
@@ -151,6 +156,7 @@ export default function RootLayout() {
         <Stack.Screen name="photo" options={{ animation: 'fade' }} />
         <Stack.Screen name="pdfview" />
         <Stack.Screen name="browse" />
+        <Stack.Screen name="htmlview" />
         <Stack.Screen name="ring" options={{ gestureEnabled: false, animation: 'fade' }} />
       </Stack>
       {/* Over every screen: the strip that opens the Notes side panel from the left edge, the quick
