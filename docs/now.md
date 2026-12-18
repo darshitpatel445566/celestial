@@ -3,6 +3,20 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 18 Dec 17:24: his round 2 — browser fixes shipped; Alarms/Tasks redesign proposed (mockup), waiting for his OK
+Shipped (quick update run 50290606750): Recent = 5; bookmark folders (store folders[], bookmark.folder;
+tab shows folder tiles then bar bookmarks; folder sheet: open / rename / delete → bookmarks back to the
+bar; hold a bookmark → Open / Move to / Remove); browser ☆ → SavePageSheet: bookmark in bar/folder/new
+folder, or add the page's link (link box) at the END of a note (sql appendToNote + linkBoxHtml; notes
+open on screen are left out). Google sign-in inside the app's browser: Google blocks it in WebViews —
+told him; use ⋯ → Open in phone's browser (Chrome) for signed-in Google.
+His order after this: Alarms + Tasks redesign (design agreed first), then revision, energy, WhatsApp,
+export; then sync. ~80% of his weekly usage left, ~5 build rounds: "this week I want to complete the app".
+Proposal sent: sections Not done/Today/Tomorrow/Later/Off with big headers + counts; filter All/Alarms/
+Reminders; card: big time + type chip (Alarm amber / Reminder blue), name, repeat + tag chip (name),
+tasks progress; Tasks: standalone tasks (new: store tasks[] {id,text,due|null,done}) + lines from
+alarms/reminders grouped under their parent; Next up; sections like Alarms + No date + Done.
+
 ## 18 Dec 16:38: Browser tab (quick update) — he: "works perfectly… add a bookmark bar, and all. You can start now."
 Built: 5th tab `(tabs)/browser.tsx`: address/search box (src/browser/address.ts addressOf: address →
 https, else Google; tests/address.test.ts), bookmark bar (tiles; hold = remove, Undo), Recent (15,
