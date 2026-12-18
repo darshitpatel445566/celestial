@@ -118,6 +118,10 @@ with sync_playwright() as p:
     pg.js(f"() => {ED}.commands.undo()")
     pg.pg.wait_for_timeout(200)
     check(pg.js("() => document.querySelectorAll('.ProseMirror .nl').length") == 3, 'undo brings it back')
+    pg.send({'cmd': 'flush', 'id': 7})
+    pg.pg.wait_for_timeout(200)
+    txt = [m['payload']['text'] for m in pg.msgs('cel-content') if m['payload'].get('flushId') == 7]
+    check(bool(txt) and 'Ramesh sends Rates › Diesel by Friday' in txt[-1], f'the note’s text (search, lists) has the link’s words in the line {txt[-1:]}')
     # Open in the bar.
     pg.js(f"(p) => {ED}.commands.setTextSelection(p)", chip_pos(pg, 0) + 1)
     pg.pg.wait_for_timeout(500)

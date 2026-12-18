@@ -658,7 +658,10 @@ export function contentOf(editor: Editor): NoteContent {
           ? attachmentLine(leaf.attrs as AttachmentInfo)
           : leaf.type.name === 'linkBox'
             ? linkBoxLine(String(leaf.attrs.url ?? ''))
-            : '\n'
+            : // A link to a note reads as its words, in the line.
+              leaf.type.name === 'noteLink'
+              ? String(leaf.attrs.label ?? '')
+              : '\n'
       )
       .replace(/\n{3,}/g, '\n\n')
       .trim(),
