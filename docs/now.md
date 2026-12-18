@@ -3,6 +3,15 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 18 Dec 17:36: Alarms page redesign shipped (he approved the mockup); Tasks = brainstorm in text first
+HomePage.tsx (alarms): filter row All / Alarms / Reminders / one "Tag" chip → sheet "Show one tag"
+(same shared homeFilter 'tag:<id>'); group headings big (headline) + day date (Today/Tomorrow) + count
+pill (red for Not done); each group's rows in one rounded card; Off folded (tap heading); row: 5 px
+type edge (yellow alarm / blue reminder), type label chip before the name (Alarm yellow+navy text,
+Reminder blue+white), tag shown by name with a dot, "2 of 4 tasks"; blue row background removed.
+Tasks: he wants it designed from scratch — tasks from alarms/reminders + topic lists like Google Keep
+(topic ≠ tag) + a calendar view; asked me to brainstorm in text first (sent 17:4x). Waiting.
+
 ## 18 Dec 17:24: his round 2 — browser fixes shipped; Alarms/Tasks redesign proposed (mockup), waiting for his OK
 Shipped (quick update run 50290606750): Recent = 5; bookmark folders (store folders[], bookmark.folder;
 tab shows folder tiles then bar bookmarks; folder sheet: open / rename / delete → bookmarks back to the

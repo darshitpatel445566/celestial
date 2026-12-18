@@ -28,7 +28,7 @@ import { taskEntries } from '../lib/tasks';
 import type { Item, Kind } from '../lib/types';
 import { AddButton, newNoteParams } from '../ui/AddMenu';
 import { BAR_HEIGHT } from '../ui/BottomBar';
-import { Button, Chip, Switch } from '../ui/controls';
+import { Button, Chip, Sheet, Switch } from '../ui/controls';
 import { Icon, MISSION_ICONS, PartIcon } from '../ui/Icon';
 import { PopupMenu, useAnchor, type MenuOption } from '../ui/popups';
 import { SwipeToDelete } from '../ui/SwipeToDelete';
@@ -89,6 +89,9 @@ export function HomePage({ page }: { page: 'alarms' | 'tasks' }) {
   // Shared by both tabs, so a tag picked on Alarms also filters Tasks.
   const filter = useUi((s) => s.homeFilter);
   const setFilter = useUi((s) => s.setHomeFilter);
+  const tagOn = filter.startsWith('tag:') ? tags.find((t) => filter === `tag:${t.id}`) : undefined;
+  const [tagSheet, setTagSheet] = useState(false);
+  const [showOff, setShowOff] = useState(false);
   const rowMenu = useAnchor<string>();
   const menuItem = rowMenu.openKey ? items.find((i) => i.id === rowMenu.openKey) : undefined;
   const [now, setNow] = useState(() => Date.now());
@@ -209,17 +212,43 @@ export function HomePage({ page }: { page: 'alarms' | 'tasks' }) {
           selected={filter === 'reminder'}
           onPress={() => setFilter('reminder')}
         />
-        {tags.map((t) => (
+        {tags.length ? (
           <Chip
-            key={t.id}
             small
-            label={t.name}
-            dot={t.color}
-            selected={filter === `tag:${t.id}`}
-            onPress={() => setFilter(filter === `tag:${t.id}` ? 'all' : `tag:${t.id}`)}
+            label={tagOn ? tagOn.name : 'Tag'}
+            icon={tagOn ? undefined : 'tag-outline'}
+            dot={tagOn?.color}
+            selected={!!tagOn}
+            onPress={() => setTagSheet(true)}
           />
-        ))}
+        ) : null}
       </ScrollView>
+      <Sheet visible={tagSheet} onClose={() => setTagSheet(false)} title="Show one tag">
+        {[{ id: '', name: 'All tags', color: '' }, ...tags].map((t) => {
+          const on = t.id ? filter === `tag:${t.id}` : !tagOn;
+          return (
+            <Pressable
+              key={t.id || 'all'}
+              onPress={() => {
+                setFilter(t.id ? `tag:${t.id}` : 'all');
+                setTagSheet(false);
+              }}
+              style={({ pressed }) => [s.sheetRow, pressed && s.rowPressed]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}>
+              {t.color ? (
+                <View style={[s.tagDot, s.tagDotBig, { backgroundColor: t.color }]} />
+              ) : (
+                <Icon name="tag-multiple-outline" size={20} c={color.ink} />
+              )}
+              <T v="body" style={s.flex}>
+                {t.name}
+              </T>
+              {on ? <Icon name="check" size={22} c={color.ink} /> : null}
+            </Pressable>
+          );
+        })}
+      </Sheet>
 
       <GestureScrollView contentContainerStyle={{ paddingBottom: insets.bottom + BAR_HEIGHT + 96 }}>
         {alarmError ? (
@@ -283,34 +312,58 @@ export function HomePage({ page }: { page: 'alarms' | 'tasks' }) {
 
         {(page === 'alarms' ? groups : []).map(({ group, list }) => (
           <View key={group}>
-            <T v="footMedium" c={group === 'notdone' ? color.red : color.ink2} style={s.groupTitle}>
-              {GROUP_TITLES[group]}
-            </T>
-            {list.map((e) => (
-              <AlarmRow
-                key={e.item.id}
-                entry={e}
-                now={now}
-                skipping={skippingLabel(e.item, new Date(now))}
-                menuRef={rowMenu.ref(e.item.id)}
-                onMenu={() => {
-                  tick();
-                  rowMenu.show(e.item.id);
-                }}
-                onDelete={() => deleteItem(e.item)}
-                tagColor={tags.find((t) => t.id === e.item.tagId)?.color}
-                snoozedUntil={
-                  ring?.snoozed && ring.trigger?.alarmId === e.item.id
-                    ? ring.snoozedUntil
-                    : ring?.ringing && ring.trigger?.alarmId === e.item.id
-                      ? -1
-                      : 0
-                }
-                missedAt={missed[e.item.id]}
-                onToggle={(on) => toggle(e.item.id, on)}
-                onDone={() => markDone(e)}
-              />
-            ))}
+            <Pressable
+              disabled={group !== 'off'}
+              onPress={() => setShowOff((v) => !v)}
+              style={s.groupHead}
+              accessibilityRole={group === 'off' ? 'button' : 'header'}>
+              <T v="headline" c={group === 'notdone' ? color.red : group === 'off' ? color.ink2 : color.ink}>
+                {GROUP_TITLES[group]}
+              </T>
+              {group === 'today' || group === 'tomorrow' ? (
+                <T v="foot" c={color.ink2}>
+                  {fmtDate(ymd(new Date(now + (group === 'tomorrow' ? 864e5 : 0))))}
+                </T>
+              ) : null}
+              <View style={[s.count, group === 'notdone' && s.countBad]}>
+                <T v="cap" c={group === 'notdone' ? color.red : color.ink2} tabular>
+                  {list.length}
+                </T>
+              </View>
+              {group === 'off' ? (
+                <Icon name={showOff ? 'chevron-up' : 'chevron-down'} size={22} c={color.ink2} />
+              ) : null}
+            </Pressable>
+            {group === 'off' && !showOff ? null : (
+              <View style={s.groupCard}>
+                {list.map((e, i) => (
+                  <AlarmRow
+                    key={e.item.id}
+                    last={i === list.length - 1}
+                    entry={e}
+                    now={now}
+                    skipping={skippingLabel(e.item, new Date(now))}
+                    menuRef={rowMenu.ref(e.item.id)}
+                    onMenu={() => {
+                      tick();
+                      rowMenu.show(e.item.id);
+                    }}
+                    onDelete={() => deleteItem(e.item)}
+                    tag={tags.find((t) => t.id === e.item.tagId)}
+                    snoozedUntil={
+                      ring?.snoozed && ring.trigger?.alarmId === e.item.id
+                        ? ring.snoozedUntil
+                        : ring?.ringing && ring.trigger?.alarmId === e.item.id
+                          ? -1
+                          : 0
+                    }
+                    missedAt={missed[e.item.id]}
+                    onToggle={(on) => toggle(e.item.id, on)}
+                    onDone={() => markDone(e)}
+                  />
+                ))}
+              </View>
+            )}
           </View>
         ))}
       </GestureScrollView>
@@ -335,18 +388,20 @@ export function HomePage({ page }: { page: 'alarms' | 'tasks' }) {
 }
 
 function AlarmRow({
+  last,
   entry,
   now,
   skipping,
   menuRef,
   onMenu,
   onDelete,
-  tagColor,
+  tag,
   snoozedUntil,
   missedAt,
   onToggle,
   onDone,
 }: {
+  last: boolean;
   entry: ListEntry;
   now: number;
   /** "Skipping Tue 7:00 AM" */
@@ -354,7 +409,7 @@ function AlarmRow({
   menuRef: (node: HostInstance | null) => void;
   onMenu: () => void;
   onDelete: () => void;
-  tagColor?: string;
+  tag?: { name: string; color: string };
   /** >0 snoozed until; -1 ringing now; 0 neither */
   snoozedUntil: number;
   missedAt?: number;
@@ -383,12 +438,12 @@ function AlarmRow({
           onPress={() => {
             if (!swiping.current) router.push({ pathname: '/edit', params: { id: item.id } });
           }}
-          style={({ pressed }) => [s.row, reminder && s.rowReminder, pressed && s.rowPressed]}
+          style={({ pressed }) => [s.row, last && s.rowLast, pressed && s.rowPressed]}
           accessibilityRole="button"
           accessibilityLabel={`${titleOf(item)}, ${fmtTime(item.time)}`}
           accessibilityActions={[{ name: 'delete', label: 'Delete' }]}
           onAccessibilityAction={(e) => e.nativeEvent.actionName === 'delete' && onDelete()}>
-          <View style={[s.tagBar, { backgroundColor: tagColor ?? 'transparent' }]} />
+          <View style={[s.typeBar, { backgroundColor: off ? color.line : reminder ? color.blue : color.yellow }]} />
           <View style={s.rowMain}>
             <View style={s.line1}>
               <PartIcon minutes={item.time} size={20} c={off ? color.ink3 : undefined} />
@@ -429,7 +484,16 @@ function AlarmRow({
               />
             </View>
             <View style={s.line2}>
-              {reminder ? <Icon name="bell-outline" size={16} c={off ? sub : color.blue} style={s.titleIcon} /> : null}
+              <View style={[s.kind, { backgroundColor: off ? color.fill : reminder ? color.blue : color.yellow }]}>
+                <Icon
+                  name={reminder ? 'bell-outline' : 'alarm'}
+                  size={13}
+                  c={off ? color.ink3 : reminder ? '#FFFFFF' : color.navy}
+                />
+                <T v="cap" c={off ? color.ink3 : reminder ? '#FFFFFF' : color.navy}>
+                  {reminder ? 'Reminder' : 'Alarm'}
+                </T>
+              </View>
               {/* A long name shows on two lines. */}
               <T v="callout" c={ink} numberOfLines={2} style={s.flexShrink}>
                 {titleOf(item)}
@@ -446,6 +510,14 @@ function AlarmRow({
               </Pressable>
             </View>
             <View style={s.meta}>
+              {tag ? (
+                <View style={s.metaItem}>
+                  <View style={[s.tagDot, { backgroundColor: tag.color }]} />
+                  <T v="cap" c={sub} numberOfLines={1}>
+                    {tag.name}
+                  </T>
+                </View>
+              ) : null}
               {skipping && !off ? (
                 <View style={s.metaItem}>
                   <Icon name="skip-next-outline" size={15} c={ink} />
@@ -489,7 +561,7 @@ function AlarmRow({
                 <View style={s.metaItem}>
                   <Icon name="checkbox-marked-outline" size={14} c={sub} />
                   <T v="cap" c={sub} tabular>
-                    {tasks.done}/{tasks.total}
+                    {tasks.done} of {tasks.total} {tasks.total === 1 ? 'task' : 'tasks'}
                   </T>
                 </View>
               ) : null}
@@ -552,7 +624,45 @@ const s = StyleSheet.create({
   emptyMark: { width: 72, height: 72, opacity: 0.9, marginBottom: 8 },
   emptyText: { textAlign: 'center' },
   emptyBtn: { marginTop: 16, alignSelf: 'stretch' },
-  groupTitle: { paddingHorizontal: SIDE, paddingTop: 18, paddingBottom: 6 },
+  groupHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: SIDE,
+    paddingTop: 22,
+    paddingBottom: 8,
+  },
+  count: {
+    minWidth: 24,
+    height: 22,
+    paddingHorizontal: 7,
+    borderRadius: 11,
+    backgroundColor: color.fill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countBad: { backgroundColor: color.redSoft },
+  // A day's alarms and reminders in one card.
+  groupCard: {
+    marginHorizontal: 12,
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: color.line,
+    backgroundColor: color.bg,
+  },
+  sheetRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: SIDE, minHeight: 52 },
+  tagDot: { width: 8, height: 8, borderRadius: 4 },
+  tagDotBig: { width: 14, height: 14, borderRadius: 7, marginHorizontal: 3 },
+  kind: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    height: 22,
+    borderRadius: 6,
+    marginTop: 1,
+  },
   // Opaque, so the red Delete underneath only shows while swiping.
   row: {
     flexDirection: 'row',
@@ -560,17 +670,16 @@ const s = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: color.line,
   },
-  rowReminder: { backgroundColor: color.blueRow },
+  rowLast: { borderBottomWidth: 0 },
   rowPressed: { backgroundColor: color.fill },
-  tagBar: { width: 4, marginVertical: 10, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
-  rowMain: { flex: 1, paddingLeft: SIDE - 4, paddingRight: SIDE, paddingVertical: 12, gap: 2 },
+  // Yellow: an alarm; blue: a reminder.
+  typeBar: { width: 5 },
+  rowMain: { flex: 1, paddingLeft: 12, paddingRight: 14, paddingVertical: 12, gap: 4 },
   line1: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   time: { marginLeft: 2 },
   ampm: { marginTop: 8 },
   left: { flexDirection: 'row', alignItems: 'center', gap: 4, marginRight: 10 },
-  line2: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
-  // Centred on the name's first line.
-  titleIcon: { marginTop: 2.5 },
+  line2: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   // Same width as the switch above it, so the dots sit right under its middle.
   more: { width: 51, height: 22, alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
   meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4, marginTop: 4 },
