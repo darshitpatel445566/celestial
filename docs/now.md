@@ -3,6 +3,17 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 18 Dec 13:20: his check of Update 36 ("everything working perfectly") → Update 37 + new priorities
+Update 37 (quick): wheel typing everywhere + now 64 dp in from the left on the timeline (next-build.md).
+**WhatsApp postponed.** His order now (tokens are limited, "like a startup: most result for least"):
+1. Claude: a screen/tab, connected to Claude; brainstorm and design FIRST (a small test prototype
+   only if needed). His idea: something running in the cloud with ~4 automations — reminders and a
+   game-like plan/review for a week, a month, a year; "very data retrieval" (it must read his
+   notes/alarms/tasks). Open questions sent 18 Dec ~13:45.
+2. Browser as its own bottom-bar tab ("fully integrated").
+3. Tasks gathered from other places (reminders, alarms, …).
+Then WhatsApp, energy on notes, revision, export, sync/login, widgets.
+
 ## 18 Dec ~12:50: Update 36 published (488a67f, run 50247072341: Check code ✓, quick update ✓, APK skipped)
 Runtime f00ac6391f15 (build 30), update group 948d55cb-19b9-4f72-a7f1-7bebbafb7dce. Test list sent; waiting for his check.
 What it holds: next-build.md "His check of Update 35 + linking". Checks: tsc (app, editor-web),

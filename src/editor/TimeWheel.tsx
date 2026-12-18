@@ -14,7 +14,8 @@ const FONT = 26;
 
 /**
  * Hour | minute | AM/PM, always open, like the iPhone. Turning the hour past 12 flips AM/PM.
- * The sun or moon beside AM/PM makes a 7 AM / 7 PM mix-up obvious.
+ * The sun or moon beside AM/PM makes a 7 AM / 7 PM mix-up obvious. A tap on the band types the
+ * time with the number keyboard: hour, then minutes ("730" = 7:30); AM/PM stays as it is.
  */
 export function TimeWheel({
   minutes,
@@ -29,11 +30,25 @@ export function TimeWheel({
   const m = normMinutes(minutes);
   const h24 = Math.floor(m / 60);
   const pm = h24 >= 12;
+  const hour = h24 % 12 === 0 ? 12 : h24 % 12;
   return (
-    <WheelGroup rows={ROWS} rowHeight={ROW_H} band={band} style={s.group}>
+    <WheelGroup
+      rows={ROWS}
+      rowHeight={ROW_H}
+      band={band}
+      style={s.group}
+      typing={{
+        slots: [
+          { value: hour, min: 1, max: 12 },
+          { value: m % 60, min: 0, max: 59 },
+        ],
+        onType: ([h, mm]) => onChange((prev) => ((h % 12) + (normMinutes(prev) >= 720 ? 12 : 0)) * 60 + mm),
+        label: 'Type the time: hour, then minutes',
+      }}>
       <Wheel
         values={HOURS}
-        value={h24 % 12 === 0 ? 12 : h24 % 12}
+        value={hour}
+        slot={0}
         loop
         onChange={(_, steps) => onChange((prev) => normMinutes(prev + steps * 60))}
         rows={ROWS}
@@ -46,6 +61,7 @@ export function TimeWheel({
       <Wheel
         values={MINUTES}
         value={m % 60}
+        slot={1}
         loop
         format={pad}
         onChange={(v) => onChange((prev) => Math.floor(normMinutes(prev) / 60) * 60 + v)}

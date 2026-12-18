@@ -1,5 +1,13 @@
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, View, type AccessibilityActionEvent, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  StyleSheet,
+  TextInput,
+  View,
+  type AccessibilityActionEvent,
+  type StyleProp,
+  type TextInputInstance,
+  type ViewStyle,
+} from 'react-native';
 import {
   GestureDetector,
   usePanGesture,
@@ -18,15 +26,25 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { detent } from '../lib/haptics';
+import { detent, tick } from '../lib/haptics';
 import { T } from './Text';
 import { color, font } from './theme';
+import { activeSlot, maxDigits, splitDigits, typedValues, type TypeSlot } from './wheelTyping';
 
 /**
  * The page's own scroll gesture (the editor's), when a wheel sits inside a scrolling page: a finger on
  * a wheel then always turns the wheel and never scrolls the page.
  */
 export const PageScrollGesture = createContext<NativeGesture | null>(null);
+
+/** A wheel group that takes typing: a tap on its band starts it, turning a wheel ends it. */
+type Typing = {
+  start: () => void;
+  stop: () => void;
+  /** The typed number the next digit goes to (its wheel's `slot`), -1 when none */
+  active: number;
+};
+const TypingContext = createContext<Typing | null>(null);
 
 // ---- physics ----
 // Momentum fades like the iPhone's: speed drops by this factor every millisecond, so a harder flick
@@ -97,6 +115,8 @@ export type WheelProps<V> = {
   rowHeight?: number;
   fontSize?: number;
   label?: string;
+  /** In a group that takes typing: which of its typed numbers this wheel shows (0 = typed first) */
+  slot?: number;
 };
 
 /**
@@ -118,11 +138,13 @@ export function Wheel<V>({
   rowHeight = 40,
   fontSize = 21,
   label,
+  slot,
 }: WheelProps<V>) {
   const n = values.length;
   const pad = (rowHeight * (rows - 1)) / 2;
   const maxY = Math.max(0, n - 1) * rowHeight;
   const pageScroll = useContext(PageScrollGesture);
+  const typing = useContext(TypingContext);
 
   const [initial] = useState(() => Math.max(0, values.indexOf(value)));
   // The row index on the centre line (endless wheels count past the end, so a full turn is visible).
@@ -141,13 +163,20 @@ export function Wheel<V>({
   const downY = useSharedValue(0);
   const downAt = useSharedValue(0);
 
-  const latest = useRef({ value, values, onChange, onConfirm });
+  const latest = useRef({ value, values, onChange, onConfirm, typing });
   useEffect(() => {
-    latest.current = { value, values, onChange, onConfirm };
+    latest.current = { value, values, onChange, onConfirm, typing };
   });
 
   const click = useCallback(() => detent(), []);
-  const confirm = useCallback(() => latest.current.onConfirm?.(), []);
+  // A tap on the centre line: in a group that takes typing, the number keyboard; else onConfirm.
+  const confirm = useCallback(() => {
+    const { typing: t, onConfirm: done } = latest.current;
+    if (t) t.start();
+    else done?.();
+  }, []);
+  // Turning a wheel ends typing (the keyboard goes).
+  const stopTyping = useCallback(() => latest.current.typing?.stop(), []);
 
   /** The wheel came to rest on row `idx`: report the value. */
   const commit = useCallback((idx: number) => {
@@ -249,6 +278,7 @@ export function Wheel<V>({
         'worklet';
         activated.set(1);
         startY.set(y.get());
+        scheduleOnRN(stopTyping);
       },
       onUpdate: (e: PanGestureActiveEvent) => {
         'worklet';
@@ -310,6 +340,7 @@ export function Wheel<V>({
     rowHeight,
     spinning,
     startY,
+    stopTyping,
     stopped,
     y,
   ]);
@@ -379,6 +410,10 @@ export function Wheel<V>({
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onAccessibilityAction={onAccessibilityAction}>
         {slots}
+        {typing && slot !== undefined && typing.active === slot ? (
+          // Where the next typed digit goes: a line under this wheel's number.
+          <View pointerEvents="none" style={[styles.caret, { top: pad + rowHeight - 7 }]} />
+        ) : null}
       </View>
     </GestureDetector>
   );
@@ -413,27 +448,97 @@ export function WheelLabel({
   );
 }
 
-/** Lays wheels side by side over one shared band that marks the centre line. */
+/**
+ * Lays wheels side by side over one shared band that marks the centre line. With `typing`, a tap on
+ * the band brings up the number keyboard: the digits fill the group's numbers in order (the hour,
+ * then the minutes), like the iPhone, and the wheels turn to them as they are typed. Turning a wheel
+ * or closing the keyboard ends it; Done on the keyboard also calls `onDone` (e.g. to close a panel).
+ */
 export function WheelGroup({
   children,
   rows = 5,
   rowHeight = 40,
   style,
   band = color.fill,
+  typing,
+  onDone,
 }: {
   children: ReactNode;
   rows?: number;
   rowHeight?: number;
   style?: StyleProp<ViewStyle>;
   band?: string;
+  /** The numbers that can be typed, first typed first (wheels show theirs with `slot`), and what to do with them */
+  typing?: { slots: TypeSlot[]; onType: (values: number[]) => void; label: string };
+  onDone?: () => void;
 }) {
+  const input = useRef<TextInputInstance | null>(null);
+  // The digits typed so far; null when not typing.
+  const [typed, setTyped] = useState<string | null>(null);
+  // The values when typing started: what isn't typed keeps them.
+  const base = useRef<number[]>([]);
+  const latest = useRef({ typing, onDone });
+  useEffect(() => {
+    latest.current = { typing, onDone };
+  });
+  const slots = typing?.slots;
+  const typable = !!slots;
+  const active = typed !== null && slots ? activeSlot(splitDigits(typed, slots), slots) : -1;
+  const ctx = useMemo<Typing | null>(
+    () =>
+      typable
+        ? {
+            start: () => {
+              tick();
+              base.current = (latest.current.typing?.slots ?? []).map((s) => s.value);
+              setTyped('');
+              input.current?.focus();
+            },
+            stop: () => input.current?.blur(),
+            active,
+          }
+        : null,
+    // Only whether it takes typing and where the next digit goes change what the wheels need.
+    [typable, active]
+  );
+  const onText = (text: string) => {
+    const t = latest.current.typing;
+    if (!t) return;
+    const digits = text.replace(/\D/g, '');
+    setTyped(digits);
+    t.onType(typedValues(digits, t.slots, base.current));
+  };
+  const top = (rowHeight * (rows - 1)) / 2;
   return (
     <View style={[styles.group, { height: rows * rowHeight }, style]}>
       <View
         pointerEvents="none"
-        style={[styles.band, { top: (rowHeight * (rows - 1)) / 2, height: rowHeight, backgroundColor: band }]}
+        style={[styles.band, { top, height: rowHeight, backgroundColor: band }, typed !== null && styles.bandTyping]}
       />
-      {children}
+      <TypingContext.Provider value={ctx}>{children}</TypingContext.Provider>
+      {typing ? (
+        // Never touched: a tap on the band focuses it, so the number keyboard comes up.
+        <TextInput
+          ref={input}
+          pointerEvents="none"
+          value={typed ?? ''}
+          onChangeText={onText}
+          keyboardType="number-pad"
+          returnKeyType="done"
+          maxLength={maxDigits(typing.slots)}
+          caretHidden
+          contextMenuHidden
+          autoCorrect={false}
+          importantForAutofill="no"
+          onSubmitEditing={() => {
+            input.current?.blur();
+            latest.current.onDone?.();
+          }}
+          onBlur={() => setTyped(null)}
+          accessibilityLabel={typing.label}
+          style={[styles.typeInput, { top, height: rowHeight }]}
+        />
+      ) : null}
     </View>
   );
 }
@@ -445,4 +550,8 @@ const styles = StyleSheet.create({
   row: { position: 'absolute', left: 0, right: 0, top: 0, justifyContent: 'center', paddingHorizontal: 6 },
   group: { flexDirection: 'row', alignItems: 'stretch', justifyContent: 'center' },
   band: { position: 'absolute', left: 0, right: 0, borderRadius: 12 },
+  // Typing: the band is outlined, and the wheel the next digit goes to has a line under its number.
+  bandTyping: { borderWidth: 2, borderColor: color.ink },
+  caret: { position: 'absolute', left: 14, right: 14, height: 2, borderRadius: 1, backgroundColor: color.ink },
+  typeInput: { position: 'absolute', left: 0, right: 0, opacity: 0, color: 'transparent' },
 });

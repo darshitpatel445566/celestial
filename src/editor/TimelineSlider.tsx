@@ -144,9 +144,12 @@ type Props = {
   onUsed: (which: 'alarm' | 'pre') => void;
   /** Yellow for alarms, blue for reminders */
   accent?: string;
-  /** A new alarm or reminder: the view opens with now at the left edge, so only what's ahead shows. */
+  /** A new alarm or reminder: the view opens with now near the left edge, so mostly what's ahead shows. */
   fromNow?: boolean;
 };
+
+/** How far in from the left edge now sits when a new alarm or reminder opens. */
+const NOW_INSET = 64;
 
 export function TimelineSlider({
   alarm,
@@ -274,9 +277,9 @@ export function TimelineSlider({
     if (firstLayout.current) {
       firstLayout.current = false;
       if (fromNow) {
-        // Now just inside the left edge (its red line shows), the hours ahead to the right.
+        // Now a little in from the left edge (64 dp: its red line and label show clearly), the hours ahead to the right.
         const nowX = ((Date.now() - origin) / 60000) * PX;
-        scroll.set(Math.min(Math.max(0, nowX - 14), Math.max(0, width - w)));
+        scroll.set(Math.min(Math.max(0, nowX - NOW_INSET), Math.max(0, width - w)));
       } else anchorOn(alarmM, false);
     }
   };

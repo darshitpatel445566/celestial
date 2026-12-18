@@ -382,12 +382,18 @@ export default function EditScreen() {
 
               {draft.lead > 0 ? (
                 <Row label="Gap" value={fmtMinutes(draft.gap)} open={open === 'gap'} onPress={() => toggle('gap')}>
-                  <WheelGroup>
+                  <WheelGroup
+                    typing={{
+                      slots: [{ value: GAPS.includes(draft.gap) ? draft.gap : 15, min: 1, max: 120, allowed: GAPS }],
+                      onType: ([v]) => setGap(v),
+                      label: 'Type the gap in minutes',
+                    }}
+                    onDone={() => setOpen(null)}>
                     <Wheel
                       values={GAPS}
                       value={GAPS.includes(draft.gap) ? draft.gap : 15}
+                      slot={0}
                       onChange={setGap}
-                      onConfirm={() => setOpen(null)}
                       width={72}
                       align="right"
                       label="Gap"

@@ -147,12 +147,17 @@ function CustomRepeatCard({
         <T v="body" style={s.everyLabel}>
           Every
         </T>
-        <WheelGroup rows={3} rowHeight={38} style={s.flex}>
+        <WheelGroup
+          rows={3}
+          rowHeight={38}
+          style={s.flex}
+          typing={{ slots: [{ value: every, min: 1, max: 30 }], onType: ([v]) => set({ every: v }), label: 'Type how many' }}
+          onDone={onDone}>
           <Wheel
             values={EVERY}
             value={every}
+            slot={0}
             onChange={(v) => set({ every: v })}
-            onConfirm={onDone}
             rows={3}
             rowHeight={38}
             fontSize={19}
@@ -164,7 +169,6 @@ function CustomRepeatCard({
             values={FREQS}
             value={c.freq}
             onChange={(f) => set({ freq: f })}
-            onConfirm={onDone}
             format={(f) => FREQ_UNIT[f][every === 1 ? 0 : 1]}
             rows={3}
             rowHeight={38}
@@ -346,12 +350,14 @@ function AmountWheels({
 }) {
   return (
     <View style={s.gap10}>
-      <WheelGroup>
+      <WheelGroup
+        typing={{ slots: [{ value: n, min: 1, max: 60 }], onType: ([v]) => onChange(v, unit), label: 'Type how many' }}
+        onDone={onDone}>
         <Wheel
           values={range(1, 60)}
           value={n}
+          slot={0}
           onChange={(v) => onChange(v, unit)}
-          onConfirm={onDone}
           width={72}
           align="right"
           label="How many"
@@ -360,7 +366,6 @@ function AmountWheels({
           values={UNITS}
           value={unit}
           onChange={(u) => onChange(n, u)}
-          onConfirm={onDone}
           format={(u) => (n === 1 ? u : `${u}s`)}
           width={120}
           align="left"
@@ -597,12 +602,18 @@ export function MissionPanel({
                 tick();
                 setRoundsOpen((o) => !o);
               }}>
-              <WheelGroup>
+              <WheelGroup
+                typing={{
+                  slots: [{ value: Math.min(30, Math.max(1, mission.rounds)), min: 1, max: 30 }],
+                  onType: ([v]) => set({ rounds: v }),
+                  label: 'Type the rounds',
+                }}
+                onDone={() => setRoundsOpen(false)}>
                 <Wheel
                   values={range(1, 30)}
                   value={Math.min(30, Math.max(1, mission.rounds))}
+                  slot={0}
                   onChange={(v) => set({ rounds: v })}
-                  onConfirm={() => setRoundsOpen(false)}
                   width={72}
                   align="right"
                   label="Rounds"
@@ -655,12 +666,21 @@ export function SnoozePanel({
   const minutes = SNOOZE_MINUTES.includes(snooze.minutes) ? snooze.minutes : 10;
   return (
     <View style={s.gap10}>
-      <WheelGroup>
+      <WheelGroup
+        typing={{
+          slots: [
+            { value: minutes, min: 1, max: 60, allowed: SNOOZE_MINUTES },
+            { value: Math.min(10, snooze.times), min: 0, max: 10 },
+          ],
+          onType: ([mm, times]) => onChange({ ...snooze, minutes: mm, times }),
+          label: 'Type the snooze: minutes, then how many times',
+        }}
+        onDone={onClose}>
         <Wheel
           values={SNOOZE_MINUTES}
           value={minutes}
+          slot={0}
           onChange={(v) => onChange({ ...snooze, minutes: v })}
-          onConfirm={onClose}
           width={64}
           align="right"
           label="Snooze length"
@@ -669,8 +689,8 @@ export function SnoozePanel({
         <Wheel
           values={SNOOZE_TIMES}
           value={Math.min(10, snooze.times)}
+          slot={1}
           onChange={(v) => onChange({ ...snooze, times: v })}
-          onConfirm={onClose}
           format={(v) => (v === 0 ? 'Off' : String(v))}
           width={64}
           align="right"

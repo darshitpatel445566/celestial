@@ -728,3 +728,13 @@ branch `wip/update-36` from the plan, then merged.)
 - Tests: tests/links.test.ts (new), templates.test.ts (+4), notes.test.ts (+1); page tests now in
   the repo: `npx tsx tests/page/make.ts && python3 tests/page/test36.py` (75 checks; the old
   /tmp harness tests 1–19 were lost with the workspace).
+
+## His check of Update 36 (all working) — built 18 Dec (quick update 37 on build 30)
+- Every number wheel can be typed (`src/ui/wheelTyping.ts`, `WheelGroup typing`): a tap on the
+  band brings up the number keyboard; digits fill the group's numbers in order, like the iPhone —
+  time: hour then minutes ("730" = 7:30, "1030", "155" = 1:55; AM/PM stays); snooze: minutes then
+  times; Repeat every, How many (lead), Rounds, Gap: one number. Values outside a list snap to the
+  nearest allowed one (snooze 40 → 45). The band gets an outline and a line marks the number the
+  next digit goes to; turning a wheel or closing the keyboard ends typing; Done also closes the
+  panel (what a tap on the centre value used to do).
+- Timeline on a new alarm/reminder: now sits 64 dp in from the left edge (was 14).
