@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
 
 import { samePage } from '../browser/address';
+import { SavePageSheet } from '../browser/BookmarkSheets';
 import { useBrowser } from '../browser/store';
 import { useUi } from '../lib/store';
 import { QUIET_MENU } from '../notes/editor/protocol';
@@ -49,6 +50,7 @@ export default function Browse() {
   const [first] = useState(() => params.url ?? 'about:blank');
   const [nav, setNav] = useState({ url: params.url ?? '', title: '', canGoBack: false });
   const bookmarks = useBrowser((st) => st.bookmarks);
+  const [save, setSave] = useState(false);
   const [progress, setProgress] = useState(0);
   const [menu, setMenu] = useState(false);
   const [listOpen, setListOpen] = useState(false);
@@ -137,15 +139,12 @@ export default function Browse() {
         </View>
         <Pressable
           onPress={() => {
-            const url = live.current.url || page.url;
-            if (!/^https?:\/\//i.test(url)) return;
-            const on = useBrowser.getState().toggleBookmark(url, page.title || hostOf(url));
-            showToast(on ? 'Bookmarked: it’s on the Browser tab' : 'Bookmark removed', undefined, on ? 'star' : 'star-outline');
+            if (/^https?:\/\//i.test(live.current.url || page.url)) setSave(true);
           }}
           style={s.iconBtn}
           hitSlop={6}
           accessibilityRole="button"
-          accessibilityLabel={marked ? 'Remove bookmark' : 'Bookmark this page'}>
+          accessibilityLabel={marked ? 'Bookmarked: move it, or save the link to a note' : 'Bookmark this page or save it to a note'}>
           <Icon name={marked ? 'star' : 'star-outline'} size={24} c={marked ? color.yellowDeep : color.ink} />
         </Pressable>
         <Pressable onPress={() => setMenu(true)} style={s.iconBtn} hitSlop={6} accessibilityRole="button" accessibilityLabel="More">
@@ -177,6 +176,7 @@ export default function Browse() {
         allowsBackForwardNavigationGestures
         pullToRefreshEnabled
       />
+      <SavePageSheet visible={save} onClose={() => setSave(false)} url={live.current.url || page.url} title={page.title} />
       <Sheet visible={menu} onClose={() => setMenu(false)}>
         <View style={s.sheetHead}>
           <T v="headline" numberOfLines={2}>

@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { Image, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { addressOf } from '../../browser/address';
+import { BookmarkSheet, type BookmarkSheetState } from '../../browser/BookmarkSheets';
+import { SiteIcon } from '../../browser/SiteIcon';
 import { useBrowser, type WebPage } from '../../browser/store';
 import { useUi } from '../../lib/store';
 import { hostOf } from '../../notes/linkMeta';
@@ -16,7 +18,7 @@ import { TabHeader } from '../../ui/TabHeader';
 import { T } from '../../ui/Text';
 import { color, SIDE } from '../../ui/theme';
 
-const RECENT = 15;
+const RECENT = 5;
 
 function ago(at: number): string {
   const min = Math.round((Date.now() - at) / 60000);
@@ -25,22 +27,6 @@ function ago(at: number): string {
   const h = Math.round(min / 60);
   if (h < 24) return `${h} h ago`;
   return new Date(at).toLocaleDateString([], { day: 'numeric', month: 'short' });
-}
-
-/** The site's small icon (from Google's icon service, like Google search uses), else its first letter. */
-function SiteIcon({ url, size }: { url: string; size: number }) {
-  const host = hostOf(url);
-  const [failed, setFailed] = useState(false);
-  const round = { width: size, height: size, borderRadius: size / 4 };
-  if (failed || !host)
-    return (
-      <View style={[s.letter, round]}>
-        <T v="footMedium" c={color.ink2}>
-          {(host[0] ?? '?').toUpperCase()}
-        </T>
-      </View>
-    );
-  return <Image source={{ uri: `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64` }} style={round} onError={() => setFailed(true)} />;
 }
 
 function PageRow({ page, line, first, onPress, onLongPress }: { page: WebPage; line: string; first: boolean; onPress: () => void; onLongPress?: () => void }) {
@@ -67,7 +53,9 @@ function PageRow({ page, line, first, onPress, onLongPress }: { page: WebPage; l
 /** The Browser tab: search or type an address, your bookmarks, recent pages and pages you highlighted. */
 export default function BrowserTab() {
   const insets = useSafeAreaInsets();
-  const { bookmarks, history } = useBrowser();
+  const { bookmarks, folders, history } = useBrowser();
+  const [sheet, setSheet] = useState<BookmarkSheetState>(null);
+  const onBar = bookmarks.filter((b) => !b.folder || !folders.some((f) => f.id === b.folder));
   const showToast = useUi((st) => st.showToast);
   const [typed, setTyped] = useState('');
   useRefreshOnFocus();
@@ -81,7 +69,7 @@ export default function BrowserTab() {
     setTyped('');
     open(url);
   };
-  const undoable = (text: string, before: Partial<ReturnType<typeof useBrowser.getState>>, icon: 'bookmark-remove-outline' | 'history') =>
+  const undoable = (text: string, before: Partial<ReturnType<typeof useBrowser.getState>>, icon: 'history') =>
     showToast(text, () => useBrowser.setState(before), icon);
 
   return (
@@ -111,21 +99,33 @@ export default function BrowserTab() {
         </View>
 
         <SectionLabel title="Bookmarks" />
-        {bookmarks.length ? (
+        {bookmarks.length || folders.length ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.bar}>
-            {bookmarks.map((b) => (
+            {folders.map((f) => (
+              <Pressable
+                key={f.id}
+                onPress={() => setSheet({ kind: 'folder', id: f.id })}
+                onLongPress={() => setSheet({ kind: 'folder', id: f.id })}
+                style={({ pressed }) => [s.tile, pressed && s.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel={`Folder ${f.name}`}>
+                <View style={[s.tileIcon, s.folderIcon]}>
+                  <Icon name="folder" size={28} c={color.yellowDeep} />
+                </View>
+                <T v="foot" numberOfLines={1} style={s.tileText}>
+                  {f.name} · {bookmarks.filter((b) => b.folder === f.id).length}
+                </T>
+              </Pressable>
+            ))}
+            {onBar.map((b) => (
               <Pressable
                 key={b.url}
                 onPress={() => open(b.url)}
-                onLongPress={() => {
-                  const before = useBrowser.getState().bookmarks;
-                  useBrowser.getState().removeBookmark(b.url);
-                  undoable(`Bookmark removed: ${b.title || hostOf(b.url)}`, { bookmarks: before }, 'bookmark-remove-outline');
-                }}
+                onLongPress={() => setSheet({ kind: 'bookmark', url: b.url })}
                 style={({ pressed }) => [s.tile, pressed && s.pressed]}
                 accessibilityRole="link"
                 accessibilityLabel={b.title || hostOf(b.url)}
-                accessibilityHint="Hold to remove the bookmark">
+                accessibilityHint="Hold to move or remove it">
                 <View style={s.tileIcon}>
                   <SiteIcon url={b.url} size={28} />
                 </View>
@@ -137,7 +137,7 @@ export default function BrowserTab() {
           </ScrollView>
         ) : (
           <T v="foot" c={color.ink2} style={s.hint}>
-            Tap ☆ at the top of a page to keep it here. Hold a bookmark to remove it.
+            Tap ☆ at the top of a page to save it here or in a folder. Hold a bookmark to move or remove it.
           </T>
         )}
 
@@ -188,6 +188,7 @@ export default function BrowserTab() {
           </>
         ) : null}
       </ScrollView>
+      <BookmarkSheet state={sheet} onChange={setSheet} onOpen={open} />
     </View>
   );
 }
@@ -211,9 +212,9 @@ const s = StyleSheet.create({
   tile: { width: 76, alignItems: 'center', paddingVertical: 6, borderRadius: 14 },
   tileIcon: { width: 52, height: 52, borderRadius: 16, backgroundColor: color.fill, alignItems: 'center', justifyContent: 'center' },
   tileText: { marginTop: 6, maxWidth: 70, textAlign: 'center' },
+  folderIcon: { backgroundColor: color.yellowSoft },
   hint: { paddingHorizontal: SIDE },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 12 },
   rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line },
   pressed: { backgroundColor: color.fill },
-  letter: { backgroundColor: color.fill, alignItems: 'center', justifyContent: 'center' },
 });

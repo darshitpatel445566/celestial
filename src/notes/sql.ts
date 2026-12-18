@@ -708,6 +708,18 @@ const withoutFolds = (html: string) => html.replace(/ data-collapsed="true"/g, '
  * New text for a note. The edit time only moves when something actually changed (folding or
  * unfolding a heading is saved without moving it). Returns whether it counted as an edit.
  */
+/** A link box for a web address, as notes keep them (the app fetches its preview). */
+export const linkBoxHtml = (url: string) =>
+  `<div class="lb" data-link-box="" data-url="${url.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}"></div>`;
+
+/** Adds HTML at the end of a note (a page's link from the browser). False when the note is gone or deleted. */
+export async function appendToNote(db: SqlDb, id: string, html: string, now: number = Date.now()): Promise<boolean> {
+  const n = await getNote(db, id);
+  if (!n || n.deletedAt != null) return false;
+  const body = n.html.replace(/(\s*<p>(<br\s*\/?>)?<\/p>)+\s*$/i, '');
+  return saveNote(db, id, { title: n.title, html: `${body}${html}<p></p>`, text: n.text, checks: n.checks, checked: n.checked }, now);
+}
+
 export async function saveNote(db: SqlDb, id: string, draft: NoteDraft, now: number = Date.now()): Promise<boolean> {
   const old = await db.get<NoteSql & { extra: string }>(
     'SELECT title, html, text, checks, checked, extra FROM notes WHERE id = ?',
