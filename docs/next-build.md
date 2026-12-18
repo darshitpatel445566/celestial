@@ -683,3 +683,48 @@ Agreed 14 Dec: one APK with all of it, then one test pass.
   open title like "Book: ", a "With: " line, an empty line). Tests: tests/templates.test.ts,
   notes.test.ts, /tmp/harness/test19.py, /tmp/pdfh/t5.py, /tmp/web/t2.py.
 
+
+## His check of Update 35 + linking — built 18 Dec (quick update 36 on build 30)
+(The first pass, 15 Dec, was lost when the workspace reset before it was pushed; redone 18 Dec on
+branch `wip/update-36` from the plan, then merged.)
+- Folder lists: Templates and Recently deleted sit in their own card under the folders (Notes
+  home); in the side panel Templates moved below the line with Recently deleted; in the Move to /
+  Save in list Templates is under a grey band after New folder. Inbox stays first among folders.
+- "Start from" template chips show whenever a note is completely empty, in the full note and now
+  the quick card (top of the card): gone with the first letter, back when everything is cleared.
+  Empty = no title, no words, nothing else (photo, file, link box, table, list, note link or
+  checkbox all count) — `isEmptyDoc` in `editor-web/src/kit.ts`.
+- Quick card bar: a Template button (between table and undo) → "Add from a template" → the part
+  goes in at the cursor. Bar buttons can be 34 px so the 9 fit.
+- Template sheets: search box (shared `src/ui/SearchField.tsx`, also the folder list's); "Add from
+  a template" has Most used on top (the 4 parts or whole templates put in most, then last used;
+  appStorage `notes.templatePartUse`, `mostUsedParts` in templates.ts). Templates below in order of
+  use (a part's use counts for its template).
+- Dictate = text only (no recording kept, no voice note added).
+- Bug found by the new page tests: link boxes were the first kind of block (priority 1001), so
+  ProseMirror made an empty link box wherever it needed a blank line (select all → delete). The
+  node has no priority now; its paste/tap plugins go first through `LinkBoxPlugins`.
+- Linking notes: note's + → Link to a note (yellow, just above Reminder/Alarm) → `LinkNoteSheet`:
+  search + edited last (not this note, not templates); › shows a note's parts (top-level headings,
+  `sectionsOf` in `src/notes/links.ts`), a part can be linked. A part linked for the first time
+  gets a link id written into its heading in the DB (`setSectionId`, no edit time change).
+  - The link = an inline chip `<span class="nl" data-note-link="id" data-section="sid">words</span>`
+    (`editor-web/src/noteLink.ts`): shows the note's current name (page asks `cel-nl-need`, app
+    answers `nlData`; also re-sent when the note comes back into view); grey if the note is in
+    Recently deleted (opens read-only) or gone ("That note was deleted for good.").
+  - Keyboard down: a tap opens the note (`cel-nl-open`) at the part (`goTo`: unfolds, scrolls near
+    the top, flashes; link: a third down). While typing: caret goes after the chip and a bar shows
+    Open · Remove (same look and rule as web links). Inserted at the caret with a space each side;
+    from the title or a note only being read: at the end.
+  - Every top-level heading gets a link id `data-sid` (`editor-web/src/sections.ts`) on opening and
+    when headings appear; not an undo step; `saveNote` ignores it when deciding whether the note
+    changed. `forNewNote` strips them (templates).
+  - "Linked from" under the note (`editor-web/src/backlinks.ts`, mode note only, hidden while
+    typing): notes linking here (not deleted, not templates; `backlinksOf`, newest first) with the
+    line the link is in (`linkContext`); tap → that note at the link.
+  - Opening a note that is already open further back goes back to it (`openNoteLink` in
+    `src/notes/openNote.ts`: note screens register their route key → note id; jump store for the
+    spot) — two open copies of one note could overwrite each other's edits.
+- Tests: tests/links.test.ts (new), templates.test.ts (+4), notes.test.ts (+1); page tests now in
+  the repo: `npx tsx tests/page/make.ts && python3 tests/page/test36.py` (75 checks; the old
+  /tmp harness tests 1–19 were lost with the workspace).

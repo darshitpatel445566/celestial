@@ -3,10 +3,17 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
-## 15 Dec 13:09: his check of Update 35 ("everything's working great") → Update 36 being built
-**WORK IN PROGRESS lives on branch `wip/update-36` (pushed after each step).** The workspace was reset
-on 18 Dec and the first, unpushed pass was lost; it was redone from this plan. To resume: `git fetch &&
-git checkout wip/update-36`, then finish, test, and merge into main to ship.
+## 18 Dec ~13:00: Update 36 built and tested on `wip/update-36`, merged into main to ship
+What it holds: next-build.md "His check of Update 35 + linking". Checks: tsc (app, editor-web),
+eslint src, unit tests all pass (links 5, templates 10, notes 32, backup 14, …), page tests
+`tests/page/test36.py` 75/75, `expo export --platform android` OK. Editor page builds identical to
+main's when installed with `npm --prefix editor-web ci --legacy-peer-deps` (AGENTS.md).
+Rule from now on: unfinished work is pushed to a `wip/...` branch after each step.
+Next after he checks it: WhatsApp on reminders/alarms (designed 6 Dec; needs an APK), then energy
+on notes (design first, one tap), Tasks, revision, export, Journal question, sync/login, Claude
+(after Friday 18 Dec), widgets last.
+
+## 15 Dec 13:09: his check of Update 35 ("everything's working great") → Update 36 planned
 Plan sent ~13:25 (auto mode: building without waiting; he can redirect before it ships).
 Fixes:
 1. Folder lists: Templates + Recently deleted in their own card under the folders (Notes home);
