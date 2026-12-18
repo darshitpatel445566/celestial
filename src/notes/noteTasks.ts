@@ -5,6 +5,9 @@
 
 export type NoteTask = { index: number; text: string; checked: boolean };
 
+/** How a task note starts: one empty checklist line under the title. */
+export const TASK_START = '<ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p></p></li></ul>';
+
 const ITEM = /<li\b([^>]*)>/gi;
 const isTask = (attrs: string) => /\bdata-type="taskItem"/.test(attrs);
 

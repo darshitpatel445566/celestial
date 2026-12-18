@@ -3,6 +3,17 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 18 Dec 18:26: his check of 39 → Update 40 (quick) + task-bar design proposed
+Update 40: Alarms page headings back to the old size (footMedium) + count; each alarm its own card
+with an 8 px gap (alarmCard); sections now Not done / Alarms / Reminders / Off, each soonest first (rows
+keep "time left"). Tasks: + button back (new notes → Tasks folder); a new note in the Tasks folder (screen
+or quick card from Tasks) starts as TASK_START (empty checklist), caret in the title; editor: Enter in
+the title goes into a list's empty first line. test39 18/18, test36 76/76.
+Proposed (mockup sent, waiting): bottom of Tasks = one bar, left "Add a task…" (single-line task, chips
+Today/Tomorrow/Pick day/Time), right a note button (new task note). Question: does a task with a time
+ring (becomes a reminder, also on the Alarms page) or not. Undated tasks under "Anytime".
+Then round 2: linking cards.
+
 ## 18 Dec 18:05: Update 39 = Tasks round 1 (he approved: tick on card, tap card → note at its checklist; stages OK)
 Built: notes.in_tasks (migration v9, backups, restore) + fixed folder Tasks (TASKS_ID 'tasks', kind
 'tasks'); on Tasks = in_tasks OR folder Tasks. Editor page: tasksPill plugin (note mode) "Show in

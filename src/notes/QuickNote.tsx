@@ -12,6 +12,7 @@ import { Icon } from '../ui/Icon';
 import { useReadingBarSpace } from '../ui/ReadAloud';
 import { T } from '../ui/Text';
 import { color } from '../ui/theme';
+import { TASK_START } from './noteTasks';
 import { BAR_H, EditorBar, FormatPanel } from './EditorBar';
 import { celBridge, listenToNote, NOTE_DOC, type NoteEditor, type NoteEditorState } from './editor/bridge';
 import { editorHtml } from './editor/editorHtml';
@@ -36,6 +37,7 @@ import {
   listFolders,
   listTemplates,
   purgeNotes,
+  TASKS_ID,
   TEMPLATES_ID,
   type NoteRow,
 } from './sql';
@@ -367,6 +369,15 @@ function QuickCard() {
     quick.reset();
     router.push({ pathname: '/note', params: { id, from: placeName, focus: 'end' } });
   };
+
+  // From the Tasks page: an empty card starts as a checklist (title first; Enter goes to its first line).
+  const taskStart = useRef(false);
+  useEffect(() => {
+    if (!open || folderId !== TASKS_ID || !state.isReady || state.celEmpty !== true || taskStart.current) return;
+    taskStart.current = true;
+    editor.cel({ cmd: 'template', title: '', html: TASK_START });
+    editor.focus('start');
+  }, [open, folderId, state.isReady, state.celEmpty, editor]);
 
   const empty = state.isReady ? !!state.celEmpty : !draft || isEmptyDraft(draft);
   // Nothing written yet: the templates as chips at the top of the card (as on a full note).

@@ -16,6 +16,7 @@ import { noteTasks } from '../notes/noteTasks';
 import { QuickPill } from '../notes/QuickNote';
 import { ensureTasksFolder, listTaskNotes, setInTasks, tickNoteTask, TASKS_ID, type TaskNote } from '../notes/sql';
 import { changeNotes, useNotesQuery, useRefreshOnFocus } from '../notes/store';
+import { AddButton, newNoteParams } from '../ui/AddMenu';
 import { BAR_HEIGHT } from '../ui/BottomBar';
 import { Checkbox } from '../ui/controls';
 import { Icon, type IconName } from '../ui/Icon';
@@ -269,6 +270,13 @@ export function TasksPage() {
         ) : null}
       </ScrollView>
       <QuickPill bottom={insets.bottom + BAR_HEIGHT + 12} folderId={TASKS_ID} from="Tasks" />
+      <AddButton
+        bottom={insets.bottom + BAR_HEIGHT + 16}
+        onPick={(choice) => {
+          if (choice === 'reminder' || choice === 'alarm') router.push({ pathname: '/edit', params: { kind: choice } });
+          else router.push({ pathname: '/note', params: { from: 'Tasks', folder: TASKS_ID, ...newNoteParams(choice) } });
+        }}
+      />
     </View>
   );
 }

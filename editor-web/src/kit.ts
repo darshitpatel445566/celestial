@@ -108,6 +108,14 @@ const NoteTitle = Node.create({
           if (rest) tr.delete($pos.pos, end);
           const after = tr.doc.firstChild?.nodeSize ?? 2;
           const next = tr.doc.maybeChild(1);
+          // A list starting with an empty line (a new task note's checklist): its first line.
+          const line = next && /^(taskList|bulletList|orderedList)$/.test(next.type.name) ? next.firstChild?.firstChild : null;
+          if (line && line.type.name === 'paragraph' && line.content.size === 0) {
+            const inside = after + 3;
+            if (rest) tr.insertText(rest, inside);
+            tr.setSelection(TextSelection.create(tr.doc, inside)).scrollIntoView();
+            return true;
+          }
           if (next && next.type.name === 'paragraph' && next.content.size === 0) {
             if (rest) tr.insertText(rest, after + 1);
           } else {

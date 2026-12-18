@@ -10,6 +10,7 @@ import { logProblem } from '../lib/problems';
 import { nextRing } from '../lib/schedule';
 import { useStore, useUi } from '../lib/store';
 import type { Item } from '../lib/types';
+import { TASK_START } from '../notes/noteTasks';
 import { BAR_H, DeletedBar, EditorBar, FormatPanel, ReadButtons } from '../notes/EditorBar';
 import { celBridge, listenToNote, NOTE_DOC, type NoteEditor, type NoteEditorState } from '../notes/editor/bridge';
 import { editorHtml } from '../notes/editor/editorHtml';
@@ -307,9 +308,11 @@ function NoteEditing({
   useEffect(() => {
     if ((isNew || focusEnd) && !attach && !pickTemplate && state.isReady && !focusedOnce.current) {
       focusedOnce.current = true;
+      // A new note in the Tasks folder starts as a checklist: the title first, Enter goes to its first line.
+      if (isNew && folderId === TASKS_ID) editor.cel({ cmd: 'template', title: '', html: TASK_START });
       editor.focus(isNew ? 'start' : 'end');
     }
-  }, [isNew, focusEnd, attach, pickTemplate, state.isReady, editor]);
+  }, [isNew, focusEnd, attach, pickTemplate, state.isReady, editor, folderId]);
 
   // The page knows when the keyboard is up: with it down, a tap on a link or a quote's source line
   // opens it (reading); with it up, the tap places the caret (typing).

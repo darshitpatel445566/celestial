@@ -19,7 +19,6 @@ import {
   preOffsets,
   taskCount,
   titleOf,
-  type Group,
   type ListEntry,
 } from '../lib/schedule';
 import { preWord, ringWord, skipMenu, skippingLabel, skipToast, upcomingSkipsUndone, withSkips } from '../lib/skip';
@@ -37,13 +36,12 @@ import { T } from '../ui/Text';
 import { accentFor, color, SIDE } from '../ui/theme';
 import { TasksView } from './TasksView';
 
-const GROUP_TITLES: Record<Group, string> = {
-  notdone: 'Not done',
-  today: 'Today',
-  tomorrow: 'Tomorrow',
-  later: 'Later',
-  off: 'Off',
-};
+/** The Alarms page: missed ones first, then alarms and reminders apart (each soonest first), then the ones switched off. */
+type Section = 'notdone' | 'alarms' | 'reminders' | 'off';
+const SECTIONS: Section[] = ['notdone', 'alarms', 'reminders', 'off'];
+const SECTION_TITLES: Record<Section, string> = { notdone: 'Not done', alarms: 'Alarms', reminders: 'Reminders', off: 'Off' };
+const sectionOf = (e: ListEntry): Section =>
+  e.group === 'notdone' ? 'notdone' : e.group === 'off' ? 'off' : e.item.kind === 'alarm' ? 'alarms' : 'reminders';
 
 const PAGE_NAMES = { alarms: 'Alarms', tasks: 'Tasks' } as const;
 type RowAction = 'next' | 'nextPre' | 'allPre' | 'undoSkip' | 'duplicate' | 'delete';
@@ -134,13 +132,12 @@ export function HomePage({ page }: { page: 'alarms' | 'tasks' }) {
   const entries = useMemo(() => listEntries(filtered, new Date(now)), [filtered, now]);
   const tasks = useMemo(() => (page === 'tasks' ? taskEntries(filtered, new Date(now)) : []), [filtered, now, page]);
   const groups = useMemo(() => {
-    const out: { group: Group; list: ListEntry[] }[] = [];
-    for (const e of entries) {
-      const last = out[out.length - 1];
-      if (last && last.group === e.group) last.list.push(e);
-      else out.push({ group: e.group, list: [e] });
-    }
-    return out;
+    const by: Record<Section, ListEntry[]> = { notdone: [], alarms: [], reminders: [], off: [] };
+    for (const e of entries) by[sectionOf(e)].push(e);
+    const at = (e: ListEntry) => e.next?.at.getTime() ?? Number.MAX_SAFE_INTEGER;
+    by.alarms.sort((a, b) => at(a) - at(b));
+    by.reminders.sort((a, b) => at(a) - at(b));
+    return SECTIONS.filter((k) => by[k].length).map((group) => ({ group, list: by[group] }));
   }, [entries]);
 
   const missing = perms ? [!perms.notifications, !perms.fullScreen, !perms.exactAlarms].filter(Boolean).length : 0;
@@ -317,14 +314,9 @@ export function HomePage({ page }: { page: 'alarms' | 'tasks' }) {
               onPress={() => setShowOff((v) => !v)}
               style={s.groupHead}
               accessibilityRole={group === 'off' ? 'button' : 'header'}>
-              <T v="headline" c={group === 'notdone' ? color.red : group === 'off' ? color.ink2 : color.ink}>
-                {GROUP_TITLES[group]}
+              <T v="footMedium" c={group === 'notdone' ? color.red : color.ink2}>
+                {SECTION_TITLES[group]}
               </T>
-              {group === 'today' || group === 'tomorrow' ? (
-                <T v="foot" c={color.ink2}>
-                  {fmtDate(ymd(new Date(now + (group === 'tomorrow' ? 864e5 : 0))))}
-                </T>
-              ) : null}
               <View style={[s.count, group === 'notdone' && s.countBad]}>
                 <T v="cap" c={group === 'notdone' ? color.red : color.ink2} tabular>
                   {list.length}
@@ -335,11 +327,10 @@ export function HomePage({ page }: { page: 'alarms' | 'tasks' }) {
               ) : null}
             </Pressable>
             {group === 'off' && !showOff ? null : (
-              <View style={s.groupCard}>
-                {list.map((e, i) => (
+              <View>
+                {list.map((e) => (
                   <AlarmRow
                     key={e.item.id}
-                    last={i === list.length - 1}
                     entry={e}
                     now={now}
                     skipping={skippingLabel(e.item, new Date(now))}
@@ -388,7 +379,6 @@ export function HomePage({ page }: { page: 'alarms' | 'tasks' }) {
 }
 
 function AlarmRow({
-  last,
   entry,
   now,
   skipping,
@@ -401,7 +391,6 @@ function AlarmRow({
   onToggle,
   onDone,
 }: {
-  last: boolean;
   entry: ListEntry;
   now: number;
   /** "Skipping Tue 7:00 AM" */
@@ -428,7 +417,7 @@ function AlarmRow({
   // A swipe that ends on the row is not a tap.
   const swiping = useRef(false);
   return (
-    <Animated.View layout={move}>
+    <Animated.View layout={move} style={s.alarmCard}>
       <SwipeToDelete
         onDelete={onDelete}
         onSwiping={(active) => {
@@ -438,7 +427,7 @@ function AlarmRow({
           onPress={() => {
             if (!swiping.current) router.push({ pathname: '/edit', params: { id: item.id } });
           }}
-          style={({ pressed }) => [s.row, last && s.rowLast, pressed && s.rowPressed]}
+          style={({ pressed }) => [s.row, pressed && s.rowPressed]}
           accessibilityRole="button"
           accessibilityLabel={`${titleOf(item)}, ${fmtTime(item.time)}`}
           accessibilityActions={[{ name: 'delete', label: 'Delete' }]}
@@ -629,23 +618,24 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: SIDE,
-    paddingTop: 22,
+    paddingTop: 18,
     paddingBottom: 8,
   },
   count: {
-    minWidth: 24,
-    height: 22,
-    paddingHorizontal: 7,
-    borderRadius: 11,
+    minWidth: 22,
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: 10,
     backgroundColor: color.fill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   countBad: { backgroundColor: color.redSoft },
-  // A day's alarms and reminders in one card.
-  groupCard: {
+  // Each alarm or reminder its own card, a little apart from the next.
+  alarmCard: {
     marginHorizontal: 12,
-    borderRadius: 16,
+    marginBottom: 8,
+    borderRadius: 14,
     overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: color.line,
@@ -667,10 +657,7 @@ const s = StyleSheet.create({
   row: {
     flexDirection: 'row',
     backgroundColor: color.bg,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.line,
   },
-  rowLast: { borderBottomWidth: 0 },
   rowPressed: { backgroundColor: color.fill },
   // Yellow: an alarm; blue: a reminder.
   typeBar: { width: 5 },
