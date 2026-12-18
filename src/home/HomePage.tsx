@@ -36,12 +36,10 @@ import { T } from '../ui/Text';
 import { accentFor, color, SIDE } from '../ui/theme';
 import { TasksView } from './TasksView';
 
-/** The Alarms page: missed ones first, then alarms and reminders apart (each soonest first), then the ones switched off. */
-type Section = 'notdone' | 'alarms' | 'reminders' | 'off';
-const SECTIONS: Section[] = ['notdone', 'alarms', 'reminders', 'off'];
-const SECTION_TITLES: Record<Section, string> = { notdone: 'Not done', alarms: 'Alarms', reminders: 'Reminders', off: 'Off' };
-const sectionOf = (e: ListEntry): Section =>
-  e.group === 'notdone' ? 'notdone' : e.group === 'off' ? 'off' : e.item.kind === 'alarm' ? 'alarms' : 'reminders';
+/** The Alarms page by day (Not done, Today, Tomorrow, Later, Off), each day's alarms and reminders apart, soonest first. */
+type Day = 'notdone' | 'today' | 'tomorrow' | 'later' | 'off';
+const DAYS: Day[] = ['notdone', 'today', 'tomorrow', 'later', 'off'];
+const DAY_TITLES: Record<Day, string> = { notdone: 'Not done', today: 'Today', tomorrow: 'Tomorrow', later: 'Later', off: 'Off' };
 
 const PAGE_NAMES = { alarms: 'Alarms', tasks: 'Tasks' } as const;
 type RowAction = 'next' | 'nextPre' | 'allPre' | 'undoSkip' | 'duplicate' | 'delete';
@@ -132,12 +130,11 @@ export function HomePage({ page }: { page: 'alarms' | 'tasks' }) {
   const entries = useMemo(() => listEntries(filtered, new Date(now)), [filtered, now]);
   const tasks = useMemo(() => (page === 'tasks' ? taskEntries(filtered, new Date(now)) : []), [filtered, now, page]);
   const groups = useMemo(() => {
-    const by: Record<Section, ListEntry[]> = { notdone: [], alarms: [], reminders: [], off: [] };
-    for (const e of entries) by[sectionOf(e)].push(e);
     const at = (e: ListEntry) => e.next?.at.getTime() ?? Number.MAX_SAFE_INTEGER;
-    by.alarms.sort((a, b) => at(a) - at(b));
-    by.reminders.sort((a, b) => at(a) - at(b));
-    return SECTIONS.filter((k) => by[k].length).map((group) => ({ group, list: by[group] }));
+    const of = (day: Day, kind: Kind) => entries.filter((e) => e.group === day && e.item.kind === kind).sort((a, b) => at(a) - at(b));
+    return DAYS.map((day) => ({ day, alarms: of(day, 'alarm'), reminders: of(day, 'reminder') })).filter(
+      (g) => g.alarms.length + g.reminders.length > 0
+    );
   }, [entries]);
 
   const missing = perms ? [!perms.notifications, !perms.fullScreen, !perms.exactAlarms].filter(Boolean).length : 0;
@@ -307,54 +304,66 @@ export function HomePage({ page }: { page: 'alarms' | 'tasks' }) {
           </View>
         ) : null}
 
-        {(page === 'alarms' ? groups : []).map(({ group, list }) => (
-          <View key={group}>
+        {(page === 'alarms' ? groups : []).map(({ day, alarms, reminders }) => (
+          <View key={day}>
             <Pressable
-              disabled={group !== 'off'}
+              disabled={day !== 'off'}
               onPress={() => setShowOff((v) => !v)}
-              style={s.groupHead}
-              accessibilityRole={group === 'off' ? 'button' : 'header'}>
-              <T v="footMedium" c={group === 'notdone' ? color.red : color.ink2}>
-                {SECTION_TITLES[group]}
+              style={s.dayHead}
+              accessibilityRole={day === 'off' ? 'button' : 'header'}>
+              <T v="headline" c={day === 'notdone' ? color.red : day === 'off' ? color.ink2 : color.ink} style={s.dayTitle}>
+                {DAY_TITLES[day]}
               </T>
-              <View style={[s.count, group === 'notdone' && s.countBad]}>
-                <T v="cap" c={group === 'notdone' ? color.red : color.ink2} tabular>
-                  {list.length}
-                </T>
-              </View>
-              {group === 'off' ? (
-                <Icon name={showOff ? 'chevron-up' : 'chevron-down'} size={22} c={color.ink2} />
-              ) : null}
+              <T v="foot" c={day === 'notdone' ? color.red : color.ink2} style={s.flex}>
+                {day === 'today' || day === 'tomorrow'
+                  ? fmtDate(ymd(new Date(now + (day === 'tomorrow' ? 864e5 : 0))))
+                  : String(alarms.length + reminders.length)}
+              </T>
+              {day === 'off' ? <Icon name={showOff ? 'chevron-up' : 'chevron-down'} size={22} c={color.ink2} /> : null}
             </Pressable>
-            {group === 'off' && !showOff ? null : (
-              <View>
-                {list.map((e) => (
-                  <AlarmRow
-                    key={e.item.id}
-                    entry={e}
-                    now={now}
-                    skipping={skippingLabel(e.item, new Date(now))}
-                    menuRef={rowMenu.ref(e.item.id)}
-                    onMenu={() => {
-                      tick();
-                      rowMenu.show(e.item.id);
-                    }}
-                    onDelete={() => deleteItem(e.item)}
-                    tag={tags.find((t) => t.id === e.item.tagId)}
-                    snoozedUntil={
-                      ring?.snoozed && ring.trigger?.alarmId === e.item.id
-                        ? ring.snoozedUntil
-                        : ring?.ringing && ring.trigger?.alarmId === e.item.id
-                          ? -1
-                          : 0
-                    }
-                    missedAt={missed[e.item.id]}
-                    onToggle={(on) => toggle(e.item.id, on)}
-                    onDone={() => markDone(e)}
-                  />
-                ))}
-              </View>
-            )}
+            {day === 'off' && !showOff
+              ? null
+              : ([['Alarms', alarms], ['Reminders', reminders]] as const).map(([name, list]) =>
+                  list.length ? (
+                    <View key={name}>
+                      <View style={s.groupHead}>
+                        <T v="footMedium" c={color.ink2}>
+                          {name}
+                        </T>
+                        <View style={s.count}>
+                          <T v="cap" c={color.ink2} tabular>
+                            {list.length}
+                          </T>
+                        </View>
+                      </View>
+                      {list.map((e) => (
+                      <AlarmRow
+                        key={e.item.id}
+                        entry={e}
+                        now={now}
+                        skipping={skippingLabel(e.item, new Date(now))}
+                        menuRef={rowMenu.ref(e.item.id)}
+                        onMenu={() => {
+                          tick();
+                          rowMenu.show(e.item.id);
+                        }}
+                        onDelete={() => deleteItem(e.item)}
+                        tag={tags.find((t) => t.id === e.item.tagId)}
+                        snoozedUntil={
+                          ring?.snoozed && ring.trigger?.alarmId === e.item.id
+                            ? ring.snoozedUntil
+                            : ring?.ringing && ring.trigger?.alarmId === e.item.id
+                              ? -1
+                              : 0
+                        }
+                        missedAt={missed[e.item.id]}
+                        onToggle={(on) => toggle(e.item.id, on)}
+                        onDone={() => markDone(e)}
+                      />
+                      ))}
+                    </View>
+                  ) : null
+                )}
           </View>
         ))}
       </GestureScrollView>
@@ -473,16 +482,6 @@ function AlarmRow({
               />
             </View>
             <View style={s.line2}>
-              <View style={[s.kind, { backgroundColor: off ? color.fill : reminder ? color.blue : color.yellow }]}>
-                <Icon
-                  name={reminder ? 'bell-outline' : 'alarm'}
-                  size={13}
-                  c={off ? color.ink3 : reminder ? '#FFFFFF' : color.navy}
-                />
-                <T v="cap" c={off ? color.ink3 : reminder ? '#FFFFFF' : color.navy}>
-                  {reminder ? 'Reminder' : 'Alarm'}
-                </T>
-              </View>
               {/* A long name shows on two lines. */}
               <T v="callout" c={ink} numberOfLines={2} style={s.flexShrink}>
                 {titleOf(item)}
@@ -516,10 +515,16 @@ function AlarmRow({
                 </View>
               ) : null}
               {pre > 0 ? (
+                <View style={s.metaItem} accessible accessibilityLabel={reminder ? 'Pre-reminders set' : 'Pre-alarms set'}>
+                  <Icon name="bell-plus-outline" size={15} c={sub} />
+                </View>
+              ) : null}
+              {item.taskId ? (
                 <View style={s.metaItem}>
-                  {Array.from({ length: Math.min(pre, 6) }, (_, i) => (
-                    <View key={i} style={[s.preDot, off && s.preDotOff]} />
-                  ))}
+                  <Icon name="checkbox-marked-outline" size={14} c={sub} />
+                  <T v="cap" c={sub}>
+                    Task
+                  </T>
                 </View>
               ) : null}
               {item.repeat !== 'once' ? (
@@ -562,24 +567,22 @@ function AlarmRow({
                   </T>
                 </View>
               ) : null}
-              {overdue ? (
-                <View style={s.metaItem}>
-                  <T v="cap" c={color.red}>
-                    Due {fmtDate(overdue)}
-                  </T>
-                </View>
-              ) : null}
             </View>
             {overdue ? (
-              <Pressable
-                onPress={onDone}
-                style={({ pressed }) => [s.donePill, { backgroundColor: accent.main }, pressed && s.pressed]}
-                accessibilityRole="button">
-                <Icon name="check" size={16} c={accent.on} />
-                <T v="footMedium" c={accent.on}>
-                  Mark done
+              <View style={s.doneRow}>
+                <Pressable
+                  onPress={onDone}
+                  style={({ pressed }) => [s.donePill, { backgroundColor: accent.main }, pressed && s.pressed]}
+                  accessibilityRole="button">
+                  <Icon name="check" size={16} c={accent.on} />
+                  <T v="footMedium" c={accent.on}>
+                    Mark done
+                  </T>
+                </Pressable>
+                <T v="cap" c={color.red}>
+                  Due {fmtDate(overdue)}
                 </T>
-              </Pressable>
+              </View>
             ) : null}
           </View>
         </Pressable>
@@ -613,13 +616,16 @@ const s = StyleSheet.create({
   emptyMark: { width: 72, height: 72, opacity: 0.9, marginBottom: 8 },
   emptyText: { textAlign: 'center' },
   emptyBtn: { marginTop: 16, alignSelf: 'stretch' },
+  // A day's title, then its small Alarms and Reminders headings.
+  dayHead: { flexDirection: 'row', alignItems: 'baseline', gap: 10, paddingHorizontal: SIDE, paddingTop: 22, paddingBottom: 2 },
+  dayTitle: { fontSize: 20, lineHeight: 26 },
   groupHead: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: SIDE,
-    paddingTop: 18,
-    paddingBottom: 8,
+    paddingTop: 8,
+    paddingBottom: 6,
   },
   count: {
     minWidth: 22,
@@ -673,9 +679,8 @@ const s = StyleSheet.create({
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   preDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: color.navy },
   preDotOff: { backgroundColor: color.ink3 },
+  doneRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 8 },
   donePill: {
-    alignSelf: 'flex-start',
-    marginTop: 8,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,

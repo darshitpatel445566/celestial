@@ -3,6 +3,22 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 18 Dec 18:51: Update 41 — Alarms page by day (approved mockup) + single-line tasks with the task bar
+Alarms (HomePage): day titles 20 px (Not done/Today/Tomorrow/Later/Off, Today+Tomorrow with date, others
+a count; Off folded) and inside each day small Alarms / Reminders headings (count), soonest first; no
+type label on cards (edge colour + heading); pre-alarms = one bell-plus icon; "Task" mark when
+item.taskId; Due date on the Mark done line (right).
+Tasks: QuickTask {id,text,day|null,done,doneAt,createdAt,order} in useStore.tasks (persisted, backups
+v2 data.tasks optional, normalizeQuickTask; Item.taskId kept). TaskBar (bottom: "Add a task…" + note
+button → quick card in Tasks folder) + TaskComposer (Sheet: text, Today/Tomorrow/Pick day (Calendar)/
+Time → "Ring at a time as Alarm|Reminder" → saves task then /edit?kind&task&title&date — the SAME
+alarm/reminder editor, item.taskId set; he insisted: reuse, nothing new). Tap a task = edit/delete
+(delete removes its alarm/reminder too, Undo). Main list: timed tasks at their item's day/time with
+the label; untimed by day; no-day tasks with NO heading after Tomorrow; drag (hold) reorders untimed
+tasks (src/ui/DragList.tsx, reanimated get/set). Tick = done (+ its item's day marked done, so it
+won't ring). Completed: "Your tasks" (untick; a once item comes back).
+Next: round 2 linking cards.
+
 ## 18 Dec 18:26: his check of 39 → Update 40 (quick) + task-bar design proposed
 Update 40: Alarms page headings back to the old size (footMedium) + count; each alarm its own card
 with an 8 px gap (alarmCard); sections now Not done / Alarms / Reminders / Off, each soonest first (rows

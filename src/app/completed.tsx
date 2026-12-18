@@ -22,6 +22,8 @@ export default function Completed() {
   const insets = useSafeAreaInsets();
   const items = useStore((st) => st.items);
   const toggleTask = useStore((st) => st.toggleTask);
+  const quick = useStore((st) => st.tasks);
+  const doneQuick = useMemo(() => quick.filter((t) => t.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)), [quick]);
   const { data: notes } = useNotesQuery('task-notes', (db) => listTaskNotes(db));
   const done = useMemo(() => taskEntries(items).filter((e) => e.group === 'done'), [items]);
   const withDone = (notes ?? []).map((n) => ({ n, ticked: noteTasks(n.html).filter((t) => t.checked) })).filter((x) => x.ticked.length);
@@ -42,10 +44,40 @@ export default function Completed() {
         <T v="title">Completed</T>
       </View>
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}>
-        {notes && withDone.length === 0 && done.length === 0 ? (
+        {notes && withDone.length === 0 && done.length === 0 && doneQuick.length === 0 ? (
           <T v="sub" c={color.ink2} style={s.empty}>
             Nothing ticked yet. Tasks you tick show here, and you can untick them to bring them back.
           </T>
+        ) : null}
+        {doneQuick.length ? (
+          <View style={s.group}>
+            <View style={s.groupHead}>
+              <Icon name="checkbox-marked-outline" size={18} c={color.ink2} />
+              <T v="subMedium" style={s.flex}>
+                Your tasks
+              </T>
+            </View>
+            {doneQuick.map((t) => (
+              <View key={t.id} style={s.row}>
+                <Checkbox
+                  checked
+                  size={22}
+                  round
+                  onPress={() => {
+                    tick();
+                    const st = useStore.getState();
+                    st.setQuickTaskDone(t.id, false);
+                    // A one-time alarm or reminder made for it comes back too.
+                    const item = st.items.find((i) => i.taskId === t.id);
+                    if (item && item.repeat === 'once') st.setDone(item.id, item.date, false);
+                  }}
+                />
+                <T v="body" c={color.ink2} style={[s.flex, s.strike]}>
+                  {t.text}
+                </T>
+              </View>
+            ))}
+          </View>
         ) : null}
         {withDone.map(({ n, ticked }) => (
           <View key={n.id} style={s.group}>

@@ -14,6 +14,7 @@ import type {
   Unit,
   WindowFrom,
   WindowUntil,
+  QuickTask,
 } from './types';
 
 /**
@@ -29,6 +30,8 @@ export type BackupData = {
   items: Item[];
   tags: Tag[];
   sliderHint: { alarm: boolean; pre: boolean };
+  /** Single-line tasks (backups from before 18 Dec 2026 have none) */
+  tasks?: QuickTask[];
   /** Notes and their folders, Recently deleted included */
   notes?: NotesBackup;
 };
@@ -180,11 +183,25 @@ export function normalizeItem(v: unknown): Item | null {
   };
   if (isStr(v.tasksFor)) item.tasksFor = v.tasksFor;
   if (isStr(v.noteId) && v.noteId) item.noteId = v.noteId;
+  if (isStr(v.taskId) && v.taskId) item.taskId = v.taskId;
   if (Array.isArray(v.skip)) {
     const skip = v.skip.filter((k): k is string => isStr(k) && isYmd(k.slice(0, 10))).slice(-40);
     if (skip.length) item.skip = skip;
   }
   return item;
+}
+
+function normalizeQuickTask(v: unknown): QuickTask | null {
+  if (!isObj(v) || !isStr(v.id) || !v.id || !isStr(v.text)) return null;
+  return {
+    id: v.id,
+    text: v.text,
+    day: isStr(v.day) && isYmd(v.day) ? v.day : null,
+    done: v.done === true,
+    doneAt: isNum(v.doneAt) ? v.doneAt : null,
+    createdAt: isNum(v.createdAt) ? v.createdAt : 0,
+    order: isNum(v.order) ? v.order : 0,
+  };
 }
 
 function normalizeTag(v: unknown): Tag | null {
@@ -352,6 +369,7 @@ export function parseBackup(text: string): ParsedBackup {
       items,
       tags,
       sliderHint: { alarm: hint.alarm !== false, pre: hint.pre !== false },
+      tasks: (Array.isArray(data.tasks) ? data.tasks : []).map(normalizeQuickTask).filter((t): t is QuickTask => t !== null),
       ...(notes ? { notes: notes.notes } : {}),
     },
     madeAt,

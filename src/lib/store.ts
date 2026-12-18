@@ -6,13 +6,21 @@ import { rollForwardIfPast } from './schedule';
 import { appStorage } from './storage';
 import type { PendingActions } from '../../modules/celestial-alarm';
 import type { IconName } from '../ui/Icon';
-import type { Item, Line, Tag } from './types';
+import type { Item, Line, QuickTask, Tag } from './types';
 
 type State = {
   items: Item[];
   tags: Tag[];
   /** First-use hint under the slider until both handles were dragged */
   sliderHint: { alarm: boolean; pre: boolean };
+  /** Single-line tasks from the Tasks page */
+  tasks: QuickTask[];
+  addQuickTask: (text: string, day: string | null) => string;
+  updateQuickTask: (id: string, patch: Partial<Pick<QuickTask, 'text' | 'day'>>) => void;
+  setQuickTaskDone: (id: string, done: boolean) => void;
+  removeQuickTask: (id: string) => void;
+  /** These tasks in this order (one day's, after a drag) */
+  orderQuickTasks: (ids: string[]) => void;
   upsert: (item: Item) => void;
   remove: (id: string) => void;
   setEnabled: (id: string, on: boolean) => void;
@@ -47,6 +55,23 @@ export const useStore = create<State>()(
       items: [],
       tags: DEFAULT_TAGS,
       sliderHint: { alarm: false, pre: false },
+      tasks: [],
+      addQuickTask: (text, day) => {
+        const id = uid();
+        set((s) => ({
+          tasks: [...s.tasks, { id, text: text.trim(), day, done: false, doneAt: null, createdAt: Date.now(), order: s.tasks.reduce((m, t) => Math.max(m, t.order), 0) + 1 }],
+        }));
+        return id;
+      },
+      updateQuickTask: (id, patch) => set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) })),
+      setQuickTaskDone: (id, done) =>
+        set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, done, doneAt: done ? Date.now() : null } : t)) })),
+      removeQuickTask: (id) => set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) })),
+      orderQuickTasks: (ids) =>
+        set((s) => {
+          const at = new Map(ids.map((id, i) => [id, i]));
+          return { tasks: s.tasks.map((t) => (at.has(t.id) ? { ...t, order: at.get(t.id) as number } : t)) };
+        }),
       upsert: (item) =>
         set((s) => {
           const next = { ...item, updatedAt: Date.now() };
@@ -107,7 +132,7 @@ export const useStore = create<State>()(
       name: 'celestial-v1',
       version: 1,
       storage: createJSONStorage(() => appStorage),
-      partialize: (s) => ({ items: s.items, tags: s.tags, sliderHint: s.sliderHint }),
+      partialize: (s) => ({ items: s.items, tags: s.tags, sliderHint: s.sliderHint, tasks: s.tasks }),
     },
   ),
 );

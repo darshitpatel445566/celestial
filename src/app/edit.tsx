@@ -93,6 +93,9 @@ export default function EditScreen() {
     copy?: string;
     note?: string;
     title?: string;
+    // task + title (+ date): a time for a single-line task on the Tasks page.
+    task?: string;
+    date?: string;
     fromNote?: string;
   }>();
   const insets = useSafeAreaInsets();
@@ -204,7 +207,12 @@ export default function EditScreen() {
     // A copy is only saved when Save is pressed; Cancel leaves nothing behind.
     if (source) return rollForwardIfPast(duplicateOf(source));
     const fresh = newItem(params.kind === 'reminder' ? 'reminder' : 'alarm');
-    return params.note ? { ...fresh, name: (params.title ?? '').slice(0, 80), noteId: params.note } : fresh;
+    if (params.note) return { ...fresh, name: (params.title ?? '').slice(0, 80), noteId: params.note };
+    if (params.task) {
+      const day = params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : fresh.date;
+      return { ...fresh, name: (params.title ?? '').slice(0, 80), taskId: params.task, date: day };
+    }
+    return fresh;
   });
   const [open, setOpen] = useState<OpenKey | null>(null);
   const [descriptionFocus, setDescriptionFocus] = useState(0);

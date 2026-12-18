@@ -18,7 +18,7 @@ const LAST_SHARED_KEY = 'celestial-last-backup';
 
 export function currentData(): BackupData {
   const s = useStore.getState();
-  return { items: s.items, tags: s.tags, sliderHint: s.sliderHint };
+  return { items: s.items, tags: s.tags, sliderHint: s.sliderHint, tasks: s.tasks };
 }
 
 /** Alarms and reminders, plus every note and folder. */
@@ -177,7 +177,7 @@ export async function applyBackup(data: BackupData): Promise<number> {
   } catch (e) {
     logProblem('Keeping a copy before the restore', e);
   }
-  useStore.setState({ items: data.items, tags: data.tags, sliderHint: data.sliderHint });
+  useStore.setState({ items: data.items, tags: data.tags, sliderHint: data.sliderHint, tasks: data.tasks ?? [] });
   const notes = data.notes;
   if (!notes || (notes.notes.length === 0 && notes.folders.length === 0)) return 0;
   try {
@@ -212,7 +212,7 @@ export function undoRestore(): boolean {
   const saved = readSaved();
   if (!saved) return false;
   const hint = saved.data.sliderHint ?? { alarm: true, pre: true };
-  useStore.setState({ items: saved.data.items, tags: saved.data.tags, sliderHint: hint });
+  useStore.setState({ items: saved.data.items, tags: saved.data.tags, sliderHint: hint, tasks: saved.data.tasks ?? [] });
   try {
     appStorage.removeItem(UNDO_KEY);
   } catch {

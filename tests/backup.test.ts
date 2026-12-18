@@ -46,11 +46,13 @@ function sample(): BackupData {
     from: { kind: 'before', n: 3, unit: 'day' },
     until: { kind: 'after', n: 1, unit: 'day' },
     ringLikeAlarm: true,
+    taskId: 't1',
   };
   return {
     items: [wake, bill],
     tags: [{ id: 'mill', name: 'Mill', color: '#4C7DF0' }],
     sliderHint: { alarm: true, pre: false },
+    tasks: [{ id: 't1', text: 'Call the broker', day: '2026-12-19', done: false, doneAt: null, createdAt: 5, order: 1 }],
   };
 }
 

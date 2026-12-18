@@ -1,6 +1,7 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { ScrollView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { addDays, today as todayYmd } from '../lib/dates';
@@ -11,18 +12,19 @@ import { logProblem } from '../lib/problems';
 import { listEntries, titleOf } from '../lib/schedule';
 import { useStore, useUi } from '../lib/store';
 import { taskEntries, type TaskEntry } from '../lib/tasks';
-import type { Item } from '../lib/types';
+import type { Item, QuickTask } from '../lib/types';
 import { noteTasks } from '../notes/noteTasks';
-import { QuickPill } from '../notes/QuickNote';
 import { ensureTasksFolder, listTaskNotes, setInTasks, tickNoteTask, TASKS_ID, type TaskNote } from '../notes/sql';
 import { changeNotes, useNotesQuery, useRefreshOnFocus } from '../notes/store';
 import { AddButton, newNoteParams } from '../ui/AddMenu';
 import { BAR_HEIGHT } from '../ui/BottomBar';
 import { Checkbox } from '../ui/controls';
+import { DragList, moved } from '../ui/DragList';
 import { Icon, type IconName } from '../ui/Icon';
 import { TabHeader } from '../ui/TabHeader';
 import { T } from '../ui/Text';
 import { accentFor, color, SIDE } from '../ui/theme';
+import { TaskBar, TaskComposer } from './TaskBar';
 
 type Bucket = 'overdue' | 'today' | 'tomorrow' | 'week' | 'month';
 const TITLES: Record<Bucket, string> = { overdue: 'Overdue', today: 'Today', tomorrow: 'Tomorrow', week: 'This week', month: 'This month' };
@@ -39,11 +41,17 @@ function bucketOf(day: string, today: string): Bucket | null {
   return null;
 }
 
+/** A row of the main list. `minutes` null: a task of yours with no time (you order those by dragging). */
 type Row =
-  | { key: string; kind: 'task'; entry: TaskEntry; day: string; minutes: number }
-  | { key: string; kind: 'note'; item: Item; day: string; minutes: number };
+  | { key: string; kind: 'line'; entry: TaskEntry; day: string; minutes: number }
+  | { key: string; kind: 'note'; item: Item; day: string; minutes: number }
+  | { key: string; kind: 'quick'; task: QuickTask; item: Item | null; day: string | null; minutes: number | null };
 
-/** An alarm's or reminder's label: Alarm in yellow, Reminder in blue (as on the Alarms page), or a note's. */
+const byTime = (a: Row, b: Row) =>
+  (a.day ?? '') === (b.day ?? '') ? (a.minutes ?? 0) - (b.minutes ?? 0) : (a.day ?? '') < (b.day ?? '') ? -1 : 1;
+const byOrder = (a: QuickTask, b: QuickTask) => a.order - b.order;
+
+/** An alarm's or reminder's label (yellow Alarm, blue Reminder, as on the Alarms page), or a note's. */
 function Label({ kind, text }: { kind: 'alarm' | 'reminder' | 'note'; text: string }) {
   const icon: IconName = kind === 'alarm' ? 'alarm' : kind === 'reminder' ? 'bell-outline' : 'note-text-outline';
   const bg = kind === 'alarm' ? color.yellow : kind === 'reminder' ? color.blue : color.navy;
@@ -58,14 +66,16 @@ function Label({ kind, text }: { kind: 'alarm' | 'reminder' | 'note'; text: stri
   );
 }
 
-/** The Tasks tab: what's due from alarms, reminders and notes with reminders, then your task notes as cards. */
+/** The Tasks tab: what's due (your tasks, alarms' and reminders' checklists, notes with a reminder), then your task notes. */
 export function TasksPage() {
   const insets = useSafeAreaInsets();
   const items = useStore((st) => st.items);
+  const quick = useStore((st) => st.tasks);
   const toggleTask = useStore((st) => st.toggleTask);
   const showToast = useUi((st) => st.showToast);
   const [now, setNow] = useState(() => Date.now());
   const [later, setLater] = useState(false);
+  const [composer, setComposer] = useState<{ editing: QuickTask | null } | null>(null);
   useRefreshOnFocus();
   useFocusEffect(
     useCallback(() => {
@@ -74,44 +84,78 @@ export function TasksPage() {
       return () => clearInterval(id);
     }, [])
   );
-  // The folder the quick note below writes to.
+  // The folder the task notes go to.
   useEffect(() => {
     changeNotes((db) => ensureTasksFolder(db)).catch((e) => logProblem('Making the Tasks folder', e));
   }, []);
   const { data: notes } = useNotesQuery('task-notes', (db) => listTaskNotes(db));
 
-  const rows = useMemo(() => {
-    const today = todayYmd(new Date(now));
+  const { rows, undated } = useMemo(() => {
+    const date = new Date(now);
+    const today = todayYmd(date);
     const out: Record<Bucket, Row[]> = { overdue: [], today: [], tomorrow: [], week: [], month: [] };
-    for (const e of taskEntries(items, new Date(now))) {
-      if (e.group === 'done' || !e.day) continue;
-      const b = bucketOf(e.day, today);
-      if (b) out[b].push({ key: e.key, kind: 'task', entry: e, day: e.day, minutes: e.item.time });
+    const put = (day: string | null, r: Row) => {
+      const b = day ? bucketOf(day, today) : null;
+      if (b) out[b].push(r);
+    };
+    for (const e of taskEntries(items, date)) {
+      if (e.group !== 'done' && e.day) put(e.day, { key: e.key, kind: 'line', entry: e, day: e.day, minutes: e.item.time });
     }
     // A reminder about a note puts the note on its day.
-    for (const e of listEntries(items.filter((i) => i.noteId && i.enabled), new Date(now))) {
+    for (const e of listEntries(items.filter((i) => i.noteId && i.enabled), date)) {
       const day = e.group === 'notdone' ? e.overdue : (e.next?.occurrence ?? null);
-      const b = day ? bucketOf(day, today) : null;
-      if (b && day) out[b].push({ key: `note:${e.item.id}`, kind: 'note', item: e.item, day, minutes: e.item.time });
+      if (day) put(day, { key: `note:${e.item.id}`, kind: 'note', item: e.item, day, minutes: e.item.time });
     }
-    for (const b of Object.keys(out) as Bucket[]) out[b].sort((x, y) => (x.day === y.day ? x.minutes - y.minutes : x.day < y.day ? -1 : 1));
-    return out;
-  }, [items, now]);
+    // Your tasks: a time (its alarm or reminder) puts it at that time; else on its day, or with no day.
+    const none: QuickTask[] = [];
+    for (const t of quick) {
+      if (t.done) continue;
+      const item = items.find((i) => i.taskId === t.id && i.enabled) ?? null;
+      const entry = item ? listEntries([item], date)[0] : null;
+      const at = entry ? (entry.group === 'notdone' ? entry.overdue : (entry.next?.occurrence ?? null)) : null;
+      if (item && at) put(at, { key: `q:${t.id}`, kind: 'quick', task: t, item, day: at, minutes: item.time });
+      else if (t.day) put(t.day, { key: `q:${t.id}`, kind: 'quick', task: t, item: null, day: t.day, minutes: null });
+      else none.push(t);
+    }
+    for (const b of Object.keys(out) as Bucket[]) out[b].sort(byTime);
+    return { rows: out, undated: none.sort(byOrder) };
+  }, [items, quick, now]);
 
-  const toggle = (e: TaskEntry) => {
+  const toggleLine = (e: TaskEntry) => {
     tick();
     toggleTask(e.item.id, e.line.id, e.occurrence);
     const updated = useStore.getState().items.find((i) => i.id === e.item.id);
     if (updated) updateShownTasks(updated);
   };
 
+  /** Ticks one of your tasks; one with a time also marks its alarm or reminder done for that day. */
+  const tickQuick = (task: QuickTask, item: Item | null, day: string | null) => {
+    tick();
+    const st = useStore.getState();
+    st.setQuickTaskDone(task.id, true);
+    if (item && day) st.setDone(item.id, day, true);
+    showToast(
+      `Done · ${task.text}`,
+      () => {
+        const back = useStore.getState();
+        back.setQuickTaskDone(task.id, false);
+        if (item && day) back.setDone(item.id, day, false);
+      },
+      'check'
+    );
+  };
+
   const tickNote = (n: TaskNote, index: number, text: string) => {
     tick();
     changeNotes((db) => tickNoteTask(db, n.id, index, true))
       .then(() =>
-        showToast(`Done · ${text}`, () => {
-          changeNotes((db) => tickNoteTask(db, n.id, index, false)).catch((e) => logProblem('Unticking a task', e));
-        }, 'check')
+        showToast(
+          `Done · ${text}`,
+          () => {
+            changeNotes((db) => tickNoteTask(db, n.id, index, false)).catch((e) => logProblem('Unticking a task', e));
+          },
+          'check'
+        )
       )
       .catch((e) => logProblem('Ticking a task in a note', e));
   };
@@ -127,25 +171,51 @@ export function TasksPage() {
   };
 
   const today = todayYmd(new Date(now));
-  const when = (r: Row) => (r.day === today || r.day === addDays(today, 1) ? fmtTime(r.minutes) : `${fmtDate(r.day)} · ${fmtTime(r.minutes)}`);
-  const laterCount = LATER.reduce((n, b) => n + rows[b].length, 0);
-  const nothing = OPEN.every((b) => rows[b].length === 0) && laterCount === 0;
+  const when = (day: string | null, minutes: number) =>
+    !day || day === today || day === addDays(today, 1) ? fmtTime(minutes) : `${fmtDate(day)} · ${fmtTime(minutes)}`;
 
-  const section = (b: Bucket) =>
-    rows[b].length ? (
+  const quickRow = (t: QuickTask, item: Item | null, day: string | null) => (
+    <View style={s.row}>
+      <Checkbox checked={false} onPress={() => tickQuick(t, item, day)} size={22} round accent={item ? accentFor(item.kind) : undefined} />
+      <Pressable style={s.rowText} onPress={() => setComposer({ editing: t })} accessibilityRole="button" accessibilityHint="Change or delete it. Hold to drag">
+        <T v="body" numberOfLines={3}>
+          {t.text}
+        </T>
+        {item ? <Label kind={item.kind} text={when(day, item.time)} /> : null}
+      </Pressable>
+    </View>
+  );
+
+  /** Tasks of yours with no time, in your order: hold one and drag it. */
+  const dragged = (list: QuickTask[]) =>
+    list.length ? (
+      <DragList
+        items={list}
+        keyOf={(t) => t.id}
+        render={(t) => quickRow(t, null, t.day)}
+        onMove={(from, to) => useStore.getState().orderQuickTasks(moved(list, from, to).map((t) => t.id))}
+      />
+    ) : null;
+
+  const section = (b: Bucket) => {
+    const list = rows[b];
+    if (!list.length) return null;
+    const timed = list.filter((r) => r.minutes !== null);
+    const untimed = list.flatMap((r) => (r.kind === 'quick' && r.minutes === null ? [r.task] : []));
+    return (
       <View key={b}>
         <View style={s.secHead}>
           <T v="footMedium" c={b === 'overdue' ? color.red : color.ink2}>
             {TITLES[b]}
           </T>
           <T v="cap" c={b === 'overdue' ? color.red : color.ink3} tabular>
-            {rows[b].length}
+            {list.length}
           </T>
         </View>
-        {rows[b].map((r) =>
-          r.kind === 'task' ? (
+        {timed.map((r) =>
+          r.kind === 'line' ? (
             <View key={r.key} style={s.row}>
-              <Checkbox checked={false} onPress={() => toggle(r.entry)} size={22} round accent={accentFor(r.entry.item.kind)} />
+              <Checkbox checked={false} onPress={() => toggleLine(r.entry)} size={22} round accent={accentFor(r.entry.item.kind)} />
               <Pressable
                 style={s.rowText}
                 onPress={() => router.push({ pathname: '/edit', params: { id: r.entry.item.id } })}
@@ -154,10 +224,10 @@ export function TasksPage() {
                 <T v="body" numberOfLines={2}>
                   {r.entry.line.text}
                 </T>
-                <Label kind={r.entry.item.kind} text={`${titleOf(r.entry.item)} · ${when(r)}`} />
+                <Label kind={r.entry.item.kind} text={`${titleOf(r.entry.item)} · ${when(r.day, r.minutes)}`} />
               </Pressable>
             </View>
-          ) : (
+          ) : r.kind === 'note' ? (
             <Pressable
               key={r.key}
               style={s.row}
@@ -170,16 +240,26 @@ export function TasksPage() {
                 <T v="body" numberOfLines={2}>
                   {titleOf(r.item)}
                 </T>
-                <Label kind="note" text={`Note · ${when(r)}`} />
+                <Label kind="note" text={`Note · ${when(r.day, r.minutes)}`} />
               </View>
             </Pressable>
+          ) : (
+            <View key={r.key}>{quickRow(r.task, r.item, r.day)}</View>
           )
         )}
+        {LATER.includes(b)
+          ? untimed
+              .sort((x, y) => ((x.day ?? '') === (y.day ?? '') ? x.order - y.order : (x.day ?? '') < (y.day ?? '') ? -1 : 1))
+              .map((t) => <View key={t.id}>{quickRow(t, null, t.day)}</View>)
+          : dragged(untimed.sort(byOrder))}
       </View>
-    ) : null;
+    );
+  };
 
   const list = notes ?? [];
   const columns: TaskNote[][] = [list.filter((_, i) => i % 2 === 0), list.filter((_, i) => i % 2 === 1)];
+  const laterCount = LATER.reduce((n, b) => n + rows[b].length, 0);
+  const nothing = OPEN.every((b) => rows[b].length === 0) && laterCount === 0 && undated.length === 0;
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
@@ -199,13 +279,14 @@ export function TasksPage() {
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + BAR_HEIGHT + 96 }}>
         <View style={s.main}>
           {nothing ? (
-            <T v="foot" c={color.ink2}>
-              Nothing due. Checklists in your alarms and reminders, and notes with a reminder, show here by day.
+            <T v="foot" c={color.ink2} style={s.empty}>
+              Nothing due. Add a task below; checklists in your alarms and reminders, and notes with a reminder, show here by day.
             </T>
           ) : null}
           {OPEN.map(section)}
+          {undated.length ? <View style={[s.undated, OPEN.some((b) => rows[b].length) && s.rule]}>{dragged(undated)}</View> : null}
           {laterCount ? (
-            <Pressable onPress={() => setLater((v) => !v)} style={s.fold} accessibilityRole="button" accessibilityState={{ expanded: later }}>
+            <Pressable onPress={() => setLater((v) => !v)} style={[s.fold, s.rule]} accessibilityRole="button" accessibilityState={{ expanded: later }}>
               <T v="foot" c={color.ink2} style={s.flex}>
                 {LATER.filter((b) => rows[b].length)
                   .map((b) => `${TITLES[b]} · ${rows[b].length}`)
@@ -265,11 +346,11 @@ export function TasksPage() {
           </View>
         ) : notes ? (
           <T v="foot" c={color.ink2} style={s.hint}>
-            Tap “Show in Tasks” above a checklist in any note to see it here, or write a quick note below: it goes to the Tasks folder.
+            Tap “Show in Tasks” above a checklist in any note to see it here, or start a task note with the note button below.
           </T>
         ) : null}
       </ScrollView>
-      <QuickPill bottom={insets.bottom + BAR_HEIGHT + 12} folderId={TASKS_ID} from="Tasks" />
+      <TaskBar bottom={insets.bottom + BAR_HEIGHT + 12} onAdd={() => setComposer({ editing: null })} />
       <AddButton
         bottom={insets.bottom + BAR_HEIGHT + 16}
         onPick={(choice) => {
@@ -277,6 +358,7 @@ export function TasksPage() {
           else router.push({ pathname: '/note', params: { from: 'Tasks', folder: TASKS_ID, ...newNoteParams(choice) } });
         }}
       />
+      <TaskComposer visible={!!composer} editing={composer?.editing ?? null} onClose={() => setComposer(null)} />
     </View>
   );
 }
@@ -297,13 +379,16 @@ const s = StyleSheet.create({
     borderColor: color.line,
     backgroundColor: color.bg,
   },
+  empty: { paddingTop: 10 },
   secHead: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 12, paddingBottom: 2 },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 8 },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 8, backgroundColor: color.bg },
   rowText: { flex: 1, gap: 4, alignItems: 'flex-start' },
   noteIcon: { width: 22, alignItems: 'center', paddingTop: 1 },
   label: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, height: 20, borderRadius: 6, maxWidth: '100%' },
   labelText: { flexShrink: 1 },
-  fold: { flexDirection: 'row', alignItems: 'center', marginTop: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line },
+  undated: { paddingTop: 6 },
+  rule: { marginTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line },
+  fold: { flexDirection: 'row', alignItems: 'center', paddingTop: 10 },
   grid: { flexDirection: 'row', gap: 10, paddingHorizontal: 12, marginTop: 14 },
   col: { flex: 1, gap: 10 },
   card: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: color.line, backgroundColor: color.bg, padding: 12, gap: 6 },

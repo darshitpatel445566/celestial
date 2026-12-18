@@ -69,6 +69,19 @@ export type SoundPrefs = {
 /** 0 = empty battery … 3 = full; null = not set */
 export type Energy = 0 | 1 | 2 | 3 | null;
 
+/** A single-line task from the Tasks page. Its time, if any, is an alarm or reminder made from it (`Item.taskId`). */
+export type QuickTask = {
+  id: string;
+  text: string;
+  /** The day it's for, "yyyy-mm-dd"; null: no day */
+  day: string | null;
+  done: boolean;
+  doneAt: number | null;
+  createdAt: number;
+  /** Your own order among the tasks of the same day (dragging) */
+  order: number;
+};
+
 export type Item = {
   id: string;
   kind: Kind;
@@ -110,6 +123,8 @@ export type Item = {
   skip?: string[];
   /** Made from a note's blue + ("Reminder about this note"): that note's id */
   noteId?: string;
+  /** Made from a single-line task on the Tasks page (its time): that task's id */
+  taskId?: string;
   createdAt: number;
   updatedAt: number;
 };
