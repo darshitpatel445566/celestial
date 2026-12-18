@@ -27,8 +27,11 @@ Built (branch `wip/update-38`, then main):
 18 Dec 16:03 ref received: mklgzamwxwlskxfjyxnf. PROJECT_REF set (644da6c; deploy run 50277180244
 skipped: secret CELESTIAL_KEY missing — SUPABASE_ACCESS_TOKEN is there). CONNECTOR_URL shipped as a
 quick update (run 50277427439 ✓). index.ts now uses SUPABASE_SECRET_KEYS.default, else service_role.
-Waiting for him to add CELESTIAL_KEY and say done → re-run connector.yml (dispatch, or a no-op push
-to connector.yml), check it, then send the Claude connector steps.
+16:11 he added CELESTIAL_KEY. Deploy fixes: CLI from npm (setup-cli "latest" hit GitHub's rate
+limit), `--yes` (CLI won't prompt in CI), `--remote=<ref>` (with =). Run 50278778175 ✓: secret set,
+function deployed, check passed (401 without key, /latest with key, tools/list has push_page).
+CONNECTOR LIVE: https://mklgzamwxwlskxfjyxnf.supabase.co/functions/v1/celestial/mcp
+Sent him the last steps (Claude custom connector + header, Celestial key, a test push). Waiting for his result.
 Secrets explained to him 18 Dec 15:50: SUPABASE_ACCESS_TOKEN = Supabase → Account → Access Tokens
 (scoped by default now: celestial project only, Edge Functions + Edge function secrets, Read and write);
 CELESTIAL_KEY = a password he makes (40 letters/numbers), kept in his password manager.
