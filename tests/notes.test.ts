@@ -61,6 +61,9 @@ import {
   setWebHighlightNote,
   ensureTemplates,
   listTemplates,
+  backlinksOf,
+  noteLinkInfo,
+  setSectionId,
   recentNotes,
   TEMPLATES_ID,
   trashNotes,
@@ -765,6 +768,50 @@ async function main() {
     await importAll(other, backup);
     assert.equal((await listFolders(other)).filter((f) => f.id === TEMPLATES_ID).length, 1);
     assert.ok((await listTemplates(other)).some((t) => t.id === 't5'));
+  });
+
+  await test('links between notes: names, parts, deleted notes, Linked from, part ids', async () => {
+    const db = nodeDb();
+    await migrate(db, NOW);
+    await ensureTemplates(db, NOW);
+    const chip = (id: string, words: string, sec?: string) =>
+      `<span class="nl" data-note-link="${id}"${sec ? ` data-section="${sec}"` : ''}>${words}</span>`;
+    const note = (id: string, folderId: string, title: string, html: string, text: string, at: number) =>
+      createNote(db, { id, folderId, font: 'sans', title, html, text, checks: 0, checked: 0 }, at);
+    await note('r', INBOX_ID, 'Rates', '<h2 data-sid="sD">Diesel</h2><p>92</p><h2>Rice</h2><p>40</p>', 'Diesel\n92\nRice\n40', NOW);
+    await note('m', INBOX_ID, 'Meeting', `<p>Ramesh sends ${chip('r', 'Rates › Diesel', 'sD')} by Friday</p>`, 'Ramesh sends Rates › Diesel by Friday', NOW + 1);
+    await note('o', INBOX_ID, '', `<p>see ${chip('r', 'Rates')}</p>`, 'see Rates', NOW + 2);
+    await note('t', TEMPLATES_ID, 'Order', `<p>Check ${chip('r', 'Rates')}</p>`, 'Check Rates', NOW + 3);
+    // What the chips show: the name now, the parts with link ids, and whether the note is there.
+    assert.deepEqual(await noteLinkInfo(db, ['r', 'gone']), [
+      { id: 'r', title: 'Rates', sections: { sD: 'Diesel' }, state: 'ok' },
+      { id: 'gone', title: '', sections: {}, state: 'gone' },
+    ]);
+    assert.deepEqual(await noteLinkInfo(db, []), []);
+    // Linked from: latest edited first, templates left out, each with the line its link is in.
+    assert.deepEqual(await backlinksOf(db, 'r'), [
+      { id: 'o', title: 'see Rates', line: 'see Rates' },
+      { id: 'm', title: 'Meeting', line: 'Ramesh sends Rates › Diesel by Friday' },
+    ]);
+    assert.deepEqual(await backlinksOf(db, 'm'), []);
+    await trashNotes(db, ['o'], NOW + 10);
+    assert.deepEqual((await backlinksOf(db, 'r')).map((b) => b.id), ['m']);
+    assert.equal((await noteLinkInfo(db, ['o']))[0].state, 'deleted');
+    // A part linked for the first time gets a link id in its heading, not counted as an edit.
+    const before = await getNote(db, 'r');
+    assert.equal(await setSectionId(db, 'r', 1, 'sR'), 'sR');
+    assert.equal(await setSectionId(db, 'r', 1, 'sX'), 'sR', 'kept');
+    assert.equal(await setSectionId(db, 'r', 0, 'sY'), 'sD', 'had one');
+    const after = await getNote(db, 'r');
+    assert.equal(after?.html, '<h2 data-sid="sD">Diesel</h2><p>92</p><h2 data-sid="sR">Rice</h2><p>40</p>');
+    assert.equal(after?.updatedAt, before?.updatedAt);
+    // The page giving headings their ids on opening is saved, quietly (no move to the top).
+    await note('h', INBOX_ID, 'H', '<h2>One</h2><p>x</p>', 'One\nx', NOW + 4);
+    const withIds = { title: 'H', html: '<h2 data-sid="s1">One</h2><p>x</p>', text: 'One\nx', checks: 0, checked: 0 };
+    assert.equal(await saveNote(db, 'h', withIds, NOW + 50), false);
+    const h = await getNote(db, 'h');
+    assert.equal(h?.html, withIds.html);
+    assert.equal(h?.updatedAt, NOW + 4);
   });
 
   await test('links: typed web addresses become usable, other words are refused', async () => {

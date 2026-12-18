@@ -1,7 +1,20 @@
 // Run: npx tsx tests/templates.test.ts
 import assert from 'node:assert/strict';
 
-import { fillPart, fillTemplate, fillWords, forNewNote, STARTERS, templateName, templateParts, topBlocks } from '../src/notes/templates';
+import {
+  fillPart,
+  fillTemplate,
+  fillWords,
+  forNewNote,
+  matchTemplates,
+  mostUsedParts,
+  partKey,
+  STARTERS,
+  templateName,
+  templateParts,
+  topBlocks,
+  topBlockSpans,
+} from '../src/notes/templates';
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -94,6 +107,70 @@ test('a template filled for a new note, and a part filled for the cursor', () =>
   assert.equal(fillPart(book.html, -1, WHEN).includes('Started: 15 December 2026'), true);
   assert.equal(fillPart(book.html, 1, WHEN), '<h2>Quotes</h2><p></p>');
   assert.equal(fillPart(book.html, 9, WHEN), '');
+});
+
+test('block spans point at each top-level block in the HTML', () => {
+  const html = '<p>a</p><h2 data-sid="s1">B</h2><hr><ul><li><p>c</p></li></ul>';
+  const spans = topBlockSpans(html);
+  assert.deepEqual(
+    spans.map(({ start, end }) => html.slice(start, end)),
+    ['<p>a</p>', '<h2 data-sid="s1">B</h2>', '<hr>', '<ul><li><p>c</p></li></ul>']
+  );
+});
+
+test("a new note from a template doesn't keep the template's part link ids", () => {
+  const html = forNewNote('<h2 data-sid="sAbc">Agenda</h2><p>x</p><h3 data-sid="sDef" data-collapsed="true">Sub</h3>');
+  assert.ok(!html.includes('data-sid'), html);
+  assert.ok(html.includes('<h2>Agenda</h2>'), html);
+});
+
+const T1 = { id: 'tm', title: 'Meeting – {date}', text: '', html: '<h2>Agenda</h2><p></p><h2>Decisions</h2><p></p><h3>Owners</h3><p></p>' };
+const T2 = { id: 'tc', title: 'Call – {date}', text: '', html: '<p>With: </p><h2>Rates and quantities</h2><p></p><h2>Decisions</h2><p></p>' };
+
+test('searching templates: by template name (all parts) or by part name (just those)', () => {
+  const all = matchTemplates([T1, T2], '');
+  assert.deepEqual(
+    all.map((m) => [m.t.id, m.parts.map((p) => p.index)]),
+    [
+      ['tm', [0, 1, 2]],
+      ['tc', [0, 1]],
+    ]
+  );
+  assert.deepEqual(
+    matchTemplates([T1, T2], 'call').map((m) => [m.t.id, m.parts.length]),
+    [['tc', 2]]
+  );
+  assert.deepEqual(
+    matchTemplates([T1, T2], ' DECI ').map((m) => [m.t.id, m.parts.map((p) => [p.index, p.part.title])]),
+    [
+      ['tm', [[1, 'Decisions']]],
+      ['tc', [[1, 'Decisions']]],
+    ]
+  );
+  assert.deepEqual(matchTemplates([T1, T2], 'rates').map((m) => m.parts.map((p) => p.part.title)), [['Rates and quantities']]);
+  assert.deepEqual(matchTemplates([T1, T2], 'zzz'), []);
+});
+
+test('most used parts: by count, then the one used last; whole templates too; gone parts left out', () => {
+  const use = {
+    [partKey('tm', 'Decisions')]: { n: 3, at: 10 },
+    [partKey('tc', 'Rates and quantities')]: { n: 3, at: 20 },
+    [partKey('tm', '')]: { n: 1, at: 30 },
+    [partKey('tc', 'Old part')]: { n: 9, at: 40 },
+    [partKey('tm', 'Owners')]: { n: 1, at: 5 },
+    [partKey('zz', 'Agenda')]: { n: 9, at: 50 },
+  };
+  assert.deepEqual(
+    mostUsedParts([T1, T2], use).map((u) => [u.t.id, u.index, u.title]),
+    [
+      ['tc', 0, 'Rates and quantities'],
+      ['tm', 1, 'Decisions'],
+      ['tm', -1, ''],
+      ['tm', 2, 'Owners'],
+    ]
+  );
+  assert.equal(mostUsedParts([T1, T2], use, 2).length, 2);
+  assert.deepEqual(mostUsedParts([T1, T2], {}), []);
 });
 
 console.log(`templates: ${passed} passed`);
