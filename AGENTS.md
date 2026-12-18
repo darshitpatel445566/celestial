@@ -55,8 +55,11 @@ Docs: https://docs.expo.dev/eas/index.md
 Notes are edited in a web page inside a WebView (TenTap + TipTap). Its source is `editor-web/`
 (own package.json, not part of the app's dependencies); the built page is committed as
 `src/notes/editor/editorHtml.js`. After changing `editor-web/src` or the shared
-`src/notes/editor/protocol.ts`, run `npm --prefix editor-web install` (once) and
-`npm --prefix editor-web run build`, and type-check it with `npx tsc -p editor-web`.
+`src/notes/editor/protocol.ts`, run `npm --prefix editor-web ci --legacy-peer-deps` (once) and
+`npm --prefix editor-web run build`, and type-check it with `npx tsc -p editor-web`. The page must
+build against the app's own TipTap and ProseMirror: a plain `npm install` there adds its own copies
+(newer prosemirror-view) and the page then differs from what shipped. Check: building `main`'s page
+gives a byte-identical `editorHtml.js`.
 
 The editor's web views get `menuItems={QUIET_MENU}` on Android: our patched react-native-webview
 (`patches/`, applied by `patch-package` on every install) then shows no Android text bar and calls
