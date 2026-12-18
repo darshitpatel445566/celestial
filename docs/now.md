@@ -3,7 +3,8 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
-## 18 Dec ~13:00: Update 36 built and tested on `wip/update-36`, merged into main to ship
+## 18 Dec ~12:50: Update 36 published (488a67f, run 50247072341: Check code ✓, quick update ✓, APK skipped)
+Runtime f00ac6391f15 (build 30), update group 948d55cb-19b9-4f72-a7f1-7bebbafb7dce. Test list sent; waiting for his check.
 What it holds: next-build.md "His check of Update 35 + linking". Checks: tsc (app, editor-web),
 eslint src, unit tests all pass (links 5, templates 10, notes 32, backup 14, …), page tests
 `tests/page/test36.py` 75/75, `expo export --platform android` OK. Editor page builds identical to
