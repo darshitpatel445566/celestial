@@ -28,19 +28,30 @@ import { T } from '../ui/Text';
 import { accentFor, color, font, SIDE } from '../ui/theme';
 import { TaskBar, TaskComposer } from './TaskBar';
 
-type Bucket = 'overdue' | 'today' | 'tomorrow' | 'week' | 'month';
-const TITLES: Record<Bucket, string> = { overdue: 'Overdue', today: 'Today', tomorrow: 'Tomorrow', week: 'This week', month: 'This month' };
+type Bucket = 'overdue' | 'today' | 'tomorrow' | 'week' | 'month' | 'later';
+const TITLES: Record<Bucket, string> = {
+  overdue: 'Overdue',
+  today: 'Today',
+  tomorrow: 'Tomorrow',
+  week: 'This week',
+  month: 'This month',
+  later: 'Later',
+};
+/** Shown whole */
 const OPEN: Bucket[] = ['overdue', 'today', 'tomorrow'];
-const LATER: Bucket[] = ['week', 'month'];
+/** This week: its first few, then More */
+const WEEK_SHOWN = 4;
+/** Folded until you open them */
+const FOLDED: Bucket[] = ['month', 'later'];
 
-/** Which part of the main list a day goes in; past a month it waits until it gets close. */
-function bucketOf(day: string, today: string): Bucket | null {
+/** Which part of the main list a day goes in. */
+function bucketOf(day: string, today: string): Bucket {
   if (day < today) return 'overdue';
   if (day === today) return 'today';
   if (day === addDays(today, 1)) return 'tomorrow';
   if (day <= addDays(today, 7)) return 'week';
   if (day <= addDays(today, 31)) return 'month';
-  return null;
+  return 'later';
 }
 
 /** A row of the main list. `minutes` null: a task of yours with no time (you order those by dragging). */
@@ -84,7 +95,7 @@ export function TasksPage() {
   const toggleTask = useStore((st) => st.toggleTask);
   const showToast = useUi((st) => st.showToast);
   const [now, setNow] = useState(() => Date.now());
-  const [later, setLater] = useState(false);
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
   const [composer, setComposer] = useState<{ editing: QuickTask | null } | null>(null);
   const [card, setCard] = useState<TaskNote | null>(null);
   useRefreshOnFocus();
@@ -104,7 +115,7 @@ export function TasksPage() {
   const { rows, undated } = useMemo(() => {
     const date = new Date(now);
     const today = todayYmd(date);
-    const out: Record<Bucket, Row[]> = { overdue: [], today: [], tomorrow: [], week: [], month: [] };
+    const out: Record<Bucket, Row[]> = { overdue: [], today: [], tomorrow: [], week: [], month: [], later: [] };
     const put = (day: string | null, r: Row) => {
       const b = day ? bucketOf(day, today) : null;
       if (b) out[b].push(r);
@@ -185,14 +196,20 @@ export function TasksPage() {
   const when = (day: string | null, minutes: number) =>
     !day || day === today || day === addDays(today, 1) ? fmtTime(minutes) : `${fmtDate(day)} · ${fmtTime(minutes)}`;
 
-  const quickRow = (t: QuickTask, item: Item | null, day: string | null) => (
+  const quickRow = (t: QuickTask, item: Item | null, day: string | null, showDay = false) => (
     <View style={s.row}>
       <Checkbox checked={false} onPress={() => tickQuick(t, item, day)} size={22} round accent={item ? accentFor(item.kind) : undefined} />
       <Pressable style={s.rowText} onPress={() => setComposer({ editing: t })} accessibilityRole="button" accessibilityHint="Change or delete it. Hold to drag">
         <T v="body" numberOfLines={3}>
           {t.text}
         </T>
-        {item ? <Label kind={item.kind} text={when(day, item.time)} /> : null}
+        {item ? (
+          <Label kind={item.kind} text={when(day, item.time)} />
+        ) : showDay && day ? (
+          <T v="cap" c={color.ink2}>
+            {fmtDate(day)}
+          </T>
+        ) : null}
       </Pressable>
     </View>
   );
@@ -208,66 +225,108 @@ export function TasksPage() {
       />
     ) : null;
 
+  const rowOf = (r: Row) =>
+    r.kind === 'line' ? (
+      <View key={r.key} style={s.row}>
+        <Checkbox checked={false} onPress={() => toggleLine(r.entry)} size={22} round accent={accentFor(r.entry.item.kind)} />
+        <Pressable
+          style={s.rowText}
+          onPress={() => router.push({ pathname: '/edit', params: { id: r.entry.item.id } })}
+          accessibilityRole="button"
+          accessibilityHint={`Opens the ${r.entry.item.kind}`}>
+          <T v="body" numberOfLines={2}>
+            {r.entry.line.text}
+          </T>
+          <Label kind={r.entry.item.kind} text={`${titleOf(r.entry.item)} · ${when(r.day, r.minutes)}`} />
+        </Pressable>
+      </View>
+    ) : r.kind === 'note' ? (
+      <Pressable
+        key={r.key}
+        style={s.row}
+        onPress={() => r.item.noteId && router.push({ pathname: '/note', params: { id: r.item.noteId, from: 'Tasks' } })}
+        accessibilityRole="button">
+        <View style={s.noteIcon}>
+          <Icon name="note-text-outline" size={20} c={color.ink2} />
+        </View>
+        <View style={s.rowText}>
+          <T v="body" numberOfLines={2}>
+            {titleOf(r.item)}
+          </T>
+          <Label kind="note" text={`Note · ${when(r.day, r.minutes)}`} />
+        </View>
+      </Pressable>
+    ) : (
+      <View key={r.key}>{quickRow(r.task, r.item, r.day, true)}</View>
+    );
+
   const section = (b: Bucket) => {
     const list = rows[b];
     if (!list.length) return null;
-    const timed = list.filter((r) => r.minutes !== null);
-    const untimed = list.flatMap((r) => (r.kind === 'quick' && r.minutes === null ? [r.task] : []));
+    const folded = FOLDED.includes(b);
+    const open = folded ? !!opened[b] : true;
+    const head = (
+      <View style={s.secHead}>
+        <T v="subMedium" c={b === 'overdue' ? color.red : color.ink} style={[s.bold, s.flex]}>
+          {TITLES[b]}
+        </T>
+        {folded ? <Icon name={open ? 'chevron-up' : 'chevron-down'} size={22} c={color.ink2} /> : null}
+      </View>
+    );
+    let body: React.ReactNode;
+    if (!open) body = null;
+    else if (OPEN.includes(b)) {
+      // The day's timed things at their times, then your tasks with no time in your order (hold to drag).
+      const timed = list.filter((r) => r.minutes !== null);
+      const untimed = list.flatMap((r) => (r.kind === 'quick' && r.minutes === null ? [r.task] : []));
+      body = (
+        <>
+          {timed.map(rowOf)}
+          {dragged(untimed.sort(byOrder))}
+        </>
+      );
+    } else {
+      // Day by day (each row says its day); This week shows its first few, then More.
+      const byDay = list.slice().sort((x, y) => {
+        const dx = x.day ?? '';
+        const dy = y.day ?? '';
+        if (dx !== dy) return dx < dy ? -1 : 1;
+        if (x.minutes !== null && y.minutes !== null) return x.minutes - y.minutes;
+        if (x.minutes !== null || y.minutes !== null) return x.minutes !== null ? -1 : 1;
+        return (x.kind === 'quick' ? x.task.order : 0) - (y.kind === 'quick' ? y.task.order : 0);
+      });
+      const all = b !== 'week' || opened.week || byDay.length <= WEEK_SHOWN;
+      body = (
+        <>
+          {(all ? byDay : byDay.slice(0, WEEK_SHOWN)).map(rowOf)}
+          {b === 'week' && byDay.length > WEEK_SHOWN ? (
+            <Pressable onPress={() => setOpened((o) => ({ ...o, week: !o.week }))} style={s.more} accessibilityRole="button">
+              <T v="footMedium" c={color.ink2}>
+                {opened.week ? 'Less' : 'More'}
+              </T>
+              <Icon name={opened.week ? 'chevron-up' : 'chevron-down'} size={18} c={color.ink2} />
+            </Pressable>
+          ) : null}
+        </>
+      );
+    }
     return (
       <View key={b}>
-        <View style={s.secHead}>
-          <T v="subMedium" c={b === 'overdue' ? color.red : color.ink} style={s.bold}>
-            {TITLES[b]}
-          </T>
-        </View>
-        {timed.map((r) =>
-          r.kind === 'line' ? (
-            <View key={r.key} style={s.row}>
-              <Checkbox checked={false} onPress={() => toggleLine(r.entry)} size={22} round accent={accentFor(r.entry.item.kind)} />
-              <Pressable
-                style={s.rowText}
-                onPress={() => router.push({ pathname: '/edit', params: { id: r.entry.item.id } })}
-                accessibilityRole="button"
-                accessibilityHint={`Opens the ${r.entry.item.kind}`}>
-                <T v="body" numberOfLines={2}>
-                  {r.entry.line.text}
-                </T>
-                <Label kind={r.entry.item.kind} text={`${titleOf(r.entry.item)} · ${when(r.day, r.minutes)}`} />
-              </Pressable>
-            </View>
-          ) : r.kind === 'note' ? (
-            <Pressable
-              key={r.key}
-              style={s.row}
-              onPress={() => r.item.noteId && router.push({ pathname: '/note', params: { id: r.item.noteId, from: 'Tasks' } })}
-              accessibilityRole="button">
-              <View style={s.noteIcon}>
-                <Icon name="note-text-outline" size={20} c={color.ink2} />
-              </View>
-              <View style={s.rowText}>
-                <T v="body" numberOfLines={2}>
-                  {titleOf(r.item)}
-                </T>
-                <Label kind="note" text={`Note · ${when(r.day, r.minutes)}`} />
-              </View>
-            </Pressable>
-          ) : (
-            <View key={r.key}>{quickRow(r.task, r.item, r.day)}</View>
-          )
+        {folded ? (
+          <Pressable onPress={() => setOpened((o) => ({ ...o, [b]: !o[b] }))} accessibilityRole="button" accessibilityState={{ expanded: open }}>
+            {head}
+          </Pressable>
+        ) : (
+          head
         )}
-        {LATER.includes(b)
-          ? untimed
-              .sort((x, y) => ((x.day ?? '') === (y.day ?? '') ? x.order - y.order : (x.day ?? '') < (y.day ?? '') ? -1 : 1))
-              .map((t) => <View key={t.id}>{quickRow(t, null, t.day)}</View>)
-          : dragged(untimed.sort(byOrder))}
+        {body}
       </View>
     );
   };
 
   const list = notes ?? [];
   const columns: TaskNote[][] = [list.filter((_, i) => i % 2 === 0), list.filter((_, i) => i % 2 === 1)];
-  const laterCount = LATER.reduce((n, b) => n + rows[b].length, 0);
-  const nothing = OPEN.every((b) => rows[b].length === 0) && laterCount === 0 && undated.length === 0;
+  const nothing = (Object.keys(rows) as Bucket[]).every((b) => rows[b].length === 0) && undated.length === 0;
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
@@ -293,17 +352,8 @@ export function TasksPage() {
           ) : null}
           {OPEN.map(section)}
           {undated.length ? <View style={[s.undated, OPEN.some((b) => rows[b].length) && s.rule]}>{dragged(undated)}</View> : null}
-          {laterCount ? (
-            <Pressable onPress={() => setLater((v) => !v)} style={[s.fold, s.rule]} accessibilityRole="button" accessibilityState={{ expanded: later }}>
-              <T v="foot" c={color.ink2} style={s.flex}>
-                {LATER.filter((b) => rows[b].length)
-                  .map((b) => TITLES[b])
-                  .join('   ')}
-              </T>
-              <Icon name={later ? 'chevron-up' : 'chevron-down'} size={22} c={color.ink2} />
-            </Pressable>
-          ) : null}
-          {later ? LATER.map(section) : null}
+          {section('week')}
+          {FOLDED.map(section)}
         </View>
 
         {list.length ? (
@@ -427,7 +477,7 @@ const s = StyleSheet.create({
   labelText: { flexShrink: 1 },
   undated: { paddingTop: 6 },
   rule: { marginTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line },
-  fold: { flexDirection: 'row', alignItems: 'center', paddingTop: 10 },
+  more: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 8 },
   grid: { flexDirection: 'row', gap: 10, paddingHorizontal: 12, marginTop: 14 },
   col: { flex: 1, gap: 10 },
   card: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: color.line, backgroundColor: color.bg, padding: 12, gap: 6 },

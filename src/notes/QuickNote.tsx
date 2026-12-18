@@ -28,7 +28,7 @@ import { handleSharedMessage } from './editor/shared';
 import { FolderSheet, NewFolderSheet, rememberFolder } from './FolderSheet';
 import { lastKeyboardHeight, useKeyboardOverlap } from './keyboard';
 import { folderPath, uuid } from './model';
-import { draftPreview, readDraft, useQuick, writeDraft } from './quick';
+import { draftPreview, readDraft, spaceOf, useQuick, writeDraft } from './quick';
 import {
   createFolder,
   createNote,
@@ -56,7 +56,7 @@ export function QuickPill({ bottom: base, folderId, from }: { bottom: number; fo
   const bottom = base + useReadingBarSpace();
   const warmUp = useQuick((s) => s.warmUp);
   const show = useQuick((s) => s.show);
-  const preview = useQuick((s) => s.preview);
+  const preview = useQuick((s) => s.previews[spaceOf(folderId)]);
   useEffect(() => {
     warmUp();
   }, [warmUp]);
@@ -102,7 +102,9 @@ function QuickCard() {
   const keyboardSoon = useQuick((s) => s.keyboardSoon);
   const showToast = useUi((s) => s.showToast);
   const folders = useNotesQuery('folders', listFolders).data;
-  const [draft] = useState(readDraft);
+  // This card's draft: Notes' or Tasks' (a card is made afresh when it changes).
+  const [space] = useState(() => useQuick.getState().space);
+  const [draft] = useState(() => readDraft(space));
   const [picked, setPicked] = useState(draft?.folder);
   const [panel, setPanel] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -146,11 +148,11 @@ function QuickCard() {
     live.current.content = c;
     const quick = useQuick.getState();
     if (isEmptyDraft(c)) {
-      writeDraft(null);
-      quick.setPreview('');
+      writeDraft(null, space);
+      quick.setPreview('', space);
     } else {
-      writeDraft({ ...c, font: live.current.font, folder: live.current.picked });
-      quick.setPreview(draftPreview(c));
+      writeDraft({ ...c, font: live.current.font, folder: live.current.picked }, space);
+      quick.setPreview(draftPreview(c), space);
     }
   };
 
@@ -269,7 +271,7 @@ function QuickCard() {
     editor.cel({ cmd: 'font', font: f });
     live.current.font = f;
     const c = live.current.content;
-    if (c && !isEmptyDraft(c)) writeDraft({ ...c, font: f, folder: live.current.picked });
+    if (c && !isEmptyDraft(c)) writeDraft({ ...c, font: f, folder: live.current.picked }, space);
   };
 
   const pick = (id: string) => {
@@ -277,7 +279,7 @@ function QuickCard() {
     setPicked(id);
     live.current.picked = id;
     const c = live.current.content;
-    if (c && !isEmptyDraft(c)) writeDraft({ ...c, font: live.current.font, folder: id });
+    if (c && !isEmptyDraft(c)) writeDraft({ ...c, font: live.current.font, folder: id }, space);
     editor.focus(null);
   };
 
@@ -326,9 +328,9 @@ function QuickCard() {
     }
     tick();
     rememberFolder(target);
-    writeDraft(null);
+    writeDraft(null, space);
     const quick = useQuick.getState();
-    quick.setPreview('');
+    quick.setPreview('', space);
     stopTyping();
     quick.hide();
     quick.reset();
@@ -336,8 +338,8 @@ function QuickCard() {
       `Saved in ${where}`,
       () => {
         changeNotes((db) => purgeNotes(db, [id])).catch((e) => logProblem('Undoing a quick note', e));
-        writeDraft({ ...c, font, folder: kept });
-        quick.setPreview(draftPreview(c));
+        writeDraft({ ...c, font, folder: kept }, space);
+        quick.setPreview(draftPreview(c), space);
         quick.reset();
       },
       'check'
@@ -364,8 +366,8 @@ function QuickCard() {
       return;
     }
     rememberFolder(target);
-    writeDraft(null);
-    quick.setPreview('');
+    writeDraft(null, space);
+    quick.setPreview('', space);
     quick.reset();
     router.push({ pathname: '/note', params: { id, from: placeName, focus: 'end' } });
   };

@@ -3,9 +3,14 @@ import { create } from 'zustand';
 
 import { appStorage } from '../lib/storage';
 import type { NoteContent, NoteFont } from './editor/protocol';
-import { INBOX_ID } from './sql';
+import { INBOX_ID, TASKS_ID } from './sql';
 
 const DRAFT_KEY = 'notes.quickDraft';
+
+/** The quick card keeps one unfinished draft for Notes and another for Tasks. */
+export type QuickSpace = 'notes' | 'tasks';
+export const spaceOf = (folder: string): QuickSpace => (folder === TASKS_ID ? 'tasks' : 'notes');
+const keyOf = (space: QuickSpace) => (space === 'tasks' ? `${DRAFT_KEY}.tasks` : DRAFT_KEY);
 
 /** An unsent quick note. It stays when the card closes, and when the app closes. */
 export type QuickDraft = NoteContent & {
@@ -14,9 +19,9 @@ export type QuickDraft = NoteContent & {
   folder?: string;
 };
 
-export function readDraft(): QuickDraft | null {
+export function readDraft(space: QuickSpace = 'notes'): QuickDraft | null {
   try {
-    const raw = appStorage.getItem(DRAFT_KEY);
+    const raw = appStorage.getItem(keyOf(space));
     if (typeof raw !== 'string') return null;
     const d = JSON.parse(raw) as Partial<QuickDraft>;
     if (typeof d.title !== 'string' || typeof d.html !== 'string') return null;
@@ -34,9 +39,9 @@ export function readDraft(): QuickDraft | null {
   }
 }
 
-export function writeDraft(draft: QuickDraft | null): void {
-  if (draft) appStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-  else appStorage.removeItem(DRAFT_KEY);
+export function writeDraft(draft: QuickDraft | null, space: QuickSpace = 'notes'): void {
+  if (draft) appStorage.setItem(keyOf(space), JSON.stringify(draft));
+  else appStorage.removeItem(keyOf(space));
 }
 
 /** What the pill shows for a draft: its title, else its first line. */
@@ -56,14 +61,16 @@ type Quick = {
   from: string;
   /** Opening raises the keyboard; until it is up, the card waits where the keyboard will end. */
   keyboardSoon: boolean;
-  /** The draft's first words, for the pill */
-  preview: string;
+  /** Whose draft the card holds now */
+  space: QuickSpace;
+  /** Each space's draft, its first words (for the pill) */
+  previews: Record<QuickSpace, string>;
   /** A new card (after Send, or when Undo brings a draft back) */
   session: number;
   warmUp: () => void;
   show: (folder: string, from: string) => void;
   hide: () => void;
-  setPreview: (preview: string) => void;
+  setPreview: (preview: string, space: QuickSpace) => void;
   reset: () => void;
 };
 
@@ -75,16 +82,26 @@ export const useQuick = create<Quick>()((set) => ({
   folder: INBOX_ID,
   from: 'Notes',
   keyboardSoon: false,
-  preview: '',
+  space: 'notes',
+  previews: { notes: '', tasks: '' },
   session: 0,
-  warmUp: () => set((s) => (s.warm ? s : { warm: true, preview: draftPreview(readDraft()) })),
+  warmUp: () =>
+    set((s) => (s.warm ? s : { warm: true, previews: { notes: draftPreview(readDraft('notes')), tasks: draftPreview(readDraft('tasks')) } })),
   show: (folder, from) => {
     if (soonTimer) clearTimeout(soonTimer);
     // If the keyboard hasn't come up by then, the card settles at the bottom.
     soonTimer = setTimeout(() => set({ keyboardSoon: false }), 900);
-    set({ warm: true, open: true, folder, from, keyboardSoon: true });
+    // From the other space: a fresh card, with that space's own draft.
+    set((s) => ({
+      warm: true,
+      open: true,
+      folder,
+      from,
+      keyboardSoon: true,
+      ...(spaceOf(folder) !== s.space ? { space: spaceOf(folder), session: s.session + 1 } : {}),
+    }));
   },
   hide: () => set({ open: false, keyboardSoon: false }),
-  setPreview: (preview) => set({ preview }),
+  setPreview: (preview, space) => set((s) => ({ previews: { ...s.previews, [space]: preview } })),
   reset: () => set((s) => ({ session: s.session + 1 })),
 }));

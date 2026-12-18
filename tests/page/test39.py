@@ -25,6 +25,9 @@ with sync_playwright() as p:
     pg.send({'cmd': 'tasksFlag', 'show': True, 'on': True})
     check(pg.js("() => document.querySelector('.tl-pill').textContent") == '✓ In Tasks', 'on: In Tasks')
     check(pg.js("() => document.querySelector('.tl-pill').classList.contains('tl-pill-on')"), 'on: yellow look')
+    check(pg.js("() => document.querySelectorAll('.tl-pill').length") == 1, 'on: one pill')
+    # under the title (and its folder chip), before the note's first line
+    check(pg.js("() => { const p = document.querySelector('.tl-pill-row'); const b = p && p.previousElementSibling; return !!b && (b.matches('h1') || (b.matches('.chip-row') && b.previousElementSibling.matches('h1'))); }"), 'on: right under the title')
     pg.clear()
     pg.send({'cmd': 'goTo', 'tasks': True})
     pg.pg.wait_for_timeout(300)
@@ -37,7 +40,10 @@ with sync_playwright() as p:
 
     pg = Page(p, 'words')
     pg.send({'cmd': 'tasksFlag', 'show': True, 'on': False})
-    check(pg.js("() => document.querySelectorAll('.tl-pill').length") == 0, 'no checklist: no pill')
+    check(pg.js("() => document.querySelectorAll('.tl-pill').length") == 0, 'no checklist, not on Tasks: no pill')
+    pg.send({'cmd': 'tasksFlag', 'show': True, 'on': True})
+    check(pg.js("() => document.querySelectorAll('.tl-pill').length") == 1, 'no checklist, on Tasks: In Tasks under the title')
+    pg.send({'cmd': 'tasksFlag', 'show': True, 'on': False})
     pg.clear()
     pg.send({'cmd': 'goTo', 'tasks': True})
     check(pg.msgs('cel-goto-missing') and pg.msgs('cel-goto-missing')[0].get('payload') == 'tasks', 'no checklist: missing tasks')

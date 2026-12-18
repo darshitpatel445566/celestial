@@ -40,7 +40,8 @@ function pill(on: boolean, post: (m: CelMessage) => void): HTMLElement {
 
 /**
  * A small "Show in Tasks" tap above each checklist: one tap puts the whole note on the Tasks page
- * (the app keeps that; it says so back with `tasksFlag`). Hidden until the app says to show it.
+ * (the app keeps that; it says so back with `tasksFlag`). Once it's on Tasks, one "✓ In Tasks" under
+ * the title instead, whatever the note holds. Hidden until the app says to show it.
  */
 export function tasksPillPlugin(post: (m: CelMessage) => void) {
   return new Plugin<Flag>({
@@ -54,11 +55,19 @@ export function tasksPillPlugin(post: (m: CelMessage) => void) {
         const flag = key.getState(state);
         if (!flag?.show) return null;
         const marks: Decoration[] = [];
-        state.doc.descendants((node, pos) => {
-          if (node.type.name !== 'taskList') return true;
+        const at = (pos: number) =>
           marks.push(Decoration.widget(pos, () => pill(flag.on, post), { side: -1, key: `tl-pill-${flag.on}`, ignoreSelection: true, stopEvent: () => true }));
-          return false;
-        });
+        if (flag.on) {
+          // On the Tasks page: said once, under the title, whatever the note holds.
+          const first = state.doc.firstChild;
+          at(first && first.type.name === 'noteTitle' ? first.nodeSize : 0);
+        } else {
+          state.doc.descendants((node, pos) => {
+            if (node.type.name !== 'taskList') return true;
+            at(pos);
+            return false;
+          });
+        }
         return DecorationSet.create(state.doc, marks);
       },
     },

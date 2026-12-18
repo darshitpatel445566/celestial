@@ -988,6 +988,13 @@ function NoteEditing({
             : { key: 'read', label: 'Read aloud', icon: 'volume-high' },
           { key: 'find', label: 'Find in note', icon: 'magnify' },
           { key: 'move', label: 'Move to folder', icon: 'folder-move-outline' },
+          ...(folderId === TEMPLATES_ID || folderId === TASKS_ID
+            ? []
+            : [
+                onTasks
+                  ? { key: 'tasks', label: 'Take off Tasks', icon: 'checkbox-blank-off-outline' as const }
+                  : { key: 'tasks', label: 'Show in Tasks', icon: 'checkbox-marked-outline' as const },
+              ]),
           { key: 'share', label: 'Share', icon: 'share-variant-outline' },
           ...(folderId === TEMPLATES_ID
             ? []
@@ -1004,6 +1011,7 @@ function NoteEditing({
             if (beingRead) stopReading();
             else editor.cel({ cmd: 'read', all: true });
           } else if (k === 'move') openMove();
+          else if (k === 'tasks') toggleTasks().catch((e) => logProblem('Showing a note on the Tasks page', e));
           else if (k === 'share') share();
           else if (k === 'template') void saveAsTemplate();
           else del();

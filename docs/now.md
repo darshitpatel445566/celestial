@@ -3,6 +3,19 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 18 Dec 19:40: Update 43 — his check of 42 (approved read-back, "More" with no number)
+Tasks page: buckets overdue/today/tomorrow (whole) · week (first 4 rows, then "More"/"Less") ·
+month + later (>31 days, new) folded, the heading itself is the toggle (chevron), no fold row. Week/
+month/later rows sorted day → time → order, each shows its day (quick task: fmtDate under the words;
+timed rows: the label). No-day tasks still after Tomorrow. Composer: after Enter, day/calendar/time
+reset. Quick card: one draft per space (quick.ts QuickSpace 'notes'|'tasks', keys notes.quickDraft and
+notes.quickDraft.tasks; show() from the other space → session+1 = fresh card with that draft; pill
+previews per space). Note page: on Tasks → one "✓ In Tasks" under the title (after the folder chip),
+whatever the note holds; not on Tasks → "Show in Tasks" above checklists; ⋯ menu Show in Tasks / Take
+off Tasks (not in Templates/Tasks folders). test39 22/22.
+Next: Update 44 = linking (round 2) — + → Link (note/alarm/reminder, live note card, alarm card with
+time), "Linked notes" in the alarm/reminder editor, a task links a note from its box; both sides show.
+
 ## 18 Dec 19:16: Update 42 — his design fixes (he confirmed my read-back + 7 colours and a wheel)
 Alarms: cards 4 px apart, time T title 25/30 semibold (was big 36 light), padding 9, gap 2, PartIcon 18
 (aim: ~6 cards a screen). Tasks: section headings subMedium + semibold, no counts (fold row: names

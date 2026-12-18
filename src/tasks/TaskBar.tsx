@@ -64,8 +64,13 @@ export function TaskComposer({ visible, editing, onClose }: { visible: boolean; 
       router.push({ pathname: '/edit', params: { kind, task: id, title: words, ...(day ? { date: day } : {}) } });
       return;
     }
-    // Editing: done. Adding: the box stays open for the next one.
+    // Editing: done. Adding: the box stays open for the next one, starting blank.
     if (editing) onClose();
+    else {
+      setDay(null);
+      setCalendar(false);
+      setTimeKind(false);
+    }
   };
 
   const remove = () => {
