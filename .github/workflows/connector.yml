@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # The Supabase project's ref (the word before .supabase.co); not a secret.
-      PROJECT_REF: ''
+      PROJECT_REF: 'mklgzamwxwlskxfjyxnf'
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       CELESTIAL_KEY: ${{ secrets.CELESTIAL_KEY }}
     steps:

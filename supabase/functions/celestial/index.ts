@@ -13,9 +13,19 @@ import { handleRpc, keyOf, sameKey, type PageStore, type StoredPage } from './mc
 
 const BUCKET = 'claude-pages';
 const KEY = Deno.env.get('CELESTIAL_KEY') ?? '';
-const supabase = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', {
-  auth: { persistSession: false },
-});
+/** The project's secret key: the new kind (SUPABASE_SECRET_KEYS, a JSON dictionary) or the older service_role key. */
+function adminKey(): string {
+  try {
+    const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}') as Record<string, string>;
+    const key = keys.default ?? Object.values(keys)[0];
+    if (key) return key;
+  } catch {
+    // not set, or not JSON: the older key below
+  }
+  return Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+}
+
+const supabase = createClient(Deno.env.get('SUPABASE_URL') ?? '', adminKey(), { auth: { persistSession: false } });
 
 let ready = false;
 async function bucket() {
