@@ -157,6 +157,7 @@ export default function RootLayout() {
         <Stack.Screen name="pdfview" />
         <Stack.Screen name="browse" />
         <Stack.Screen name="htmlview" />
+        <Stack.Screen name="completed" />
         <Stack.Screen name="ring" options={{ gestureEnabled: false, animation: 'fade' }} />
       </Stack>
       {/* Over every screen: the strip that opens the Notes side panel from the left edge, the quick

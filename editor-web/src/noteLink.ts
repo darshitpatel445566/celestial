@@ -422,11 +422,20 @@ export function goToFlashPlugin() {
  * Shows a part (`section`: a heading's link id) or the first link to a note (`link`): unfolds what
  * hides it, scrolls to it and flashes it. Nothing there: the app is told (it says so).
  */
-export function goTo(view: EditorView, target: { section?: string | null; link?: string | null }, post: (m: CelMessage) => void) {
+export function goTo(view: EditorView, target: { section?: string | null; link?: string | null; tasks?: boolean }, post: (m: CelMessage) => void) {
   let pos = -1;
   if (target.section) {
     view.state.doc.forEach((node, offset) => {
       if (pos < 0 && node.type.name === 'heading' && node.attrs.sid === target.section) pos = offset;
+    });
+  } else if (target.tasks) {
+    view.state.doc.descendants((node, p) => {
+      if (pos >= 0) return false;
+      if (node.type.name === 'taskList') {
+        pos = p;
+        return false;
+      }
+      return true;
     });
   } else if (target.link) {
     view.state.doc.descendants((node, p) => {
@@ -439,7 +448,7 @@ export function goTo(view: EditorView, target: { section?: string | null; link?:
     });
   }
   if (pos < 0) {
-    post({ type: 'cel-goto-missing', payload: target.section ? 'section' : 'link' });
+    post({ type: 'cel-goto-missing', payload: target.section ? 'section' : target.tasks ? 'tasks' : 'link' });
     return;
   }
   unfoldAround(view, pos, !!target.section);
@@ -453,7 +462,7 @@ export function goTo(view: EditorView, target: { section?: string | null; link?:
     if (!host || !dom?.getBoundingClientRect) return;
     const box = host.getBoundingClientRect();
     const y = dom.getBoundingClientRect().top - box.top;
-    const want = target.section ? 12 : box.height * 0.3;
+    const want = target.section ? 12 : target.tasks ? 64 : box.height * 0.3;
     host.scrollTo({ top: Math.max(0, host.scrollTop + y - want), behavior: 'smooth' });
   }, 60);
   setTimeout(() => {

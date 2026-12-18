@@ -205,6 +205,7 @@ test('notes and folders travel in the backup; broken ones are left out; old back
           checked: 0,
           pinnedIn: ['p'],
           pinHome: false,
+          inTasks: false,
           createdAt: 5,
           updatedAt: 6,
           deletedAt: null,

@@ -7,6 +7,7 @@
 import type { Backlink, NoteFont, NoteLinkInfo } from './editor/protocol';
 import { hostOf, linkBoxUrls } from './linkMeta';
 import { linkContext, noteName, sectionsOf, withSectionId } from './links';
+import { noteTasks, setNoteTask } from './noteTasks';
 import { STARTERS } from './templates';
 
 export type SqlParam = string | number | null;
@@ -25,6 +26,8 @@ export const INBOX_ID = 'inbox';
 export const TEMPLATES_ID = 'templates';
 /** Where pages Claude pushes arrive (made with the first one). */
 export const CLAUDE_ID = 'claude';
+/** Notes for the Tasks page: the quick note there writes here, and everything in it shows on Tasks. */
+export const TASKS_ID = 'tasks';
 /** A page from Claude is the note `claude-<page id>` (wherever it is moved); it opens as the page. */
 export const claudeNoteId = (pageId: string) => `claude-${pageId}`;
 export const isClaudePage = (noteId: string) => noteId.startsWith('claude-');
@@ -32,13 +35,13 @@ export const isClaudePage = (noteId: string) => noteId.startsWith('claude-');
 export const KEEP_DELETED_DAYS = 30;
 const DAY_MS = 86_400_000;
 
-export type FolderKind = 'inbox' | 'templates' | 'claude' | 'folder';
+export type FolderKind = 'inbox' | 'templates' | 'claude' | 'tasks' | 'folder';
 
 /** Templates and Claude: kept apart from your own folders, below them; nothing goes inside them. */
-export const isFixedFolder = (f: { kind: FolderKind }) => f.kind === 'templates' || f.kind === 'claude';
+export const isFixedFolder = (f: { kind: FolderKind }) => f.kind === 'templates' || f.kind === 'claude' || f.kind === 'tasks';
 
 export const folderKindOf = (k: unknown): FolderKind =>
-  k === 'inbox' || k === 'templates' || k === 'claude' ? k : 'folder';
+  k === 'inbox' || k === 'templates' || k === 'claude' || k === 'tasks' ? k : 'folder';
 
 export type Folder = {
   id: string;
@@ -65,6 +68,8 @@ export type NoteRow = {
   /** Folders whose Pinned section shows it: its own and/or folders above it */
   pinnedIn: string[];
   pinHome: boolean;
+  /** On the Tasks page (its "Show in Tasks" tap); notes in the Tasks folder always are */
+  inTasks: boolean;
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;
@@ -284,6 +289,14 @@ export async function migrate(db: SqlDb, now: number = Date.now()): Promise<void
       await db.exec('PRAGMA user_version = 8');
     });
   }
+  if (version < 9) {
+    // A note can be shown on the Tasks page.
+    await db.tx(async () => {
+      const cols = await db.all<{ name: string }>('PRAGMA table_info(notes)');
+      if (!cols.some((c) => c.name === 'in_tasks')) await db.exec('ALTER TABLE notes ADD COLUMN in_tasks INTEGER NOT NULL DEFAULT 0');
+      await db.exec('PRAGMA user_version = 9');
+    });
+  }
   if (!(await hasSearchIndex(db))) {
     try {
       await db.exec(SEARCH_INDEX);
@@ -329,6 +342,7 @@ type NoteSql = {
   checks: number;
   checked: number;
   pin_home: number;
+  in_tasks?: number;
   /** Space-separated folder ids from note_pins */
   pins?: string | null;
   /** Lists: "id|kind|ext" of the attachment its row shows */
@@ -366,6 +380,7 @@ function toItem(r: NoteSql): NoteItem {
     checked: r.checked,
     pinnedIn: r.pins ? r.pins.split(' ').filter(Boolean) : [],
     pinHome: !!r.pin_home,
+    inTasks: !!r.in_tasks,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     deletedAt: r.deleted_at,
@@ -395,7 +410,7 @@ const THUMB = `(SELECT a.id || '|' || a.kind || '|' || a.ext FROM attachments a
   ORDER BY CASE a.kind WHEN 'photo' THEN 0 WHEN 'pdf' THEN 1 WHEN 'voice' THEN 2 ELSE 3 END, a.created_at
   LIMIT 1) AS thumb`;
 
-const ITEM_BASE = ['id', 'folder_id', 'title', 'text', 'font', 'tags', 'checks', 'checked', 'pin_home', 'created_at', 'updated_at', 'deleted_at'];
+const ITEM_BASE = ['id', 'folder_id', 'title', 'text', 'font', 'tags', 'checks', 'checked', 'pin_home', 'in_tasks', 'created_at', 'updated_at', 'deleted_at'];
 const ITEM_COLUMNS = `${ITEM_BASE.join(', ')}, ${PINS}, ${THUMB}`;
 
 // ── Folders ─────────────────────────────────────────────────────────────────
@@ -650,6 +665,41 @@ export async function ensureTemplates(db: SqlDb, now: number = Date.now()): Prom
     }
   });
   return true;
+}
+
+/** The Tasks folder (the Tasks page makes it). */
+export async function ensureTasksFolder(db: SqlDb, now: number = Date.now()): Promise<void> {
+  await db.run(
+    `INSERT OR IGNORE INTO folders (id, parent_id, name, kind, color, favourite, fav_order, created_at, updated_at)
+     VALUES (?, NULL, 'Tasks', 'tasks', '#FFC93D', 0, 0, ?, ?)`,
+    [TASKS_ID, now, now]
+  );
+}
+
+/** Puts a note on the Tasks page, or takes it off (not an edit: its date stays). */
+export async function setInTasks(db: SqlDb, id: string, on: boolean): Promise<void> {
+  await db.run('UPDATE notes SET in_tasks = ? WHERE id = ?', [on ? 1 : 0, id]);
+}
+
+export type TaskNote = { id: string; title: string; html: string; text: string; folderId: string; inTasks: boolean; createdAt: number };
+
+/** The notes on the Tasks page (shown there, or in the Tasks folder), newest first. */
+export async function listTaskNotes(db: SqlDb): Promise<TaskNote[]> {
+  const rows = await db.all<{ id: string; title: string; html: string; text: string; folder_id: string; in_tasks: number; created_at: number }>(
+    'SELECT id, title, html, text, folder_id, in_tasks, created_at FROM notes WHERE deleted_at IS NULL AND (in_tasks = 1 OR folder_id = ?) ORDER BY created_at DESC',
+    [TASKS_ID]
+  );
+  return rows.map((r) => ({ id: r.id, title: r.title, html: r.html, text: r.text, folderId: r.folder_id, inTasks: !!r.in_tasks, createdAt: r.created_at }));
+}
+
+/** Ticks a note's checklist item (or unticks it) from the Tasks page. False when the note is gone. */
+export async function tickNoteTask(db: SqlDb, id: string, index: number, checked: boolean, now: number = Date.now()): Promise<boolean> {
+  const n = await getNote(db, id);
+  if (!n || n.deletedAt != null) return false;
+  const html = setNoteTask(n.html, index, checked);
+  if (html === n.html) return false;
+  const all = noteTasks(html);
+  return saveNote(db, id, { title: n.title, html, text: n.text, checks: all.length, checked: all.filter((t) => t.checked).length }, now);
 }
 
 /** The Claude folder; made when the first page arrives, so it only shows for those who use it. */
@@ -1490,12 +1540,12 @@ export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number>
       if (here && here.updated_at >= n.updatedAt) continue;
       const folderId = folders.has(n.folderId) ? n.folderId : INBOX_ID;
       await db.run(
-        `INSERT INTO notes (id, folder_id, title, html, text, font, tags, extra, checks, checked, pin_home, created_at, updated_at, deleted_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO notes (id, folder_id, title, html, text, font, tags, extra, checks, checked, pin_home, in_tasks, created_at, updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            folder_id = excluded.folder_id, title = excluded.title, html = excluded.html, text = excluded.text,
            font = excluded.font, tags = excluded.tags, extra = excluded.extra, checks = excluded.checks,
-           checked = excluded.checked, pin_home = excluded.pin_home, updated_at = excluded.updated_at,
+           checked = excluded.checked, pin_home = excluded.pin_home, in_tasks = excluded.in_tasks, updated_at = excluded.updated_at,
            deleted_at = excluded.deleted_at`,
         [
           n.id,
@@ -1509,6 +1559,7 @@ export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number>
           n.checks,
           n.checked,
           n.pinHome ? 1 : 0,
+          n.inTasks ? 1 : 0,
           n.createdAt,
           n.updatedAt,
           n.deletedAt,

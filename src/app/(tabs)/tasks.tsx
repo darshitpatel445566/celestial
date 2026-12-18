@@ -1,6 +1,6 @@
-import { HomePage } from '../../home/HomePage';
+import { TasksPage } from '../../tasks/TasksPage';
 
-/** The Tasks tab: every task from every alarm and reminder. */
+/** The Tasks tab: what's due from alarms, reminders and notes, then your task notes. */
 export default function TasksTab() {
-  return <HomePage page="tasks" />;
+  return <TasksPage />;
 }

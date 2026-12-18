@@ -40,6 +40,7 @@ import {
 } from './attachments';
 import { boxToLink, linkBarPlugin, linkBoxLine, linkBoxNode, LinkBoxPlugins, removeBox, setLinkPreview } from './linkbox';
 import { backlinksPlugin, backlinksTyping, setBacklinks } from './backlinks';
+import { setTasksFlag, tasksPillPlugin } from './tasksPill';
 import {
   goTo,
   goToFlashPlugin,
@@ -768,7 +769,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       noteLinkBarPlugin(() => this.editor, post),
       noteLinkNeedPlugin(post),
       goToFlashPlugin(),
-      ...(this.options.mode === 'note' ? [backlinksPlugin(post)] : []),
+      ...(this.options.mode === 'note' ? [backlinksPlugin(post), tasksPillPlugin(post)] : []),
       dictatePlugin(),
       tableControlsPlugin(() => this.editor, () => post({ type: 'cel-haptic' })),
       ...(this.options.mode === 'quick' ? [heightPlugin(() => kitStorage(this.editor).room)] : []),
@@ -1015,7 +1016,10 @@ function run(editor: Editor, command: CelCommand) {
       setNoteLinkData(command.items);
       return;
     case 'goTo':
-      goTo(editor.view, { section: command.section, link: command.link }, post);
+      goTo(editor.view, { section: command.section, link: command.link, tasks: command.tasks }, post);
+      return;
+    case 'tasksFlag':
+      setTasksFlag(editor.view, { show: command.show, on: command.on });
       return;
     case 'backlinks':
       setBacklinks(command.items);

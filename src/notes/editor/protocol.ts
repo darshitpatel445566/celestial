@@ -139,7 +139,9 @@ export type CelCommand =
   /** What the link chips show for their notes (answer to `cel-nl-need`, or fresh when the note is back in view). */
   | { cmd: 'nlData'; items: NoteLinkInfo[] }
   /** Show a part (heading link id) or the first link to a note: unfolded, scrolled to, flashed. */
-  | { cmd: 'goTo'; section?: string | null; link?: string | null }
+  | { cmd: 'goTo'; section?: string | null; link?: string | null; tasks?: boolean }
+  /** The "Show in Tasks" taps above checklists: shown or not, and whether the note is on the Tasks page */
+  | { cmd: 'tasksFlag'; show: boolean; on: boolean }
   /** The notes that link to this one ("Linked from" at the bottom; none: hidden). */
   | { cmd: 'backlinks'; items: Backlink[] };
 
@@ -237,7 +239,9 @@ export type CelMessage =
   /** A link chip was tapped while reading (or Open in its bar): open that note, at the part. */
   | { type: 'cel-nl-open'; payload: { note: string; section: string | null } }
   /** `goTo` found nothing: the part (heading) or the link is no longer in the note. */
-  | { type: 'cel-goto-missing'; payload: 'section' | 'link' }
+  | { type: 'cel-goto-missing'; payload: 'section' | 'link' | 'tasks' }
+  /** "Show in Tasks" (or "In Tasks") above a checklist was tapped. */
+  | { type: 'cel-tasks-toggle' }
   /** A note under "Linked from" was tapped: open it at its link to this note. */
   | { type: 'cel-backlink-open'; payload: string };
 
@@ -265,6 +269,7 @@ export const CEL_MESSAGES = [
   'cel-nl-need',
   'cel-nl-open',
   'cel-goto-missing',
+  'cel-tasks-toggle',
   'cel-backlink-open',
 ] as const;
 

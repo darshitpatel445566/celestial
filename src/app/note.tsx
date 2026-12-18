@@ -57,6 +57,8 @@ import {
   saveNote,
   setNoteFont,
   TEMPLATES_ID,
+  TASKS_ID,
+  setInTasks,
   trashNotes,
   type Folder,
   type NoteRow,
@@ -94,6 +96,8 @@ type Params = {
   template?: string;
   // section=<heading link id>: opened from a link to that part. link=<note id>: from "Linked from" in that note.
   section?: string;
+  // tasks=1: opened from the Tasks page, so it shows its first checklist.
+  tasks?: string;
   link?: string;
 };
 
@@ -136,7 +140,7 @@ export default function NoteScreen() {
         isNew
         from={from}
         folders={folders}
-        initial={{ title: '', html: '', folderId, font: 'sans', updatedAt: start.now }}
+        initial={{ title: '', html: '', folderId, font: 'sans', updatedAt: start.now, inTasks: false }}
         attach={params.attach === 'record' || params.attach === 'camera' ? params.attach : undefined}
         pickTemplate={params.template === 'pick'}
       />
@@ -156,11 +160,12 @@ export default function NoteScreen() {
       findFirst={params.find}
       spotSection={params.section}
       spotLink={params.link}
+      spotTasks={params.tasks === '1'}
     />
   );
 }
 
-type Initial = Pick<NoteRow, 'title' | 'html' | 'folderId' | 'font' | 'updatedAt'>;
+type Initial = Pick<NoteRow, 'title' | 'html' | 'folderId' | 'font' | 'updatedAt'> & { inTasks?: boolean };
 
 /** The part of the stack navigator this screen uses to save before it closes. */
 type Leaving = {
@@ -187,6 +192,7 @@ function NoteEditing({
   pickTemplate = false,
   spotSection,
   spotLink,
+  spotTasks,
 }: {
   id: string;
   isNew: boolean;
@@ -207,6 +213,8 @@ function NoteEditing({
   spotSection?: string;
   /** Opened from "Linked from" in another note: that note's id (its link here is shown) */
   spotLink?: string;
+  /** Opened from the Tasks page: show the first checklist */
+  spotTasks?: boolean;
 }) {
   const readOnly = deletedAt !== null;
   const insets = useSafeAreaInsets();
@@ -435,7 +443,11 @@ function NoteEditing({
         // "Linked from": that note opens at its link to this one.
         void flush().then(() => openNoteLink(m.payload, { link: id }, here()));
         return;
+      case 'cel-tasks-toggle':
+        toggleTasks().catch((e) => logProblem('Showing a note on the Tasks page', e));
+        return;
       case 'cel-goto-missing':
+        if (m.payload === 'tasks') return;
         showToast(
           m.payload === 'section' ? 'That part isn’t in this note any more.' : 'The link isn’t in this note any more.',
           undefined,
@@ -496,10 +508,33 @@ function NoteEditing({
   // Opened from a link: once the page is ready it shows that part (or that link), unfolded and flashed.
   const spotShown = useRef(false);
   useEffect(() => {
-    if (!state.isReady || spotShown.current || (!spotSection && !spotLink)) return;
+    if (!state.isReady || spotShown.current || (!spotSection && !spotLink && !spotTasks)) return;
     spotShown.current = true;
-    setTimeout(() => editor.cel({ cmd: 'goTo', section: spotSection ?? null, link: spotLink ?? null }), 150);
-  }, [state.isReady, spotSection, spotLink, editor]);
+    setTimeout(() => editor.cel({ cmd: 'goTo', section: spotSection ?? null, link: spotLink ?? null, tasks: !!spotTasks }), 150);
+  }, [state.isReady, spotSection, spotLink, spotTasks, editor]);
+
+  // "Show in Tasks" above its checklists: shown on the page once it is ready, and kept up to date.
+  const [inTasks, setInTasksOn] = useState(!!initial.inTasks);
+  const onTasks = inTasks || folderId === TASKS_ID;
+  useEffect(() => {
+    if (state.isReady) editor.cel({ cmd: 'tasksFlag', show: !readOnly && folderId !== TEMPLATES_ID, on: onTasks });
+  }, [state.isReady, readOnly, folderId, onTasks, editor]);
+  const toggleTasks = async () => {
+    if (folderId === TASKS_ID) {
+      showToast('Notes in the Tasks folder always show on the Tasks page.', undefined, 'checkbox-marked-outline');
+      return;
+    }
+    // A new note is saved first, so there is something to show.
+    await flush();
+    await writes.current;
+    if (!live.current.created) return;
+    const next = !inTasks;
+    await changeNotes((db) => setInTasks(db, id, next));
+    setInTasksOn(next);
+    showToast(next ? 'Shown on the Tasks page' : 'Taken off the Tasks page', () => {
+      void changeNotes((db) => setInTasks(db, id, !next)).then(() => setInTasksOn(!next));
+    }, 'checkbox-marked-outline');
+  };
 
   // Each note screen says which note it has open, so a link to it goes back here rather than opening it twice.
   const route = useRoute();
@@ -849,6 +884,15 @@ function NoteEditing({
         </Pressable>
         <View style={s.headRight}>
           <SidePanelButton before={typing ? done : undefined} />
+          {readOnly ? null : (
+            <Pressable
+              onPress={() => remindAbout('reminder').catch((e) => logProblem('Adding a reminder to a note', e))}
+              style={s.iconBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Remind me about this note">
+              <Icon name="bell-plus-outline" size={23} c={color.ink} />
+            </Pressable>
+          )}
           {readOnly ? null : (
             <Pressable
               ref={menu.ref('more')}

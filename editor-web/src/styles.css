@@ -1072,3 +1072,8 @@ html.quick [data-not-in-quick] {
   font: 400 13px/18px Inter, sans-serif;
   color: #6b6982;
 }
+
+/* "Show in Tasks" above a checklist: one tap puts the note on the Tasks page. */
+.tl-pill-row { display: flex; justify-content: flex-end; margin: 6px 0 -4px; user-select: none; -webkit-user-select: none; }
+.tl-pill { font: inherit; font-size: 13px; line-height: 1; padding: 6px 12px; border-radius: 999px; border: 1px solid #dcdbe6; background: #ffffff; color: #5d5c78; }
+.tl-pill-on { background: #fff5d9; border-color: #ffc93d; color: #26245e; }

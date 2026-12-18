@@ -3,6 +3,20 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 18 Dec 18:05: Update 39 = Tasks round 1 (he approved: tick on card, tap card → note at its checklist; stages OK)
+Built: notes.in_tasks (migration v9, backups, restore) + fixed folder Tasks (TASKS_ID 'tasks', kind
+'tasks'); on Tasks = in_tasks OR folder Tasks. Editor page: tasksPill plugin (note mode) "Show in
+Tasks"/"✓ In Tasks" above each checklist, hidden until command tasksFlag {show,on}; message
+cel-tasks-toggle; goTo {tasks:true} scrolls+flashes the first checklist. note.tsx: toggleTasks (saves
+a new note first; Tasks-folder notes always on), spot param tasks=1, bell (bell-plus-outline) beside ⋯ →
+remindAbout('reminder'). Tasks tab = src/tasks/TasksPage.tsx: main card (Overdue/Today/Tomorrow open;
+This week ≤7d / This month ≤31d folded) with alarm/reminder checklist lines (labels) + notes with a
+reminder (item.noteId); note cards in 2 columns (3 open items with tick boxes → tickNoteTask; +N more;
+hold = take off Tasks); QuickPill → folder Tasks. /completed: ticked items per note + done alarm/reminder
+lines; untick. src/notes/noteTasks.ts (+tests). Page test tests/page/test39.py 15/15; test36 76/76.
+Round 2 next: linking cards (note ↔ note/alarm/reminder, live cards both ways). Then revision, energy,
+WhatsApp, export.
+
 ## 18 Dec 17:36: Alarms page redesign shipped (he approved the mockup); Tasks = brainstorm in text first
 HomePage.tsx (alarms): filter row All / Alarms / Reminders / one "Tag" chip → sheet "Show one tag"
 (same shared homeFilter 'tag:<id>'); group headings big (headline) + day date (Today/Tomorrow) + count

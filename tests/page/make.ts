@@ -50,6 +50,7 @@ page('empty', title('') + '<p></p>');
 page('photo', title('') + '<div data-att="a1"></div><p></p>');
 page('list', title('') + '<ul><li><p></p></li></ul>');
 page('words', title('Hello') + '<p>Some text</p>');
+page('tasks', title('Mill') + '<p>Plan</p><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Weighbridge</p></li><li data-type="taskItem" data-checked="true"><p>Belts</p></li></ul><p>After</p>');
 page('sections', title('Rates') + '<p>Intro</p><h2>Diesel</h2><p>92</p><h2 data-sid="sKeep">Rice</h2><p>40</p><h2 data-sid="sKeep">Copy</h2><p>x</p>');
 page('chips', title('Meeting') + `<p>Ramesh sends ${chip('r1', 'Rates › Diesel', 'sD')} by Friday</p><p>See ${chip('gone1', 'Old note')} and ${chip('del1', 'Binned')} too</p><p>End line</p>`);
 page('folded', title('Long') + filler(30) + '<h2 data-sid="sFold" data-collapsed="true">Folded part</h2><p>Hidden inside</p>' + filler(10, 'After') + `<p>Back link ${chip('src1', 'Source note')}</p>` + filler(20, 'Tail'));

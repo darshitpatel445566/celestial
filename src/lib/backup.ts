@@ -241,6 +241,7 @@ export function normalizeNotes(v: unknown): { notes: NotesBackup; skipped: numbe
           ? [n.folderId]
           : [],
       pinHome: n.pinHome === true,
+      inTasks: n.inTasks === true,
       createdAt: isNum(n.createdAt) ? n.createdAt : n.updatedAt,
       updatedAt: n.updatedAt,
       deletedAt: isNum(n.deletedAt) ? n.deletedAt : null,

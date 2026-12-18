@@ -61,7 +61,7 @@ export function Group({ pinned, children }: { pinned?: boolean; children: ReactN
 export const GOLD_TEXT = '#8A6400';
 
 export function folderIcon(f: Pick<Folder, 'kind'>): IconName {
-  return f.kind === 'inbox' ? 'inbox-outline' : f.kind === 'templates' ? 'file-document-multiple-outline' : f.kind === 'claude' ? 'creation' : 'folder-outline';
+  return f.kind === 'inbox' ? 'inbox-outline' : f.kind === 'templates' ? 'file-document-multiple-outline' : f.kind === 'claude' ? 'creation' : f.kind === 'tasks' ? 'checkbox-marked-outline' : 'folder-outline';
 }
 
 /** A folder's icon wears its colour (Inbox stays gold); a very pale pick is darkened to be seen. */
