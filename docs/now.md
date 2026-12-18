@@ -3,6 +3,25 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 18 Dec ~20:30: Update 44 — linking (round 2, approved plan)
+Cards in a note's text (editor-web/src/linkCard.ts, node `linkCard`, atom block):
+`<div data-link-card="note" data-note-link="ID" data-label>` (Linked from + chip names find it;
+linkContext skips cards) or `data-link-card="alarm|reminder" data-item-link="ID"`. Page asks
+`cel-card-need {notes, items}` (shared.ts answers: sql noteCards + cards.ts itemCards; note.tsx
+refreshLinks also sends `cardData`). Note card = Tasks-page card look (tint colour, 3 open tasks to
+tick → `cel-card-tick` → tickNoteTask + Undo toast; not while that note is open behind), + N more /
+preview / All done. Alarm card: time, "Name · Daily|day|Off", yellow/blue edge. Tap → open
+(openNoteLink / /edit fromNote); ⋯ → CardMenu (Open, Show as link, Remove). Chip bar has Card (whole
+note chips). + menu row "Link" → LinkNoteSheet tabs Notes|Alarms|Reminders, "Add it as Link|Card"
+(appStorage notes.linkAs); mode 'pick' = plain note picker (exclude, onUnlink).
+Other side: Item.noteIds (editor "Linked notes": NoteTaskCard (extracted from TasksPage) for noteIds +
+notes holding its card (notesWithItemCard); × unlinks on Save (stripItemCards/unlinkItemCards); notes
+open behind = locked). Note's chip row (cards.ts linkedToNote): items with noteId or noteIds, and
+QuickTask.noteId tasks (tap → TaskComposer over the note). Task box: Note chip (link/unlink), reset
+after add; Tasks row shows "📄 note" (tap opens). Backups keep noteIds / task noteId.
+Tests: test44 36/36, cards.test 2, links +3, backup +1 (run ALL: for f in tests/*.test.ts — npm test
+runs only schedule).
+
 ## 18 Dec 19:40: Update 43 — his check of 42 (approved read-back, "More" with no number)
 Tasks page: buckets overdue/today/tomorrow (whole) · week (first 4 rows, then "More"/"Less") ·
 month + later (>31 days, new) folded, the heading itself is the toggle (chevron), no fold row. Week/

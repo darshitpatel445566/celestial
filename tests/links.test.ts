@@ -1,7 +1,7 @@
 // Run: npx tsx tests/links.test.ts
 import assert from 'node:assert/strict';
 
-import { linkContext, linkedNoteIds, newSectionId, noteName, sectionsOf, withSectionId } from '../src/notes/links';
+import { cardRefs, linkContext, linkedNoteIds, newSectionId, noteName, sectionsOf, stripItemCards, withSectionId } from '../src/notes/links';
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -62,6 +62,31 @@ test("a note's name: its title, else its first line", () => {
   assert.equal(noteName({ title: ' Rates ', text: 'x' }), 'Rates');
   assert.equal(noteName({ title: '', text: '\n  First line\nSecond' }), 'First line');
   assert.equal(noteName({ title: '', text: '' }), 'Untitled note');
+});
+
+const card = (kind: string, id: string, label = 'X') =>
+  kind === 'note'
+    ? `<div data-link-card="note" data-note-link="${id}" data-label="${label}"></div>`
+    : `<div data-link-card="${kind}" data-item-link="${id}" data-label="${label}"></div>`;
+
+test("a note's cards: the notes and the alarms they show, once each", () => {
+  const html = `<p>a</p>${card('note', 'n2')}${card('alarm', 'a1')}<p>${chip('n9', 'Chip')}</p>${card('reminder', 'r1')}${card('note', 'n2')}`;
+  assert.deepEqual(cardRefs(html), { notes: ['n2'], items: ['a1', 'r1'] });
+  assert.deepEqual(cardRefs('<p>none</p>'), { notes: [], items: [] });
+  // A note card is a link to that note too (Linked from, the links' names).
+  assert.deepEqual(linkedNoteIds(html), ['n2', 'n9']);
+});
+
+test("unlinking from an alarm's editor takes only its cards out", () => {
+  const html = `<p>a</p>${card('alarm', 'a1')}${card('reminder', 'a12')}${card('note', 'a1')}<p>b</p>${card('alarm', 'a1', 'Gym')}`;
+  assert.equal(stripItemCards(html, 'a1'), `<p>a</p>${card('reminder', 'a12')}${card('note', 'a1')}<p>b</p>`);
+  assert.equal(stripItemCards(html, 'zz'), html);
+});
+
+test('"Linked from" takes its line from a link chip, not from a card', () => {
+  const html = `<p>Before words</p>${card('note', 'n2')}<p>See ${chip('n2', 'Rates')} today</p>`;
+  assert.equal(linkContext(html, 'n2'), 'See Rates today');
+  assert.equal(linkContext(`<p>Before words</p>${card('note', 'n2')}`, 'n2'), '');
 });
 
 console.log(`links: ${passed} passed`);

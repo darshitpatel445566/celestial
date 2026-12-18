@@ -184,6 +184,10 @@ export function normalizeItem(v: unknown): Item | null {
   if (isStr(v.tasksFor)) item.tasksFor = v.tasksFor;
   if (isStr(v.noteId) && v.noteId) item.noteId = v.noteId;
   if (isStr(v.taskId) && v.taskId) item.taskId = v.taskId;
+  if (Array.isArray(v.noteIds)) {
+    const ids = v.noteIds.filter((k): k is string => isStr(k) && !!k).slice(0, 50);
+    if (ids.length) item.noteIds = [...new Set(ids)];
+  }
   if (Array.isArray(v.skip)) {
     const skip = v.skip.filter((k): k is string => isStr(k) && isYmd(k.slice(0, 10))).slice(-40);
     if (skip.length) item.skip = skip;
@@ -201,6 +205,7 @@ function normalizeQuickTask(v: unknown): QuickTask | null {
     doneAt: isNum(v.doneAt) ? v.doneAt : null,
     createdAt: isNum(v.createdAt) ? v.createdAt : 0,
     order: isNum(v.order) ? v.order : 0,
+    ...(isStr(v.noteId) && v.noteId ? { noteId: v.noteId } : {}),
   };
 }
 

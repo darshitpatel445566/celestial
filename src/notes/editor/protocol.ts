@@ -27,12 +27,53 @@ export type NoteInit = {
   mode?: 'note' | 'quick';
 };
 
-/** A reminder or alarm made from this note, shown as a blue chip beside the folder chip. */
+/**
+ * A reminder or alarm made from (or linked to) this note, or a task linked to it: a chip beside the
+ * folder chip. Tapping it opens the alarm's editor, or the task's box.
+ */
 export type LinkedItem = {
   id: string;
-  kind: 'alarm' | 'reminder';
-  /** "Sun 6 Dec, 8:00 PM", or "Off" */
+  kind: 'alarm' | 'reminder' | 'task';
+  /** "Sun 6 Dec, 8:00 PM", "Off", or the task's words */
   label: string;
+};
+
+/** A card in a note's text: another note (live: its open tasks can be ticked there) or an alarm or reminder. */
+export type LinkCardAttrs = {
+  kind: 'note' | 'alarm' | 'reminder';
+  /** The note's or the alarm's id */
+  ref: string;
+  /** Its name when the card was made: shown until the app sends what it is now, or once it is gone */
+  label: string;
+};
+
+/** What a note card shows now (the app sends it). */
+export type CardNote = {
+  id: string;
+  title: string;
+  /** The card's colours: the note's Tasks colour, lightened as on the Tasks page */
+  bg: string;
+  border: string;
+  /** Its first few open checklist items (index: its place among all the note's items) */
+  tasks: { index: number; text: string }[];
+  /** Open items in all, and all items (0: no checklist) */
+  open: number;
+  total: number;
+  /** Its first words, for a note with no checklist */
+  preview: string;
+  /** 'deleted': in Recently deleted; 'gone': deleted for good */
+  state: 'ok' | 'deleted' | 'gone';
+};
+
+/** What an alarm or reminder card shows now. */
+export type CardItem = {
+  id: string;
+  kind: 'alarm' | 'reminder';
+  /** "7:00 AM" */
+  time: string;
+  /** "Gym · Daily", "Pay rent · Sat 20 Dec", "Gym · Off" */
+  line: string;
+  state: 'ok' | 'off' | 'gone';
 };
 
 /** A link to another note (or a part of it): the chip in the line. */
@@ -143,7 +184,14 @@ export type CelCommand =
   /** The "Show in Tasks" taps above checklists: shown or not, and whether the note is on the Tasks page */
   | { cmd: 'tasksFlag'; show: boolean; on: boolean }
   /** The notes that link to this one ("Linked from" at the bottom; none: hidden). */
-  | { cmd: 'backlinks'; items: Backlink[] };
+  | { cmd: 'backlinks'; items: Backlink[] }
+  /** A card at the caret (on its own line): a note, or an alarm or reminder */
+  | { cmd: 'linkCard'; card: LinkCardAttrs }
+  /** What the cards show (answer to `cel-card-need`, or fresh when the note is back in view) */
+  | { cmd: 'cardData'; notes: CardNote[]; items: CardItem[] }
+  /** A note card back to a link in a line; a card taken out (pos: where it is, else the first for ref) */
+  | { cmd: 'cardToLink'; ref: string; pos: number }
+  | { cmd: 'cardRemove'; ref: string; pos: number };
 
 export const CEL_COMMAND = 'cel';
 
@@ -242,6 +290,14 @@ export type CelMessage =
   | { type: 'cel-goto-missing'; payload: 'section' | 'link' | 'tasks' }
   /** "Show in Tasks" (or "In Tasks") above a checklist was tapped. */
   | { type: 'cel-tasks-toggle' }
+  /** Cards whose notes or alarms the page doesn't know yet */
+  | { type: 'cel-card-need'; payload: { notes: string[]; items: string[] } }
+  /** A card was tapped: open its note, or its alarm or reminder */
+  | { type: 'cel-card-open'; payload: { kind: LinkCardAttrs['kind']; ref: string } }
+  /** A task on a note card was ticked */
+  | { type: 'cel-card-tick'; payload: { note: string; index: number } }
+  /** A card's ⋯ */
+  | { type: 'cel-card-more'; payload: { kind: LinkCardAttrs['kind']; ref: string; label: string; pos: number } }
   /** A note under "Linked from" was tapped: open it at its link to this note. */
   | { type: 'cel-backlink-open'; payload: string };
 
@@ -270,6 +326,10 @@ export const CEL_MESSAGES = [
   'cel-nl-open',
   'cel-goto-missing',
   'cel-tasks-toggle',
+  'cel-card-need',
+  'cel-card-open',
+  'cel-card-tick',
+  'cel-card-more',
   'cel-backlink-open',
 ] as const;
 

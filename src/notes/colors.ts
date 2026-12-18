@@ -13,6 +13,14 @@ export const SWATCHES = [
 /** Task note cards: seven ready-made colours (shown very light behind the card), then the wheel. */
 export const CARD_SWATCHES = ['#E8A800', '#F07A2B', '#E5484D', '#D8559A', '#8E6BD8', '#3F80FF', '#27A567'] as const;
 
+/** A note card's colour: the one picked for it, else one of the ready-made ones, the same each time for that note. */
+export function noteCardColor(id: string, picked: string): string {
+  if (picked) return picked;
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return CARD_SWATCHES[h % CARD_SWATCHES.length];
+}
+
 /** A colour mixed with white: `amount` of the colour (0.14: a very light card). */
 export function tint(hex: string, amount: number): string {
   const n = /^#([0-9a-f]{6})$/i.exec(hex);

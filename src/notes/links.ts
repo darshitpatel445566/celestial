@@ -51,6 +51,29 @@ export function withSectionId(html: string, index: number, sid: string): string 
 }
 
 /** The notes a note links to (each once, in order). */
+/**
+ * The cards in a note's saved text: the notes they show, and the alarms and reminders
+ * (`<div data-link-card="note" data-note-link="…">`, `<div data-link-card="alarm" data-item-link="…">`).
+ */
+export function cardRefs(html: string): { notes: string[]; items: string[] } {
+  const notes: string[] = [];
+  const items: string[] = [];
+  for (const m of html.matchAll(/<div\b[^>]*\bdata-link-card="(note|alarm|reminder)"[^>]*>/g)) {
+    const ref = /\bdata-(?:note|item)-link="([^"]+)"/.exec(m[0])?.[1];
+    if (!ref) continue;
+    const list = m[1] === 'note' ? notes : items;
+    if (!list.includes(ref)) list.push(ref);
+  }
+  return { notes, items };
+}
+
+/** The note's text with its cards for this alarm or reminder taken out. */
+export function stripItemCards(html: string, itemId: string): string {
+  return html.replace(/<div\b[^>]*\bdata-link-card="(?:alarm|reminder)"[^>]*>\s*<\/div>/g, (tag) =>
+    tag.includes(`data-item-link="${itemId}"`) ? '' : tag
+  );
+}
+
 export function linkedNoteIds(html: string): string[] {
   const ids: string[] = [];
   for (const m of html.matchAll(/\sdata-note-link="([^"]+)"/g)) if (!ids.includes(m[1])) ids.push(m[1]);
@@ -65,7 +88,10 @@ const LINE_OPEN = /<(p|h[1-6]|li|td|th)\b[^>]*>/gi;
  * about `max` letters around the link: what "Linked from" shows under the note's name.
  */
 export function linkContext(html: string, id: string, max = 90): string {
-  const at = html.indexOf(`data-note-link="${id}"`);
+  // The first link chip to it; a card (`data-link-card`) is a block of its own, with no line around it.
+  const key = `data-note-link="${id}"`;
+  let at = html.indexOf(key);
+  while (at >= 0 && html.slice(html.lastIndexOf('<', at), at).includes('data-link-card')) at = html.indexOf(key, at + key.length);
   if (at < 0) return '';
   let start = 0;
   let tag = 'p';

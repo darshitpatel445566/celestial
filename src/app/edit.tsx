@@ -42,7 +42,14 @@ import { effectiveDay, fromDays, nextRing, ringsLikeAlarm, rollForwardIfPast, un
 import { useStore, useUi } from '../lib/store';
 import type { Item, Kind, Line } from '../lib/types';
 import { MissionRunner } from '../missions/Missions';
+import { LinkNoteSheet } from '../notes/LinkNoteSheet';
+import { noteName } from '../notes/links';
 import { NoteLink } from '../notes/NoteLink';
+import { openNoteScreens } from '../notes/openNote';
+import { notesByIds, notesWithItemCard, tickNoteTask, unlinkItemCards } from '../notes/sql';
+import { changeNotes, useNotesQuery } from '../notes/store';
+import { logProblem } from '../lib/problems';
+import { NoteTaskCard } from '../tasks/NoteTaskCard';
 import { Button, Checkbox, Divider, Row } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { Popover, useAnchor } from '../ui/popups';
@@ -228,6 +235,38 @@ export default function EditScreen() {
   }, []);
 
   const patch = (p: Partial<Item>) => setDraft((d) => ({ ...d, ...p }));
+
+  // Notes linked to it: from here ("Link a note", kept on it), or by its card in a note's text.
+  // Changes here are kept on Save, like everything else in the editor.
+  const [pickingNote, setPickingNote] = useState(false);
+  const [dropCards, setDropCards] = useState<string[]>([]);
+  const cardIn = useNotesQuery(`item-cards:${draft.id}`, (db) => notesWithItemCard(db, draft.id)).data;
+  const linkedIds = useMemo(
+    () => [...new Set([...(draft.noteIds ?? []), ...(cardIn ?? []).filter((n) => !dropCards.includes(n))])].filter((n) => n !== draft.noteId),
+    [draft.noteIds, draft.noteId, cardIn, dropCards]
+  );
+  const linkedRows = useNotesQuery(`linked-notes:${linkedIds.join(',')}`, (db) => notesByIds(db, linkedIds)).data ?? [];
+  // A note open behind this editor is changed there only (its page would write over a change made here).
+  const openBehind = new Set(openNoteScreens.values());
+  const unlinkNote = (noteId: string) => {
+    tick();
+    if (draft.noteIds?.includes(noteId)) patch({ noteIds: draft.noteIds.filter((n) => n !== noteId) });
+    if (cardIn?.includes(noteId)) setDropCards((d) => [...d, noteId]);
+  };
+  const tickLinked = (noteId: string, index: number, text: string) => {
+    tick();
+    changeNotes((db) => tickNoteTask(db, noteId, index, true))
+      .then(() =>
+        showToast(
+          `Done · ${text || 'Task'}`,
+          () => {
+            changeNotes((db) => tickNoteTask(db, noteId, index, false)).catch((e) => logProblem('Unticking a task', e));
+          },
+          'check'
+        )
+      )
+      .catch((e) => logProblem('Ticking a task in a note', e));
+  };
   const toggle = (k: OpenKey) => {
     tick();
     setOpen((o) => (o === k ? null : k));
@@ -274,12 +313,17 @@ export default function EditScreen() {
 
   const save = () => {
     let item: Item = { ...draft, name: draft.name.trim(), lines: cleanLines(draft.lines), enabled: true };
+    const noteIds = [...new Set(item.noteIds ?? [])].filter((n) => n !== item.noteId);
+    item = { ...item, noteIds };
+    if (!noteIds.length) delete item.noteIds;
     if (item.repeat !== 'once' && item.until.kind === 'date') item = { ...item, until: { kind: 'event' } };
     if (item.repeat === 'once') item = { ...item, date: effectiveDay(item) };
     item = rollForwardIfPast(item);
     const prev = existing;
     upsert(item);
     updateShownTasks(item);
+    // Unlinked here: its cards come out of those notes' text.
+    for (const n of dropCards) changeNotes((db) => unlinkItemCards(db, n, item.id)).catch((e) => logProblem('Unlinking a note', e));
     success();
     // First save is the natural moment to ask for notifications (needed for the ringing screen).
     if (hasEngine) requestNotifications().catch(() => {});
@@ -455,6 +499,45 @@ export default function EditScreen() {
                 />
               </View>
               <Divider />
+              <View style={s.linked}>
+                <T v="footMedium" c={color.ink2}>
+                  Linked notes
+                </T>
+                {linkedRows.map((n) =>
+                  n.deleted ? (
+                    <View key={n.id} style={s.linkedGone}>
+                      <Icon name="note-off-outline" size={18} c={color.ink2} />
+                      <T v="foot" c={color.ink2} style={s.flex} numberOfLines={1}>
+                        {noteName(n)} · in Recently deleted
+                      </T>
+                      <Pressable onPress={() => unlinkNote(n.id)} hitSlop={12} accessibilityRole="button" accessibilityLabel={`Unlink ${noteName(n)}`}>
+                        <Icon name="close" size={18} c={color.ink2} />
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <NoteTaskCard
+                      key={n.id}
+                      note={n}
+                      locked={openBehind.has(n.id)}
+                      onOpen={() => router.push({ pathname: '/note', params: { id: n.id, from: draft.kind === 'alarm' ? 'Alarm' : 'Reminder' } })}
+                      onTick={(index, text) => tickLinked(n.id, index, text)}
+                      onRemove={() => unlinkNote(n.id)}
+                      hint="Opens the note"
+                    />
+                  )
+                )}
+                <Pressable
+                  onPress={() => {
+                    tick();
+                    setPickingNote(true);
+                  }}
+                  style={({ pressed }) => [s.linkAdd, pressed && s.linkPressed]}
+                  accessibilityRole="button">
+                  <Icon name="plus" size={20} c={color.ink} />
+                  <T v="body">Link a note</T>
+                </Pressable>
+              </View>
+              <Divider />
               <View style={s.tags}>
                 <TagPicker value={draft.tagId} onChange={(tagId) => patch({ tagId })} accent={accent} />
               </View>
@@ -553,6 +636,20 @@ export default function EditScreen() {
         </PageScrollGesture.Provider>
       </KeyboardAvoidingView>
 
+      <LinkNoteSheet
+        visible={pickingNote}
+        noteId=""
+        mode="pick"
+        title="Link a note"
+        exclude={[...linkedIds, ...(draft.noteId ? [draft.noteId] : []), ...openBehind]}
+        onPick={(l) => {
+          setPickingNote(false);
+          // Its card in that note was being taken out: it stays instead.
+          if (dropCards.includes(l.note)) setDropCards((d) => d.filter((n) => n !== l.note));
+          else patch({ noteIds: [...(draft.noteIds ?? []), l.note] });
+        }}
+        onClose={() => setPickingNote(false)}
+      />
       <Modal visible={kindMenu} transparent animationType="fade" onRequestClose={() => setKindMenu(false)}>
         <Pressable style={s.menuBackdrop} onPress={() => setKindMenu(false)}>
           <View style={[s.menu, { marginTop: insets.top + 52 }]}>
@@ -634,6 +731,10 @@ const s = StyleSheet.create({
     textAlignVertical: 'top',
   },
   tags: { paddingVertical: 12 },
+  linked: { paddingHorizontal: SIDE, paddingTop: 12, paddingBottom: 8, gap: 10 },
+  linkedGone: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40 },
+  linkAdd: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, alignSelf: 'flex-start', paddingRight: 12, borderRadius: 22 },
+  linkPressed: { opacity: 0.6 },
   energy: { paddingHorizontal: SIDE, paddingVertical: 12 },
   gapBlock: { height: 18, backgroundColor: color.fill, marginTop: 0 },
   checkRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: SIDE, minHeight: 52, gap: 12 },

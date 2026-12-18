@@ -4,13 +4,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState, BackHandler, Keyboard, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { minutesOf, ymd } from '../lib/dates';
-import { fmtDay, fmtTime } from '../lib/format';
+import { tick } from '../lib/haptics';
 import { logProblem } from '../lib/problems';
-import { nextRing } from '../lib/schedule';
 import { useStore, useUi } from '../lib/store';
-import type { Item } from '../lib/types';
-import { TASK_START } from '../notes/noteTasks';
+import type { QuickTask } from '../lib/types';
+import { CardMenu, type CardAt } from '../notes/CardMenu';
+import { itemCards, linkedToNote } from '../notes/cards';
+import { noteTasks, TASK_START } from '../notes/noteTasks';
+import { TaskComposer } from '../tasks/TaskBar';
 import { BAR_H, DeletedBar, EditorBar, FormatPanel, ReadButtons } from '../notes/EditorBar';
 import { celBridge, listenToNote, NOTE_DOC, type NoteEditor, type NoteEditorState } from '../notes/editor/bridge';
 import { editorHtml } from '../notes/editor/editorHtml';
@@ -19,7 +20,7 @@ import {
   titleHtml,
   type CelMessage,
   type HighlightNote,
-  type LinkedItem,
+  type LinkCardAttrs,
   type NoteContent,
   type NoteLinkAttrs,
   type NoteFont,
@@ -30,7 +31,7 @@ import { FolderSheet, NewFolderSheet, rememberFolder } from '../notes/FolderShee
 import { lastKeyboardHeight, useKeyboardOverlap } from '../notes/keyboard';
 import { HighlightNoteSheet } from '../notes/HighlightNoteSheet';
 import { LinkNoteSheet } from '../notes/LinkNoteSheet';
-import { linkedNoteIds } from '../notes/links';
+import { cardRefs, linkedNoteIds } from '../notes/links';
 import { LinkSheet } from '../notes/LinkSheet';
 import { displayTitle, folderPath, headerDate, uuid } from '../notes/model';
 import { dropUnused, eraseFilesOf } from '../notes/files';
@@ -52,6 +53,7 @@ import {
   listFolders,
   listTemplates,
   moveNotes,
+  noteCards,
   noteLinkInfo,
   purgeNotes,
   recoverNotes,
@@ -60,6 +62,7 @@ import {
   TEMPLATES_ID,
   TASKS_ID,
   setInTasks,
+  tickNoteTask,
   trashNotes,
   type Folder,
   type NoteRow,
@@ -230,6 +233,9 @@ function NoteEditing({
   const [linking, setLinking] = useState(false);
   // Link to a note (+): the sheet of notes to link.
   const [linkingNote, setLinkingNote] = useState(false);
+  // A card's ⋯; a task linked to this note (its chip beside the folder), opened in its box.
+  const [cardMenu, setCardMenu] = useState<CardAt | null>(null);
+  const [taskOpen, setTaskOpen] = useState<QuickTask | null>(null);
   const [hlNote, setHlNote] = useState<HighlightNote | null>(null);
   // Templates: the list to start from (From template), and the one to put a part in from (+).
   const [pickingTemplate, setPickingTemplate] = useState(pickTemplate);
@@ -353,12 +359,10 @@ function NoteEditing({
     editor.focus(null);
   };
 
-  // Reminders and alarms made from this note show as blue chips beside its folder.
+  // Reminders and alarms made from (or linked to) this note, and its tasks: blue chips beside its folder.
   const allItems = useStore((st) => st.items);
-  const linked = useMemo(
-    () => allItems.filter((i) => i.noteId === id).map((i): LinkedItem => ({ id: i.id, kind: i.kind, label: linkLabel(i) })),
-    [allItems, id]
-  );
+  const allTasks = useStore((st) => st.tasks);
+  const linked = useMemo(() => linkedToNote(id, allItems, allTasks), [allItems, allTasks, id]);
   useEffect(() => {
     if (state.isReady) editor.cel({ cmd: 'links', items: linked });
   }, [linked, state.isReady, editor]);
@@ -415,9 +419,34 @@ function NoteEditing({
         return;
       case 'cel-height':
         return;
-      case 'cel-item':
+      case 'cel-item': {
         done();
-        router.push({ pathname: '/edit', params: { id: m.payload, fromNote: '1' } });
+        // A task linked to this note opens in its box, here; an alarm or reminder in its editor.
+        const task = useStore.getState().tasks.find((t) => t.id === m.payload);
+        if (task) setTaskOpen(task);
+        else router.push({ pathname: '/edit', params: { id: m.payload, fromNote: '1' } });
+        return;
+      }
+      case 'cel-card-open': {
+        const { kind, ref } = m.payload;
+        if (kind === 'note') {
+          void flush().then(() => openNoteLink(ref, {}, here()));
+          return;
+        }
+        done();
+        if (!useStore.getState().items.some((i) => i.id === ref)) {
+          showToast(`That ${kind} was deleted.`, undefined, 'delete-outline');
+          return;
+        }
+        router.push({ pathname: '/edit', params: { id: ref, fromNote: '1' } });
+        return;
+      }
+      case 'cel-card-tick':
+        tickCard(m.payload.note, m.payload.index);
+        return;
+      case 'cel-card-more':
+        done();
+        setCardMenu(m.payload);
         return;
       case 'cel-search':
         // The keyboard makes way for the sheet. Add to note in it puts the words under the line they
@@ -488,17 +517,53 @@ function NoteEditing({
     };
   }
 
-  /** "Linked from" at the bottom, and the names on this note's link chips, as they are now. */
+  /** "Linked from" at the bottom, the names on this note's link chips, and what its cards show, as they are now. */
   const refreshLinks = () => {
     if (readOnly) return;
     notesDb()
       .then(async (db) => {
-        const ids = linkedNoteIds(latest.current?.html ?? initial.html);
-        const [items, info] = await Promise.all([backlinksOf(db, id), noteLinkInfo(db, ids)]);
+        const html = latest.current?.html ?? initial.html;
+        const ids = linkedNoteIds(html);
+        const cards = cardRefs(html);
+        const [items, info, notes] = await Promise.all([backlinksOf(db, id), noteLinkInfo(db, ids), noteCards(db, cards.notes)]);
         editor.cel({ cmd: 'backlinks', items });
         if (info.length) editor.cel({ cmd: 'nlData', items: info });
+        if (notes.length || cards.items.length) editor.cel({ cmd: 'cardData', notes, items: itemCards(cards.items, useStore.getState().items) });
       })
       .catch((e) => logProblem('Reading the links to a note', e));
+  };
+
+  /**
+   * A task ticked on a note's card in this note: done in that note (Undo puts it back). Not while
+   * that note is open behind this one: its page would write its own copy back over the tick.
+   */
+  const tickCard = (noteId: string, index: number) => {
+    const resend = () => refreshLinksRef.current();
+    if ([...openNoteScreens.values()].some((n) => n === noteId)) {
+      showToast('That note is open behind this one: tick it there.', undefined, 'information-outline');
+      resend();
+      return;
+    }
+    tick();
+    changeNotes(async (db) => {
+      const n = await getNote(db, noteId);
+      const words = n ? (noteTasks(n.html).find((t) => t.index === index)?.text ?? '') : '';
+      return (await tickNoteTask(db, noteId, index, true)) ? words : null;
+    })
+      .then((words) => {
+        resend();
+        if (words === null) return;
+        showToast(
+          `Done · ${words || 'Task'}`,
+          () => {
+            changeNotes((db) => tickNoteTask(db, noteId, index, false))
+              .then(resend)
+              .catch((e) => logProblem('Unticking a task', e));
+          },
+          'check'
+        );
+      })
+      .catch((e) => logProblem('Ticking a task on a card', e));
   };
   const refreshLinksRef = useRef(refreshLinks);
   useEffect(() => {
@@ -822,6 +887,13 @@ function NoteEditing({
     editor.focus(null);
   };
 
+  /** A card where the caret was: a note's, an alarm's or a reminder's; its data follows. */
+  const addCard = (card: LinkCardAttrs) => {
+    setLinkingNote(false);
+    editor.cel({ cmd: 'linkCard', card });
+    editor.focus(null);
+  };
+
   const addLink = (url: string, text?: string) => {
     setLinking(false);
     editor.cel({ cmd: 'link', url, text });
@@ -1074,11 +1146,25 @@ function NoteEditing({
         visible={linkingNote}
         noteId={id}
         onPick={addNoteLink}
+        onCard={addCard}
         onClose={() => {
           setLinkingNote(false);
           editor.focus(null);
         }}
       />
+      <CardMenu
+        card={cardMenu}
+        onClose={() => setCardMenu(null)}
+        onAct={(act, c) => {
+          if (act === 'open') {
+            if (c.kind === 'note') void flush().then(() => openNoteLink(c.ref, {}, here()));
+            else if (useStore.getState().items.some((i) => i.id === c.ref)) router.push({ pathname: '/edit', params: { id: c.ref, fromNote: '1' } });
+            else showToast(`That ${c.kind} was deleted.`, undefined, 'delete-outline');
+          } else if (act === 'link') editor.cel({ cmd: 'cardToLink', ref: c.ref, pos: c.pos });
+          else editor.cel({ cmd: 'cardRemove', ref: c.ref, pos: c.pos });
+        }}
+      />
+      <TaskComposer visible={!!taskOpen} editing={taskOpen} onClose={() => setTaskOpen(null)} />
       <LinkSheet
         visible={linking}
         withText={!state.celHasSelection}
@@ -1131,11 +1217,6 @@ function Preview({ initial, folder }: { initial: Initial; folder: string }) {
 }
 
 /** A blue chip's words: when it rings next ("Today, 8:00 PM", "Sun 6 Dec, 8:00 PM"), or Off. */
-function linkLabel(item: Item): string {
-  const next = item.enabled ? nextRing(item) : null;
-  return next ? `${fmtDay(ymd(next.at))}, ${fmtTime(minutesOf(next.at))}` : 'Off';
-}
-
 function Loading() {
   const insets = useSafeAreaInsets();
   return <View style={[s.root, { paddingTop: insets.top }]} />;

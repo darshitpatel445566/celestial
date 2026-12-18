@@ -1077,3 +1077,164 @@ html.quick [data-not-in-quick] {
 .tl-pill-row { display: flex; justify-content: flex-end; margin: 6px 0 -4px; user-select: none; -webkit-user-select: none; }
 .tl-pill { font: inherit; font-size: 13px; line-height: 1; padding: 6px 12px; border-radius: 999px; border: 1px solid #dcdbe6; background: #ffffff; color: #5d5c78; }
 .tl-pill-on { background: #fff5d9; border-color: #ffc93d; color: #26245e; }
+
+/* ── Cards in a note's text: a note (its tasks to tick) or an alarm/reminder ── */
+.ProseMirror .lc {
+  margin: 10px 0;
+  padding: 10px 6px 10px 12px;
+  border-radius: 16px;
+  border: 1px solid #e3e2ea;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.ProseMirror .lc.ProseMirror-selectednode {
+  outline: 2px solid rgba(63, 128, 255, 0.55);
+  outline-offset: 2px;
+}
+.ProseMirror .lc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}
+.ProseMirror .lc-head > b {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ProseMirror .lc-icon {
+  flex: none;
+  display: inline-flex;
+  color: #5d5c78;
+}
+.ProseMirror .lc-more {
+  flex: none;
+  align-self: flex-start;
+  width: 40px;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: #6b6a80;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+}
+.ProseMirror .lc-task {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding-right: 10px;
+}
+.ProseMirror .lc-check {
+  position: relative;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  box-sizing: border-box;
+  border: 2px solid #8e8c9e;
+  border-radius: 6px;
+  background: #ffffff;
+}
+.ProseMirror .lc-check::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
+.ProseMirror .lc-task.lc-done .lc-check {
+  border: 0;
+  background: #ffc93d
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231D1B3A' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E")
+    center / 13px no-repeat;
+}
+.ProseMirror .lc-words {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.ProseMirror .lc-task.lc-done .lc-words {
+  color: #6b6982;
+  text-decoration: line-through;
+}
+.ProseMirror .lc-sub,
+.ProseMirror .lc-preview {
+  font-size: 13px;
+  line-height: 1.35;
+  color: #6b6a80;
+  padding-right: 10px;
+}
+.ProseMirror .lc-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* An alarm (yellow edge) or a reminder (blue): its time big, its name and when it rings below. */
+.ProseMirror .lc-item {
+  border-left: 4px solid #ffc93d;
+}
+.ProseMirror .lc-reminder {
+  border-left-color: #3f80ff;
+}
+.ProseMirror .lc-badge {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff5d9;
+  color: #26245e;
+}
+.ProseMirror .lc-reminder .lc-badge {
+  background: #e8f0ff;
+  color: #3f80ff;
+}
+.ProseMirror .lc-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.ProseMirror .lc-text b {
+  font-weight: 600;
+  font-size: 18px;
+  line-height: 1.25;
+}
+.ProseMirror .lc-text small {
+  font-size: 13px;
+  line-height: 1.35;
+  color: #6b6a80;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Off, or gone: grey. */
+.ProseMirror .lc.lc-off {
+  background: #f4f4f7;
+  border-color: #e3e2ea;
+}
+.ProseMirror .lc-item.lc-off {
+  border-left-color: #c9c8d6;
+}
+.ProseMirror .lc-off .lc-head > b,
+.ProseMirror .lc-off .lc-text b {
+  color: #6b6a80;
+}

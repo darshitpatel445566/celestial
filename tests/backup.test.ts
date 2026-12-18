@@ -251,4 +251,13 @@ test('an alarm made from a note keeps its link to the note', () => {
   assert.equal(normalizeItem({ ...item, noteId: '' })?.noteId, undefined);
 });
 
+test("an alarm's linked notes and a task's note come back from a backup", () => {
+  const item = { ...newItem('alarm', NOW), id: 'a1', noteIds: ['n1', 'n2', 'n1', '', 7] } as unknown as Item;
+  assert.deepEqual(normalizeItem(JSON.parse(JSON.stringify(item)))?.noteIds, ['n1', 'n2']);
+  assert.equal(normalizeItem({ ...item, noteIds: [] })?.noteIds, undefined);
+  const data: BackupData = { items: [], tasks: [{ id: 't9', text: 'Bags', day: null, done: false, doneAt: null, createdAt: 1, order: 1, noteId: 'n4' }] };
+  const back = parseBackup(makeBackup(data, NOW));
+  assert.ok(back.ok && back.data.tasks?.[0].noteId === 'n4');
+});
+
 console.log(`backup tests: ${passed} passed`);

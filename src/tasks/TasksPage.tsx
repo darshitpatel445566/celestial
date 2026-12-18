@@ -13,12 +13,11 @@ import { listEntries, titleOf } from '../lib/schedule';
 import { useStore, useUi } from '../lib/store';
 import { taskEntries, type TaskEntry } from '../lib/tasks';
 import type { Item, QuickTask } from '../lib/types';
-import { noteTasks } from '../notes/noteTasks';
-import { ensureTasksFolder, listTaskNotes, setInTasks, setTaskColor, tickNoteTask, TASKS_ID, type TaskNote } from '../notes/sql';
+import { ensureTasksFolder, listTaskNotes, noteLinkInfo, setInTasks, setTaskColor, tickNoteTask, TASKS_ID, type TaskNote } from '../notes/sql';
 import { changeNotes, useNotesQuery, useRefreshOnFocus } from '../notes/store';
 import { AddButton, newNoteParams } from '../ui/AddMenu';
 import { BAR_HEIGHT } from '../ui/BottomBar';
-import { CARD_SWATCHES, tint } from '../notes/colors';
+import { CARD_SWATCHES, noteCardColor } from '../notes/colors';
 import { ColorPicker } from '../notes/ColorPicker';
 import { Checkbox, Sheet } from '../ui/controls';
 import { DragList, moved } from '../ui/DragList';
@@ -26,6 +25,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import { TabHeader } from '../ui/TabHeader';
 import { T } from '../ui/Text';
 import { accentFor, color, font, SIDE } from '../ui/theme';
+import { NoteTaskCard } from './NoteTaskCard';
 import { TaskBar, TaskComposer } from './TaskBar';
 
 type Bucket = 'overdue' | 'today' | 'tomorrow' | 'week' | 'month' | 'later';
@@ -64,13 +64,6 @@ const byTime = (a: Row, b: Row) =>
   (a.day ?? '') === (b.day ?? '') ? (a.minutes ?? 0) - (b.minutes ?? 0) : (a.day ?? '') < (b.day ?? '') ? -1 : 1;
 const byOrder = (a: QuickTask, b: QuickTask) => a.order - b.order;
 
-/** A card's colour: the one you picked, else one of the ready-made ones, the same each time for that note. */
-function cardColor(n: TaskNote): string {
-  if (n.color) return n.color;
-  let h = 0;
-  for (const ch of n.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return CARD_SWATCHES[h % CARD_SWATCHES.length];
-}
 
 /** An alarm's or reminder's label (yellow Alarm, blue Reminder, as on the Alarms page), or a note's. */
 function Label({ kind, text }: { kind: 'alarm' | 'reminder' | 'note'; text: string }) {
@@ -92,6 +85,10 @@ export function TasksPage() {
   const insets = useSafeAreaInsets();
   const items = useStore((st) => st.items);
   const quick = useStore((st) => st.tasks);
+  // The notes your tasks link to: their names under the tasks' words (tap one to open it).
+  const linkedIds = useMemo(() => [...new Set(quick.flatMap((t) => (t.noteId && !t.done ? [t.noteId] : [])))], [quick]);
+  const linkedInfo = useNotesQuery(`task-notes:${linkedIds.join(',')}`, (db) => noteLinkInfo(db, linkedIds)).data;
+  const noteOf = useMemo(() => new Map((linkedInfo ?? []).map((n) => [n.id, n])), [linkedInfo]);
   const toggleTask = useStore((st) => st.toggleTask);
   const showToast = useUi((st) => st.showToast);
   const [now, setNow] = useState(() => Date.now());
@@ -196,6 +193,26 @@ export function TasksPage() {
   const when = (day: string | null, minutes: number) =>
     !day || day === today || day === addDays(today, 1) ? fmtTime(minutes) : `${fmtDate(day)} · ${fmtTime(minutes)}`;
 
+  /** The note a task links to: its name, tap to open it. */
+  const taskNote = (noteId: string) => {
+    const n = noteOf.get(noteId);
+    const gone = n?.state === 'gone';
+    const name = !n ? 'Note' : gone ? 'Deleted note' : n.title || 'Untitled note';
+    return (
+      <Pressable
+        onPress={gone ? undefined : () => router.push({ pathname: '/note', params: { id: noteId, from: 'Tasks', ...(n?.state === 'deleted' ? { deleted: '1' } : {}) } })}
+        hitSlop={6}
+        style={({ pressed }) => [s.taskNote, pressed && s.pressed]}
+        accessibilityRole="button"
+        accessibilityLabel={`Open the note ${name}`}>
+        <Icon name={gone ? 'note-off-outline' : 'note-text-outline'} size={14} c={color.ink2} />
+        <T v="cap" c={color.ink2} numberOfLines={1} style={s.labelText}>
+          {name}
+        </T>
+      </Pressable>
+    );
+  };
+
   const quickRow = (t: QuickTask, item: Item | null, day: string | null, showDay = false) => (
     <View style={s.row}>
       <Checkbox checked={false} onPress={() => tickQuick(t, item, day)} size={22} round accent={item ? accentFor(item.kind) : undefined} />
@@ -210,6 +227,7 @@ export function TasksPage() {
             {fmtDate(day)}
           </T>
         ) : null}
+        {t.noteId ? taskNote(t.noteId) : null}
       </Pressable>
     </View>
   );
@@ -360,45 +378,16 @@ export function TasksPage() {
           <View style={s.grid}>
             {columns.map((col, c) => (
               <View key={c} style={s.col}>
-                {col.map((n) => {
-                  const all = noteTasks(n.html);
-                  const open = all.filter((t) => !t.checked);
-                  return (
-                    <Pressable
-                      key={n.id}
-                      onPress={() => router.push({ pathname: '/note', params: { id: n.id, from: 'Tasks', tasks: '1' } })}
-                      onLongPress={() => setCard(n)}
-                      style={({ pressed }) => [s.card, { backgroundColor: tint(cardColor(n), 0.14), borderColor: tint(cardColor(n), 0.3) }, pressed && s.pressed]}
-                      accessibilityRole="button"
-                      accessibilityHint="Opens the note at its checklist. Hold for its colour, or to take it off Tasks">
-                      <T v="subMedium" numberOfLines={2}>
-                        {n.title || 'Untitled'}
-                      </T>
-                      {open.slice(0, 3).map((t) => (
-                        <View key={t.index} style={s.cardItem}>
-                          <Checkbox checked={false} onPress={() => tickNote(n, t.index, t.text)} size={20} />
-                          <T v="foot" numberOfLines={2} style={s.flex}>
-                            {t.text || ' '}
-                          </T>
-                        </View>
-                      ))}
-                      {open.length > 3 ? (
-                        <T v="cap" c={color.ink2}>
-                          + {open.length - 3} more
-                        </T>
-                      ) : null}
-                      {all.length === 0 ? (
-                        <T v="foot" c={color.ink2} numberOfLines={3}>
-                          {n.text}
-                        </T>
-                      ) : open.length === 0 ? (
-                        <T v="foot" c={color.ink2}>
-                          All done
-                        </T>
-                      ) : null}
-                    </Pressable>
-                  );
-                })}
+                {col.map((n) => (
+                  <NoteTaskCard
+                    key={n.id}
+                    note={n}
+                    onOpen={() => router.push({ pathname: '/note', params: { id: n.id, from: 'Tasks', tasks: '1' } })}
+                    onLongPress={() => setCard(n)}
+                    onTick={(index, text) => tickNote(n, index, text)}
+                    hint="Opens the note at its checklist. Hold for its colour, or to take it off Tasks"
+                  />
+                ))}
               </View>
             ))}
           </View>
@@ -422,7 +411,7 @@ export function TasksPage() {
           <>
             <View style={s.picker}>
               <ColorPicker
-                value={cardColor(card)}
+                value={noteCardColor(card.id, card.color)}
                 swatches={CARD_SWATCHES}
                 onChange={(hex) => {
                   const id = card.id;
@@ -475,12 +464,11 @@ const s = StyleSheet.create({
   noteIcon: { width: 22, alignItems: 'center', paddingTop: 1 },
   label: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, height: 20, borderRadius: 6, maxWidth: '100%' },
   labelText: { flexShrink: 1 },
+  taskNote: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%', paddingVertical: 2 },
   undated: { paddingTop: 6 },
   rule: { marginTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line },
   more: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 8 },
   grid: { flexDirection: 'row', gap: 10, paddingHorizontal: 12, marginTop: 14 },
   col: { flex: 1, gap: 10 },
-  card: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: color.line, backgroundColor: color.bg, padding: 12, gap: 6 },
-  cardItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   hint: { paddingHorizontal: SIDE, paddingTop: 18 },
 });

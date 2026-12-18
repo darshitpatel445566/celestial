@@ -80,6 +80,8 @@ export type QuickTask = {
   createdAt: number;
   /** Your own order among the tasks of the same day (dragging) */
   order: number;
+  /** A note linked from its box: the task shows the note's name (tap opens it), the note shows the task */
+  noteId?: string | null;
 };
 
 export type Item = {
@@ -123,6 +125,8 @@ export type Item = {
   skip?: string[];
   /** Made from a note's blue + ("Reminder about this note"): that note's id */
   noteId?: string;
+  /** Notes linked from its editor ("+ Link a note"); each shows it beside its folder chip */
+  noteIds?: string[];
   /** Made from a single-line task on the Tasks page (its time): that task's id */
   taskId?: string;
   createdAt: number;

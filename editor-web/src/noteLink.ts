@@ -19,6 +19,7 @@ import type { CelMessage, NoteLinkAttrs, NoteLinkInfo } from '../../src/notes/ed
 import { everFocused } from './attachments';
 import { unfoldAround } from './extras';
 import { OPEN } from './linkbox';
+import { chipToCard } from './linkCard';
 import { place } from './menuPlace';
 import { isTyping } from './typing';
 
@@ -26,6 +27,7 @@ const SVG = (path: string, size: number) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 /** A page with its corner turned: a note. */
 export const NOTE_ICON = SVG('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>', 16);
+const CARD = SVG('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h10M7 14h6"/>', 20);
 const REMOVE = SVG('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>', 20);
 
 // ── What the chips know about their notes ───────────────────────────────────
@@ -308,6 +310,7 @@ export function noteLinkBarPlugin(editor: () => Editor, post: (m: CelMessage) =>
       bar.setAttribute('aria-label', 'Note link');
       bar.innerHTML =
         `<div class="sel-row"><button type="button" class="sel-btn text" data-act="open">${OPEN}<span>Open</span></button>` +
+        `<button type="button" class="sel-btn text" data-act="card">${CARD}<span>Card</span></button>` +
         `<button type="button" class="sel-btn text" data-act="remove">${REMOVE}<span>Remove</span></button></div>`;
       host.append(bar);
       let current: { pos: number; node: PMNode } | null = null;
@@ -321,6 +324,9 @@ export function noteLinkBarPlugin(editor: () => Editor, post: (m: CelMessage) =>
           hide();
           return;
         }
+        // A part of a note stays a link; a whole note can show as a card.
+        const card = bar.querySelector('[data-act="card"]') as HTMLElement | null;
+        if (card) card.hidden = !!(current.node.attrs as NoteLinkAttrs).section;
         place(bar, host, view, current.pos, current.pos + current.node.nodeSize);
       };
       // Buttons keep the caret where it is.
@@ -334,6 +340,10 @@ export function noteLinkBarPlugin(editor: () => Editor, post: (m: CelMessage) =>
         if (b.getAttribute('data-act') === 'open') {
           const a = chip.node.attrs as NoteLinkAttrs;
           post({ type: 'cel-nl-open', payload: { note: a.note, section: a.section ?? null } });
+          return;
+        }
+        if (b.getAttribute('data-act') === 'card') {
+          chipToCard(editor(), chip.pos);
           return;
         }
         // Remove: the chip goes (a space after it too, so no double space is left).
@@ -440,7 +450,7 @@ export function goTo(view: EditorView, target: { section?: string | null; link?:
   } else if (target.link) {
     view.state.doc.descendants((node, p) => {
       if (pos >= 0) return false;
-      if (node.type.name === 'noteLink' && node.attrs.note === target.link) {
+      if ((node.type.name === 'noteLink' && node.attrs.note === target.link) || (node.type.name === 'linkCard' && node.attrs.kind === 'note' && node.attrs.ref === target.link)) {
         pos = p;
         return false;
       }

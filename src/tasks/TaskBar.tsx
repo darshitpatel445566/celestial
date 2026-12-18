@@ -8,8 +8,10 @@ import { fmtDate, fmtTime } from '../lib/format';
 import { tick } from '../lib/haptics';
 import { useStore, useUi } from '../lib/store';
 import type { Kind, QuickTask } from '../lib/types';
+import { LinkNoteSheet } from '../notes/LinkNoteSheet';
 import { useQuick } from '../notes/quick';
-import { TASKS_ID } from '../notes/sql';
+import { noteLinkInfo, TASKS_ID } from '../notes/sql';
+import { useNotesQuery } from '../notes/store';
 import { Chip, Sheet } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { T } from '../ui/Text';
@@ -26,6 +28,10 @@ export function TaskComposer({ visible, editing, onClose }: { visible: boolean; 
   const [day, setDay] = useState<string | null>(null);
   const [calendar, setCalendar] = useState(false);
   const [timeKind, setTimeKind] = useState(false);
+  // A note linked from the box: the task shows its name, the note shows the task.
+  const [noteId, setNoteId] = useState<string | null>(null);
+  const [pickingNote, setPickingNote] = useState(false);
+  const noteInfo = useNotesQuery(`task-note:${noteId ?? ''}`, (db) => noteLinkInfo(db, noteId ? [noteId] : [])).data?.[0];
   const input = useRef<TextInputInstance>(null);
   // Fresh each time it opens: empty, or the task being changed.
   const [shown, setShown] = useState(false);
@@ -36,6 +42,8 @@ export function TaskComposer({ visible, editing, onClose }: { visible: boolean; 
       setDay(editing?.day ?? null);
       setCalendar(false);
       setTimeKind(false);
+      setNoteId(editing?.noteId ?? null);
+      setPickingNote(false);
     }
   }
   const today = todayYmd();
@@ -53,10 +61,10 @@ export function TaskComposer({ visible, editing, onClose }: { visible: boolean; 
     const store = useStore.getState();
     let id: string;
     if (editing) {
-      store.updateQuickTask(editing.id, { text: words, day });
+      store.updateQuickTask(editing.id, { text: words, day, noteId });
       id = editing.id;
     } else {
-      id = store.addQuickTask(words, day);
+      id = store.addQuickTask(words, day, noteId);
     }
     setText('');
     if (kind) {
@@ -70,6 +78,7 @@ export function TaskComposer({ visible, editing, onClose }: { visible: boolean; 
       setDay(null);
       setCalendar(false);
       setTimeKind(false);
+      setNoteId(null);
     }
   };
 
@@ -112,6 +121,13 @@ export function TaskComposer({ visible, editing, onClose }: { visible: boolean; 
         ) : (
           <Chip small icon="clock-outline" label="Time" selected={timeKind} onPress={() => setTimeKind((v) => !v)} />
         )}
+        <Chip
+          small
+          icon={noteId ? 'note-text-outline' : 'file-link-outline'}
+          label={noteId ? (noteInfo && noteInfo.state !== 'gone' ? noteInfo.title || 'Untitled note' : 'Note') : 'Note'}
+          selected={!!noteId}
+          onPress={() => setPickingNote(true)}
+        />
       </ScrollView>
       {calendar ? (
         <View style={s.calendar}>
@@ -152,6 +168,31 @@ export function TaskComposer({ visible, editing, onClose }: { visible: boolean; 
           <Icon name={editing ? 'check' : 'arrow-up'} size={22} c={color.ink} />
         </Pressable>
       </View>
+      <LinkNoteSheet
+        visible={pickingNote}
+        noteId=""
+        mode="pick"
+        title="Link a note"
+        exclude={noteId ? [noteId] : []}
+        onPick={(l) => {
+          setPickingNote(false);
+          setNoteId(l.note);
+          setTimeout(() => input.current?.focus(), 80);
+        }}
+        onUnlink={
+          noteId
+            ? () => {
+                setPickingNote(false);
+                setNoteId(null);
+                setTimeout(() => input.current?.focus(), 80);
+              }
+            : undefined
+        }
+        onClose={() => {
+          setPickingNote(false);
+          setTimeout(() => input.current?.focus(), 80);
+        }}
+      />
       {editing ? (
         <Pressable onPress={remove} style={s.delete} accessibilityRole="button">
           <Icon name="delete-outline" size={20} c={color.red} />

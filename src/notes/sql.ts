@@ -4,9 +4,10 @@
  * Ready for sync later (Stage 6): every row has a random id and timestamps, deletes are marked
  * (deleted_at), and notes erased for good leave a tombstone.
  */
-import type { Backlink, NoteFont, NoteLinkInfo } from './editor/protocol';
+import { noteCardColor, tint } from './colors';
+import type { Backlink, CardNote, NoteFont, NoteLinkInfo } from './editor/protocol';
 import { hostOf, linkBoxUrls } from './linkMeta';
-import { linkContext, noteName, sectionsOf, withSectionId } from './links';
+import { linkContext, noteName, sectionsOf, stripItemCards, withSectionId } from './links';
 import { noteTasks, setNoteTask } from './noteTasks';
 import { STARTERS } from './templates';
 
@@ -711,6 +712,63 @@ export async function listTaskNotes(db: SqlDb): Promise<TaskNote[]> {
     color: r.task_color ?? '',
     createdAt: r.created_at,
   }));
+}
+
+/** These notes as cards show them (deleted ones too, marked), in the order asked. */
+export async function notesByIds(db: SqlDb, ids: string[]): Promise<(TaskNote & { deleted: boolean })[]> {
+  if (!ids.length) return [];
+  const rows = await db.all<{ id: string; title: string; html: string; text: string; folder_id: string; in_tasks: number; task_color: string; created_at: number; deleted_at: number | null }>(
+    `SELECT id, title, html, text, folder_id, in_tasks, task_color, created_at, deleted_at FROM notes WHERE id IN (${ids.map(() => '?').join(', ')})`,
+    ids
+  );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return ids.flatMap((id) => {
+    const r = byId.get(id);
+    if (!r) return [];
+    return [{ id, title: r.title, html: r.html, text: r.text, folderId: r.folder_id, inTasks: !!r.in_tasks, color: r.task_color ?? '', createdAt: r.created_at, deleted: r.deleted_at !== null }];
+  });
+}
+
+/** What note cards in a note's text show: name, colour, first open tasks (ids asked for and not found: gone). */
+export async function noteCards(db: SqlDb, ids: string[]): Promise<CardNote[]> {
+  const found = new Map((await notesByIds(db, ids)).map((n) => [n.id, n]));
+  return ids.map((id): CardNote => {
+    const n = found.get(id);
+    if (!n) return { id, title: '', bg: '', border: '', tasks: [], open: 0, total: 0, preview: '', state: 'gone' };
+    const all = noteTasks(n.html);
+    const open = all.filter((t) => !t.checked);
+    const c = noteCardColor(n.id, n.color);
+    return {
+      id,
+      title: noteName({ title: n.title ?? '', text: n.text ?? '' }),
+      bg: tint(c, 0.14),
+      border: tint(c, 0.3),
+      tasks: open.slice(0, 3).map((t) => ({ index: t.index, text: t.text })),
+      open: open.length,
+      total: all.length,
+      preview: all.length ? '' : (n.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 160),
+      state: n.deleted ? 'deleted' : 'ok',
+    };
+  });
+}
+
+/** The notes (not deleted, not templates) with a card for this alarm or reminder in their text. */
+export async function notesWithItemCard(db: SqlDb, itemId: string): Promise<string[]> {
+  const rows = await db.all<{ id: string }>(
+    'SELECT id FROM notes WHERE deleted_at IS NULL AND folder_id <> ? AND instr(html, ?) > 0 ORDER BY updated_at DESC',
+    [TEMPLATES_ID, `data-item-link="${itemId}"`]
+  );
+  return rows.map((r) => r.id);
+}
+
+/** Takes this alarm's or reminder's cards out of a note's text (unlinked from its editor). */
+export async function unlinkItemCards(db: SqlDb, noteId: string, itemId: string, now: number = Date.now()): Promise<boolean> {
+  const n = await getNote(db, noteId);
+  if (!n) return false;
+  const html = stripItemCards(n.html, itemId);
+  if (html === n.html) return false;
+  const all = noteTasks(html);
+  return saveNote(db, noteId, { title: n.title, html, text: n.text, checks: all.length, checked: all.filter((t) => t.checked).length }, now);
 }
 
 /** A task note card's colour ('' = one picked for it). Not an edit: its date stays. */

@@ -4,12 +4,13 @@ import { Linking, Platform } from 'react-native';
 
 import { tick } from '../../lib/haptics';
 import { logProblem } from '../../lib/problems';
-import { useUi } from '../../lib/store';
+import { useStore, useUi } from '../../lib/store';
 import { openAskAi } from '../../ui/AskAi';
 import { readAloud } from '../../ui/ReadAloud';
 import { openWebSearch } from '../../ui/WebSearch';
 import { openLinkBoxSheet } from '../LinkBoxSheet';
-import { noteLinkInfo } from '../sql';
+import { itemCards } from '../cards';
+import { noteCards, noteLinkInfo } from '../sql';
 import { notesDb } from '../store';
 import { boxPreview, previewFor } from '../linkPreview';
 import { openBrowser, parseWebSource } from '../web/openBrowser';
@@ -65,6 +66,15 @@ export function handleSharedMessage(m: CelMessage, editor: CelInstance, from?: {
         .then((db) => noteLinkInfo(db, ids))
         .then((items) => editor.cel({ cmd: 'nlData', items }))
         .catch((e) => logProblem('Reading linked notes', e));
+      return true;
+    }
+    case 'cel-card-need': {
+      // Cards: what their notes (name, colour, open tasks) and alarms (time, when) are now.
+      const { notes, items } = m.payload;
+      void notesDb()
+        .then((db) => noteCards(db, notes))
+        .then((n) => editor.cel({ cmd: 'cardData', notes: n, items: itemCards(items, useStore.getState().items) }))
+        .catch((e) => logProblem('Reading what cards show', e));
       return true;
     }
     case 'cel-lb-open':

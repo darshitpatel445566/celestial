@@ -51,6 +51,9 @@ page('photo', title('') + '<div data-att="a1"></div><p></p>');
 page('list', title('') + '<ul><li><p></p></li></ul>');
 page('words', title('Hello') + '<p>Some text</p>');
 page('taskstart', title('') + '<ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p></p></li></ul>');
+// Update 44: cards (a note's, an alarm's) and a chip that can become a card.
+page('cards', title('Plan') + '<p>Before</p><div data-link-card="note" data-note-link="n2" data-label="Rates"></div><div data-link-card="alarm" data-item-link="a1" data-label="Gym"></div><p>After</p>');
+page('cardchip', title('Plan') + '<p>' + chip('n2', 'Rates') + ' </p><p>Words ' + chip('n3', 'Belts') + ' more</p><p></p>');
 page('tasks', title('Mill') + '<p>Plan</p><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Weighbridge</p></li><li data-type="taskItem" data-checked="true"><p>Belts</p></li></ul><p>After</p>');
 page('sections', title('Rates') + '<p>Intro</p><h2>Diesel</h2><p>92</p><h2 data-sid="sKeep">Rice</h2><p>40</p><h2 data-sid="sKeep">Copy</h2><p>x</p>');
 page('chips', title('Meeting') + `<p>Ramesh sends ${chip('r1', 'Rates › Diesel', 'sD')} by Friday</p><p>See ${chip('gone1', 'Old note')} and ${chip('del1', 'Binned')} too</p><p>End line</p>`);

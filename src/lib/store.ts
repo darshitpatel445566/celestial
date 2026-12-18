@@ -15,8 +15,8 @@ type State = {
   sliderHint: { alarm: boolean; pre: boolean };
   /** Single-line tasks from the Tasks page */
   tasks: QuickTask[];
-  addQuickTask: (text: string, day: string | null) => string;
-  updateQuickTask: (id: string, patch: Partial<Pick<QuickTask, 'text' | 'day'>>) => void;
+  addQuickTask: (text: string, day: string | null, noteId?: string | null) => string;
+  updateQuickTask: (id: string, patch: Partial<Pick<QuickTask, 'text' | 'day' | 'noteId'>>) => void;
   setQuickTaskDone: (id: string, done: boolean) => void;
   removeQuickTask: (id: string) => void;
   /** These tasks in this order (one day's, after a drag) */
@@ -51,16 +51,17 @@ function setTask(item: Item, lineId: string, occurrence: string | null, done: bo
 
 export const useStore = create<State>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       items: [],
       tags: DEFAULT_TAGS,
       sliderHint: { alarm: false, pre: false },
       tasks: [],
-      addQuickTask: (text, day) => {
+      addQuickTask: (text, day, noteId = null) => {
         const id = uid();
-        set((s) => ({
-          tasks: [...s.tasks, { id, text: text.trim(), day, done: false, doneAt: null, createdAt: Date.now(), order: s.tasks.reduce((m, t) => Math.max(m, t.order), 0) + 1 }],
-        }));
+        const order = get().tasks.reduce((m, t) => Math.max(m, t.order), 0) + 1;
+        const task: QuickTask = { id, text: text.trim(), day, done: false, doneAt: null, createdAt: Date.now(), order };
+        if (noteId) task.noteId = noteId;
+        set((s) => ({ tasks: [...s.tasks, task] }));
         return id;
       },
       updateQuickTask: (id, patch) => set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) })),

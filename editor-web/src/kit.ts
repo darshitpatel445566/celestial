@@ -40,6 +40,7 @@ import {
 } from './attachments';
 import { boxToLink, linkBarPlugin, linkBoxLine, linkBoxNode, LinkBoxPlugins, removeBox, setLinkPreview } from './linkbox';
 import { backlinksPlugin, backlinksTyping, setBacklinks } from './backlinks';
+import { cardToLink, insertCard, linkCardNode, linkCardTapPlugin, removeCard, setCardData } from './linkCard';
 import { setTasksFlag, tasksPillPlugin } from './tasksPill';
 import {
   goTo,
@@ -502,6 +503,8 @@ const CHEVRON =
   '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6B6982" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 const BELL_ICON =
   '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#3F80FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>';
+const TASK_ICON =
+  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#3F80FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>';
 const ALARM_ICON =
   '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#3F80FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 9.5V13l2.5 1.5M4.5 5.5 7 3.5M19.5 5.5 17 3.5"/></svg>';
 
@@ -529,10 +532,10 @@ function chipDom(label: string, tags: string[], items: LinkedItem[]): HTMLElemen
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.className = 'chip item-chip';
-    chip.setAttribute('aria-label', `${item.kind === 'alarm' ? 'Alarm' : 'Reminder'} ${item.label}. Change it`);
+    chip.setAttribute('aria-label', `${item.kind === 'alarm' ? 'Alarm' : item.kind === 'task' ? 'Task' : 'Reminder'} ${item.label}. ${item.kind === 'task' ? 'Open it' : 'Change it'}`);
     const words = document.createElement('span');
     words.textContent = item.label;
-    chip.innerHTML = item.kind === 'alarm' ? ALARM_ICON : BELL_ICON;
+    chip.innerHTML = item.kind === 'alarm' ? ALARM_ICON : item.kind === 'task' ? TASK_ICON : BELL_ICON;
     chip.append(words);
     chip.addEventListener('mousedown', (event) => event.preventDefault());
     chip.addEventListener('click', (event) => {
@@ -718,6 +721,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       attachmentNode(post),
       linkBoxNode(post),
       LinkBoxPlugins,
+      linkCardNode(post),
       NoteLink,
       SectionIds,
       VoiceTextMark,
@@ -774,6 +778,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       attachmentTapPlugin(post),
       linkBarPlugin(() => this.editor, post),
       noteLinkTapPlugin(post),
+      linkCardTapPlugin(),
       noteLinkBarPlugin(() => this.editor, post),
       noteLinkNeedPlugin(post),
       goToFlashPlugin(),
@@ -1031,6 +1036,19 @@ function run(editor: Editor, command: CelCommand) {
       return;
     case 'backlinks':
       setBacklinks(command.items);
+      return;
+    case 'linkCard':
+      if (!editor.isEditable) return;
+      insertCard(editor, command.card);
+      return;
+    case 'cardData':
+      setCardData(command.notes, command.items);
+      return;
+    case 'cardToLink':
+      cardToLink(editor, command.ref, command.pos);
+      return;
+    case 'cardRemove':
+      removeCard(editor, command.ref, command.pos);
       return;
     case 'lbData':
       setLinkPreview(command.url, command.preview);
