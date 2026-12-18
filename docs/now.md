@@ -31,7 +31,12 @@ quick update (run 50277427439 ✓). index.ts now uses SUPABASE_SECRET_KEYS.defau
 limit), `--yes` (CLI won't prompt in CI), `--remote=<ref>` (with =). Run 50278778175 ✓: secret set,
 function deployed, check passed (401 without key, /latest with key, tools/list has push_page).
 CONNECTOR LIVE: https://mklgzamwxwlskxfjyxnf.supabase.co/functions/v1/celestial/mcp
-Sent him the last steps (Claude custom connector + header, Celestial key, a test push). Waiting for his result.
+Sent him the last steps (Claude custom connector + header, Celestial key, a test push).
+16:2x Claude's form: key goes in "API key" (Send as: Authorization: Bearer), no extra header.
+16:28 his test page reached the connector ("Hello from Claude — connector test"; list_pages works
+from Claude, so the connector handshake is proven). 16:31 he asked for a refresh button on the
+Claude tab → quick update run 50281568071 ✓ (button in TabHeader actions; toast "No new pages." /
+the error). Waiting: does the page arrive in the app.
 Secrets explained to him 18 Dec 15:50: SUPABASE_ACCESS_TOKEN = Supabase → Account → Access Tokens
 (scoped by default now: celestial project only, Edge Functions + Edge function secrets, Read and write);
 CELESTIAL_KEY = a password he makes (40 letters/numbers), kept in his password manager.
