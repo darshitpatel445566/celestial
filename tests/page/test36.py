@@ -1,6 +1,8 @@
 """Update 36 on the note page: empty rule, section ids, link chips, Open/Remove bar, insert,
 goTo (unfold, scroll, flash), Linked from, read-only."""
 import json, sys
+
+sys.dont_write_bytecode = True  # no __pycache__ in the repo
 sys.path.insert(0, __import__('os').path.dirname(__file__))
 from lib import *
 
