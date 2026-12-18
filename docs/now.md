@@ -14,7 +14,15 @@ Tasks: he wants it designed from scratch — tasks from alarms/reminders + topic
 17:46 his answer: too complicated. NEW DIRECTION: Tasks tab = Google Keep-like lists (topics, undated),
 add as many lists as he likes; the default list also shows alarm/reminder tasks with Alarm/Reminder
 labels; a quick "add a task" bar (like the quick note) puts tasks in the default list unless a list is
-picked. No Days/Calendar views for now. He asked for a simple UI mockup first (sent 17:5x). Waiting.
+picked. No Days/Calendar views for now. He asked for a simple UI mockup first (sent 17:5x).
+17:53: main list sections Overdue/Today/Tomorrow/This week/This month (not overwhelming); a Completed page
+from the top; everything links to everything (task↔note↔alarm/reminder) with cards on both sides; a bell
+beside ⋯ on notes/topics (Keep-style reminder). Mockup 2 + questions sent 17:5x.
+18:01 SETTLED: topic = a NOTE. In a note, a small tap on a checklist ("Show in Tasks") puts the whole note
+on the Tasks page as a card (title + a couple of open items; tap opens the note). Notes made from the Tasks
+page's quick note go to a new fixed folder "Tasks" and show there automatically. Reminder/revision = per
+whole note (bell beside ⋯). Main list: Overdue/Today/Tomorrow open; This week/This month in a folded panel.
+Plain notes never show on Tasks. Mockup 3 + last questions sent 18:0x. Waiting.
 
 ## 18 Dec 17:24: his round 2 — browser fixes shipped; Alarms/Tasks redesign proposed (mockup), waiting for his OK
 Shipped (quick update run 50290606750): Recent = 5; bookmark folders (store folders[], bookmark.folder;
