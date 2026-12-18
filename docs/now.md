@@ -4,6 +4,9 @@ Updated after every step, so "continue" can pick up from here in a fresh convers
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
 ## 15 Dec 13:09: his check of Update 35 ("everything's working great") → Update 36 being built
+**WORK IN PROGRESS lives on branch `wip/update-36` (pushed after each step).** The workspace was reset
+on 18 Dec and the first, unpushed pass was lost; it was redone from this plan. To resume: `git fetch &&
+git checkout wip/update-36`, then finish, test, and merge into main to ship.
 Plan sent ~13:25 (auto mode: building without waiting; he can redirect before it ships).
 Fixes:
 1. Folder lists: Templates + Recently deleted in their own card under the folders (Notes home);
