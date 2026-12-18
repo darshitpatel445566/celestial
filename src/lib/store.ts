@@ -113,7 +113,7 @@ export const useStore = create<State>()(
 );
 
 /** The tabs along the bottom bar. */
-export type HomePage = 'alarms' | 'tasks' | 'notes' | 'claude';
+export type HomePage = 'alarms' | 'tasks' | 'notes' | 'claude' | 'browser';
 
 /** The chips over the Alarms and Tasks lists: everything, one kind, or one tag. */
 export type HomeFilter = 'all' | 'alarm' | 'reminder' | `tag:${string}`;

@@ -5,6 +5,8 @@ import { BackHandler, Linking, Platform, Pressable, ScrollView, Share, StyleShee
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
 
+import { samePage } from '../browser/address';
+import { useBrowser } from '../browser/store';
 import { useUi } from '../lib/store';
 import { QUIET_MENU } from '../notes/editor/protocol';
 import { hostOf } from '../notes/linkMeta';
@@ -46,6 +48,7 @@ export default function Browse() {
   const web = useRef<WebView<object>>(null);
   const [first] = useState(() => params.url ?? 'about:blank');
   const [nav, setNav] = useState({ url: params.url ?? '', title: '', canGoBack: false });
+  const bookmarks = useBrowser((st) => st.bookmarks);
   const [progress, setProgress] = useState(0);
   const [menu, setMenu] = useState(false);
   const [listOpen, setListOpen] = useState(false);
@@ -73,6 +76,8 @@ export default function Browse() {
 
   const onNav = (n: WebViewNavigation) => {
     setNav((p) => ({ ...p, canGoBack: n.canGoBack, url: n.url || p.url, title: n.title && !/^https?:/.test(n.title) ? n.title : p.title }));
+    // A page that finished loading, with its own title: the Browser tab's Recent.
+    if (!n.loading && /^https?:\/\//i.test(n.url) && n.title && !/^https?:/.test(n.title)) useBrowser.getState().visit(n.url, n.title);
   };
 
   const act = (key: string) => {
@@ -108,6 +113,7 @@ export default function Browse() {
   ];
 
   const host = hostOf(page.url);
+  const marked = bookmarks.some((b) => samePage(b.url, page.url));
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
@@ -129,6 +135,19 @@ export default function Browse() {
             </T>
           ) : null}
         </View>
+        <Pressable
+          onPress={() => {
+            const url = live.current.url || page.url;
+            if (!/^https?:\/\//i.test(url)) return;
+            const on = useBrowser.getState().toggleBookmark(url, page.title || hostOf(url));
+            showToast(on ? 'Bookmarked: it’s on the Browser tab' : 'Bookmark removed', undefined, on ? 'star' : 'star-outline');
+          }}
+          style={s.iconBtn}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={marked ? 'Remove bookmark' : 'Bookmark this page'}>
+          <Icon name={marked ? 'star' : 'star-outline'} size={24} c={marked ? color.yellowDeep : color.ink} />
+        </Pressable>
         <Pressable onPress={() => setMenu(true)} style={s.iconBtn} hitSlop={6} accessibilityRole="button" accessibilityLabel="More">
           <Icon name="dots-horizontal" size={24} c={color.ink} />
         </Pressable>

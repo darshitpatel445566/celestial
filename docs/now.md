@@ -3,6 +3,15 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 18 Dec 16:38: Browser tab (quick update) — he: "works perfectly… add a bookmark bar, and all. You can start now."
+Built: 5th tab `(tabs)/browser.tsx`: address/search box (src/browser/address.ts addressOf: address →
+https, else Google; tests/address.test.ts), bookmark bar (tiles; hold = remove, Undo), Recent (15,
+newest first; hold = forget; Clear with Undo), Highlighted pages (sql webHighlightPages). Store
+src/browser/store.ts (zustand persist 'celestial-browser' in appStorage: bookmarks, history ≤150;
+NOT in backups yet). browse.tsx: ☆ in the header toggles a bookmark; pages that finish loading with
+a title go into Recent. He also asked: is all app data in Supabase now (no: only Claude pages), and
+can we start iPhone/PC (not yet: Stage 6 sync/login first, build-plan.md).
+
 ## 18 Dec ~14:30: Update 38 (Claude) shipped as an APK — connector deploys once he sends the project ref
 Main 7be869f, run 50256931337: Check ✓, APK ✓ (celestial-build-38.apk, release apk-de17caadba9a),
 emulator: opened and still running after 25 s ✓. Connector run 50256931360 skipped (no PROJECT_REF yet).

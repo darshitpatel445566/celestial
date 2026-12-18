@@ -1071,6 +1071,14 @@ const toWebHighlight = (r: WebHighlightSql): WebHighlight => ({
 /** The page a web address shows (its #part only scrolls within it). */
 export const pageKey = (url: string) => url.split('#')[0];
 
+/** Pages with highlights, the most recently highlighted first (the Browser tab). */
+export async function webHighlightPages(db: SqlDb, limit = 20): Promise<{ url: string; title: string; count: number; at: number }[]> {
+  return db.all(
+    'SELECT url, MAX(title) AS title, COUNT(*) AS count, MAX(created_at) AS at FROM web_highlights GROUP BY url ORDER BY at DESC LIMIT ?',
+    [limit]
+  );
+}
+
 export async function listWebHighlights(db: SqlDb, url: string): Promise<WebHighlight[]> {
   const rows = await db.all<WebHighlightSql>('SELECT * FROM web_highlights WHERE url = ? ORDER BY created_at', [pageKey(url)]);
   return rows.map(toWebHighlight);
