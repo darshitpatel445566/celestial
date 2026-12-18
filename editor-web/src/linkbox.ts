@@ -7,7 +7,7 @@
  * in). With the caret in a link, a small bar offers Open · Show as box · Copy. Tapping a box opens
  * it; its ⋯ asks the app for more (Show as link, Refresh, Delete…).
  */
-import { getMarkRange, mergeAttributes, Node } from '@tiptap/core';
+import { Extension, getMarkRange, mergeAttributes, Node } from '@tiptap/core';
 import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
@@ -109,8 +109,9 @@ export function linkBoxNode(post: (m: CelMessage) => void) {
     atom: true,
     selectable: true,
     draggable: false,
-    // Before Link's own paste handling (priority 1000), so a link alone on a line becomes a box.
-    priority: 1001,
+    // No priority of its own: a high one would make it the first kind of block, and ProseMirror
+    // then makes an empty link box wherever it needs a blank line (select all → delete). Its paste
+    // handling goes first through LinkBoxPlugins instead.
     addAttributes() {
       return {
         url: {
@@ -148,11 +149,17 @@ export function linkBoxNode(post: (m: CelMessage) => void) {
         };
       };
     },
-    addProseMirrorPlugins() {
-      return [linkBoxTapPlugin(), pasteAsBoxPlugin()];
-    },
   });
 }
+
+/** The link box's taps and paste, ahead of Link's own paste handling (priority 1000), so a link alone on a line becomes a box. */
+export const LinkBoxPlugins = Extension.create({
+  name: 'celLinkBoxPlugins',
+  priority: 1001,
+  addProseMirrorPlugins() {
+    return [linkBoxTapPlugin(), pasteAsBoxPlugin()];
+  },
+});
 
 /** Where a box's block starts (for its ⋯), found from its element. */
 function posOfBox(view: EditorView, el: HTMLElement): number {

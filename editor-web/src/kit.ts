@@ -38,7 +38,7 @@ import {
   setPlayback,
   updateAttachmentAttrs,
 } from './attachments';
-import { boxToLink, linkBarPlugin, linkBoxLine, linkBoxNode, removeBox, setLinkPreview } from './linkbox';
+import { boxToLink, linkBarPlugin, linkBoxLine, linkBoxNode, LinkBoxPlugins, removeBox, setLinkPreview } from './linkbox';
 import { backlinksPlugin, backlinksTyping, setBacklinks } from './backlinks';
 import {
   goTo,
@@ -705,6 +705,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       Highlight,
       attachmentNode(post),
       linkBoxNode(post),
+      LinkBoxPlugins,
       NoteLink,
       SectionIds,
       VoiceTextMark,
