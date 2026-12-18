@@ -10,7 +10,11 @@ pill (red for Not done); each group's rows in one rounded card; Off folded (tap 
 type edge (yellow alarm / blue reminder), type label chip before the name (Alarm yellow+navy text,
 Reminder blue+white), tag shown by name with a dot, "2 of 4 tasks"; blue row background removed.
 Tasks: he wants it designed from scratch — tasks from alarms/reminders + topic lists like Google Keep
-(topic ≠ tag) + a calendar view; asked me to brainstorm in text first (sent 17:4x). Waiting.
+(topic ≠ tag) + a calendar view; asked me to brainstorm in text first (sent 17:4x).
+17:46 his answer: too complicated. NEW DIRECTION: Tasks tab = Google Keep-like lists (topics, undated),
+add as many lists as he likes; the default list also shows alarm/reminder tasks with Alarm/Reminder
+labels; a quick "add a task" bar (like the quick note) puts tasks in the default list unless a list is
+picked. No Days/Calendar views for now. He asked for a simple UI mockup first (sent 17:5x). Waiting.
 
 ## 18 Dec 17:24: his round 2 — browser fixes shipped; Alarms/Tasks redesign proposed (mockup), waiting for his OK
 Shipped (quick update run 50290606750): Recent = 5; bookmark folders (store folders[], bookmark.folder;
