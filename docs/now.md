@@ -24,6 +24,11 @@ Built (branch `wip/update-38`, then main):
   (kind 'claude', like Templates) with the page as an .html attachment holding its words for search);
   Claude tab `(tabs)/claude.tsx` (4th tab); viewer `/htmlview` (share, delete → Recently deleted;
   links → Celestial browser); any .html attachment opens there; Settings → Claude → key.
+Secrets explained to him 18 Dec 15:50: SUPABASE_ACCESS_TOKEN = Supabase → Account → Access Tokens
+(scoped by default now: celestial project only, Edge Functions + Edge function secrets, Read and write);
+CELESTIAL_KEY = a password he makes (40 letters/numbers), kept in his password manager.
+At deploy, watch: a new project may lack the old service_role key (SUPABASE_SERVICE_ROLE_KEY in index.ts);
+connector.yml's "Check it answers" step would fail on storage if so.
 To finish when he sends the project ref: put it in connector.yml (PROJECT_REF) and CONNECTOR_URL
 (`https://<ref>.supabase.co/functions/v1/celestial`), push (quick update + deploy), then send him:
 Claude → Settings → Connectors → Add custom connector (name Celestial, URL …/celestial/mcp,
