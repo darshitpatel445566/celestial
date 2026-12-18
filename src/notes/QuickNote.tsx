@@ -40,6 +40,7 @@ import {
   type NoteRow,
 } from './sql';
 import { changeNotes, useNotesQuery } from './store';
+import { openNoteLink } from './openNote';
 import { CHIPS_H, TemplateChips, TemplatePartSheet } from './TemplateSheets';
 import { fillPart, fillTemplate } from './templates';
 import { byUse, notePartUse, noteTemplateUse } from './templateUse';
@@ -202,6 +203,13 @@ function QuickCard() {
         stopTyping();
         handleSharedMessage(m, editor);
         return;
+      case 'cel-nl-open': {
+        // A link chip (pasted in): the card closes (the draft stays) and that note opens.
+        const { note, section } = m.payload;
+        close();
+        void openNoteLink(note, { section }, { from: 'Notes' });
+        return;
+      }
       default:
         handleSharedMessage(m, editor);
     }

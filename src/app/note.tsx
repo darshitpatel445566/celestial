@@ -1,5 +1,5 @@
 import { RichText, useBridgeState, useEditorBridge } from '@10play/tentap-editor';
-import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation, useRoute } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState, BackHandler, Keyboard, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,6 +20,7 @@ import {
   type HighlightNote,
   type LinkedItem,
   type NoteContent,
+  type NoteLinkAttrs,
   type NoteFont,
   type NoteInit,
 } from '../notes/editor/protocol';
@@ -27,10 +28,13 @@ import { handleSharedMessage } from '../notes/editor/shared';
 import { FolderSheet, NewFolderSheet, rememberFolder } from '../notes/FolderSheet';
 import { lastKeyboardHeight, useKeyboardOverlap } from '../notes/keyboard';
 import { HighlightNoteSheet } from '../notes/HighlightNoteSheet';
+import { LinkNoteSheet } from '../notes/LinkNoteSheet';
+import { linkedNoteIds } from '../notes/links';
 import { LinkSheet } from '../notes/LinkSheet';
 import { displayTitle, folderPath, headerDate, uuid } from '../notes/model';
 import { dropUnused, eraseFilesOf } from '../notes/files';
 import { NotePlusButton, NotePlusMenu, type NotePlusChoice } from '../notes/NotePlus';
+import { openNoteLink, openNoteScreens, useNoteJump, type NoteSpot } from '../notes/openNote';
 import { GOLD_TEXT } from '../notes/rows';
 import { SidePanelButton } from '../notes/SidePanel';
 import { fillPart, fillTemplate, forNewNote, templateName } from '../notes/templates';
@@ -40,12 +44,14 @@ import {
   createFolder,
   createNote,
   daysLeft,
+  backlinksOf,
   getNote,
   INBOX_ID,
   isEmptyDraft,
   listFolders,
   listTemplates,
   moveNotes,
+  noteLinkInfo,
   purgeNotes,
   recoverNotes,
   saveNote,
@@ -86,6 +92,9 @@ type Params = {
   find?: string;
   attach?: string;
   template?: string;
+  // section=<heading link id>: opened from a link to that part. link=<note id>: from "Linked from" in that note.
+  section?: string;
+  link?: string;
 };
 
 /** A note: new from + (lands in Inbox or the folder it was made in), or one from a list. */
@@ -145,6 +154,8 @@ export default function NoteScreen() {
       deletedAt={params.deleted === '1' ? note.deletedAt : null}
       focusEnd={params.focus === 'end'}
       findFirst={params.find}
+      spotSection={params.section}
+      spotLink={params.link}
     />
   );
 }
@@ -159,6 +170,8 @@ type Leaving = {
   ) => () => void) &
     ((type: 'focus' | 'blur', listener: () => void) => () => void);
   dispatch: (action: object) => void;
+  /** The stack: a link goes back to a note already open in it */
+  getState: () => { index: number; routes: { key: string; name: string }[] } | undefined;
 };
 
 function NoteEditing({
@@ -172,6 +185,8 @@ function NoteEditing({
   findFirst,
   attach,
   pickTemplate = false,
+  spotSection,
+  spotLink,
 }: {
   id: string;
   isNew: boolean;
@@ -188,6 +203,10 @@ function NoteEditing({
   attach?: 'record' | 'camera';
   /** From template: the list of templates opens first */
   pickTemplate?: boolean;
+  /** Opened from a link to one of its parts: that heading's link id */
+  spotSection?: string;
+  /** Opened from "Linked from" in another note: that note's id (its link here is shown) */
+  spotLink?: string;
 }) {
   const readOnly = deletedAt !== null;
   const insets = useSafeAreaInsets();
@@ -200,6 +219,8 @@ function NoteEditing({
   const [naming, setNaming] = useState(false);
   const [plusOpen, setPlusOpen] = useState(false);
   const [linking, setLinking] = useState(false);
+  // Link to a note (+): the sheet of notes to link.
+  const [linkingNote, setLinkingNote] = useState(false);
   const [hlNote, setHlNote] = useState<HighlightNote | null>(null);
   // Templates: the list to start from (From template), and the one to put a part in from (+).
   const [pickingTemplate, setPickingTemplate] = useState(pickTemplate);
@@ -405,6 +426,22 @@ function NoteEditing({
       case 'cel-find':
         setFound(m.payload);
         return;
+      case 'cel-nl-open':
+        // A link chip: that note opens (at the part). What was typed here is saved first.
+        done();
+        void flush().then(() => openNoteLink(m.payload.note, { section: m.payload.section }, here()));
+        return;
+      case 'cel-backlink-open':
+        // "Linked from": that note opens at its link to this one.
+        void flush().then(() => openNoteLink(m.payload, { link: id }, here()));
+        return;
+      case 'cel-goto-missing':
+        showToast(
+          m.payload === 'section' ? 'That part isn’t in this note any more.' : 'The link isn’t in this note any more.',
+          undefined,
+          'information-outline'
+        );
+        return;
       case 'cel-hl-note':
         // The note on a highlight: the keyboard makes way for its sheet.
         done();
@@ -426,6 +463,53 @@ function NoteEditing({
         handleSharedMessage(m, editor, { noteId: id, label: 'Note' });
     }
   };
+  /** This note, for opening a linked one: Back goes to it, and its name is the way back. */
+  function here() {
+    return {
+      id,
+      nav: navigation,
+      from: displayTitle({ title: latest.current?.title ?? initial.title, text: latest.current?.text ?? '' }),
+      goHere: (spot: NoteSpot) => editor.cel({ cmd: 'goTo', section: spot.section ?? null, link: spot.link ?? null }),
+    };
+  }
+
+  /** "Linked from" at the bottom, and the names on this note's link chips, as they are now. */
+  const refreshLinks = () => {
+    if (readOnly) return;
+    notesDb()
+      .then(async (db) => {
+        const ids = linkedNoteIds(latest.current?.html ?? initial.html);
+        const [items, info] = await Promise.all([backlinksOf(db, id), noteLinkInfo(db, ids)]);
+        editor.cel({ cmd: 'backlinks', items });
+        if (info.length) editor.cel({ cmd: 'nlData', items: info });
+      })
+      .catch((e) => logProblem('Reading the links to a note', e));
+  };
+  const refreshLinksRef = useRef(refreshLinks);
+  useEffect(() => {
+    refreshLinksRef.current = refreshLinks;
+  });
+  useEffect(() => {
+    if (state.isReady) refreshLinksRef.current();
+  }, [state.isReady]);
+
+  // Opened from a link: once the page is ready it shows that part (or that link), unfolded and flashed.
+  const spotShown = useRef(false);
+  useEffect(() => {
+    if (!state.isReady || spotShown.current || (!spotSection && !spotLink)) return;
+    spotShown.current = true;
+    setTimeout(() => editor.cel({ cmd: 'goTo', section: spotSection ?? null, link: spotLink ?? null }), 150);
+  }, [state.isReady, spotSection, spotLink, editor]);
+
+  // Each note screen says which note it has open, so a link to it goes back here rather than opening it twice.
+  const route = useRoute();
+  useEffect(() => {
+    openNoteScreens.set(route.key, id);
+    return () => {
+      openNoteScreens.delete(route.key);
+    };
+  }, [route.key, id]);
+
   const onMessageRef = useRef(onMessage);
   useEffect(() => {
     onMessageRef.current = onMessage;
@@ -534,12 +618,20 @@ function NoteEditing({
       if (!away) return;
       away = false;
       if (!Keyboard.isVisible() && !panelRef.current) editor.blur();
+      // Links may have changed elsewhere; and a link back here may want a part (or a link) shown.
+      refreshLinksRef.current();
+      const j = useNoteJump.getState();
+      if (j.jump?.id === id) {
+        const spot = j.jump;
+        j.set(null);
+        editor.cel({ cmd: 'goTo', section: spot.section ?? null, link: spot.link ?? null });
+      }
     });
     return () => {
       left();
       back();
     };
-  }, [navigation, editor]);
+  }, [navigation, editor, id]);
   useEffect(() => {
     const sub = Keyboard.addListener('keyboardDidShow', () => {
       if (panelRef.current) setPanel(false);
@@ -667,6 +759,12 @@ function NoteEditing({
       setLinking(true);
       return;
     }
+    if (choice === 'noteLink') {
+      // The keyboard makes way for the list of notes; the caret's place is kept for the link.
+      done();
+      setLinkingNote(true);
+      return;
+    }
     if (choice === 'template') {
       done();
       setInsertingTemplate(true);
@@ -677,6 +775,13 @@ function NoteEditing({
       return;
     }
     att.start(choice);
+  };
+
+  /** Link to a note: the chip goes in where the caret was (at the end if the note was only being read). */
+  const addNoteLink = (link: NoteLinkAttrs) => {
+    setLinkingNote(false);
+    editor.cel({ cmd: 'noteLink', link });
+    editor.focus(null);
   };
 
   const addLink = (url: string, text?: string) => {
@@ -909,6 +1014,15 @@ function NoteEditing({
         bottom={typing ? (keyboardUp ? overlap : insets.bottom) + BAR_H + 8 : insets.bottom + 16 + 52 + 10 + barSpace}
         onPick={pickPlus}
         onClose={() => setPlusOpen(false)}
+      />
+      <LinkNoteSheet
+        visible={linkingNote}
+        noteId={id}
+        onPick={addNoteLink}
+        onClose={() => {
+          setLinkingNote(false);
+          editor.focus(null);
+        }}
       />
       <LinkSheet
         visible={linking}

@@ -9,6 +9,8 @@ import { openAskAi } from '../../ui/AskAi';
 import { readAloud } from '../../ui/ReadAloud';
 import { openWebSearch } from '../../ui/WebSearch';
 import { openLinkBoxSheet } from '../LinkBoxSheet';
+import { noteLinkInfo } from '../sql';
+import { notesDb } from '../store';
 import { boxPreview, previewFor } from '../linkPreview';
 import { openBrowser, parseWebSource } from '../web/openBrowser';
 import type { CelInstance } from './bridge';
@@ -54,6 +56,15 @@ export function handleSharedMessage(m: CelMessage, editor: CelInstance, from?: {
       void previewFor(url)
         .then(boxPreview)
         .then((preview) => editor.cel({ cmd: 'lbData', url, preview }));
+      return true;
+    }
+    case 'cel-nl-need': {
+      // Link chips: their notes' names now, their parts' names, and whether they still exist.
+      const ids = m.payload;
+      void notesDb()
+        .then((db) => noteLinkInfo(db, ids))
+        .then((items) => editor.cel({ cmd: 'nlData', items }))
+        .catch((e) => logProblem('Reading linked notes', e));
       return true;
     }
     case 'cel-lb-open':
