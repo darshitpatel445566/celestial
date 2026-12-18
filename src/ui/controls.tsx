@@ -357,6 +357,8 @@ export const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     paddingHorizontal: SIDE,
     paddingTop: 8,
+    // A tall sheet with the keyboard up gets shorter (its list scrolls) rather than going off the top.
+    flexShrink: 1,
   },
   grabber: {
     alignSelf: 'center',

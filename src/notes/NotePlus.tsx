@@ -12,6 +12,7 @@ export type NotePlusChoice =
   | 'reminder'
   | 'alarm'
   | 'link'
+  | 'noteLink'
   | 'template'
   | 'camera'
   | 'photo'
@@ -25,8 +26,8 @@ type Row = { key: NotePlusChoice; label: string; icon: IconName; kind: 'note' | 
 
 /**
  * Top to bottom; the most used sit lowest, nearest the thumb: Photo, then Voice note, then the
- * reminder and alarm about this note. Thin lines part the groups; yellow is what goes into the
- * note, blue is a reminder or alarm about it.
+ * reminder and alarm about this note, then Link to a note. Thin lines part the groups; yellow is
+ * what goes into the note, blue is a reminder or alarm about it.
  */
 const GROUPS: Row[][] = [
   [
@@ -35,6 +36,7 @@ const GROUPS: Row[][] = [
     { key: 'file', label: 'File or PDF', icon: 'paperclip', kind: 'note', say: 'From the phone or Drive' },
     { key: 'scan', label: 'Scan', icon: 'scanner', kind: 'note', say: 'Pages become a searchable PDF' },
     { key: 'dictate', label: 'Dictate', icon: 'account-voice', kind: 'note', say: 'Your words typed as you speak' },
+    { key: 'noteLink', label: 'Link to a note', icon: 'file-link-outline', kind: 'note', say: 'Opens that note, or a part of it' },
   ],
   [
     { key: 'reminder', label: 'Reminder', icon: 'bell-plus-outline', kind: 'time', say: 'About this note, linked to it' },

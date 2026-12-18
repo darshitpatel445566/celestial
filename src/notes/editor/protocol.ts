@@ -35,6 +35,29 @@ export type LinkedItem = {
   label: string;
 };
 
+/** A link to another note (or a part of it): the chip in the line. */
+export type NoteLinkAttrs = {
+  /** The note it opens */
+  note: string;
+  /** The part (a heading's link id, `data-sid`), or null for the whole note */
+  section: string | null;
+  /** The words saved with it ("Rates › Diesel"): shown until the note's current name arrives */
+  label: string;
+};
+
+/** What a link chip shows for its note: the current name, the names of its parts, and whether it still exists. */
+export type NoteLinkInfo = {
+  id: string;
+  title: string;
+  /** Part names by link id */
+  sections: Record<string, string>;
+  /** 'deleted': in Recently deleted (grey; opens read-only); 'gone': deleted for good (grey) */
+  state: 'ok' | 'deleted' | 'gone';
+};
+
+/** A note that links to this one, for "Linked from" at the bottom: its name and the line the link is in. */
+export type Backlink = { id: string; title: string; line: string };
+
 /** App → page, sent as `{ type: 'cel', payload }`. */
 export type CelCommand =
   | { cmd: 'style'; style: BlockStyle }
@@ -110,7 +133,15 @@ export type CelCommand =
   | { cmd: 'findStep'; dir: 1 | -1 }
   | { cmd: 'findEnd' }
   /** The note opened again while it is still being read: the same lines from `start`, at this mark. */
-  | { cmd: 'readResume'; start: number; block: number; sentence: [number, number]; word?: [number, number] };
+  | { cmd: 'readResume'; start: number; block: number; sentence: [number, number]; word?: [number, number] }
+  /** A link to another note (or a part of it) at the caret; at the end when the note was only being read. */
+  | { cmd: 'noteLink'; link: NoteLinkAttrs }
+  /** What the link chips show for their notes (answer to `cel-nl-need`, or fresh when the note is back in view). */
+  | { cmd: 'nlData'; items: NoteLinkInfo[] }
+  /** Show a part (heading link id) or the first link to a note: unfolded, scrolled to, flashed. */
+  | { cmd: 'goTo'; section?: string | null; link?: string | null }
+  /** The notes that link to this one ("Linked from" at the bottom; none: hidden). */
+  | { cmd: 'backlinks'; items: Backlink[] };
 
 export const CEL_COMMAND = 'cel';
 
@@ -200,7 +231,15 @@ export type CelMessage =
   /** Quick card only: how tall the writing is, in CSS pixels, so the card can grow with it. */
   | { type: 'cel-height'; payload: number }
   /** A blue reminder or alarm chip was tapped: its id. */
-  | { type: 'cel-item'; payload: string };
+  | { type: 'cel-item'; payload: string }
+  /** Link chips whose notes the page doesn't know yet (their names and parts are wanted). */
+  | { type: 'cel-nl-need'; payload: string[] }
+  /** A link chip was tapped while reading (or Open in its bar): open that note, at the part. */
+  | { type: 'cel-nl-open'; payload: { note: string; section: string | null } }
+  /** `goTo` found nothing: the part (heading) or the link is no longer in the note. */
+  | { type: 'cel-goto-missing'; payload: 'section' | 'link' }
+  /** A note under "Linked from" was tapped: open it at its link to this note. */
+  | { type: 'cel-backlink-open'; payload: string };
 
 export const CEL_MESSAGES = [
   'cel-content',
@@ -223,6 +262,10 @@ export const CEL_MESSAGES = [
   'cel-qsrc',
   'cel-height',
   'cel-item',
+  'cel-nl-need',
+  'cel-nl-open',
+  'cel-goto-missing',
+  'cel-backlink-open',
 ] as const;
 
 /**
@@ -242,7 +285,10 @@ export type CelState = {
   celCanUndo: boolean;
   celCanRedo: boolean;
   celFont: NoteFont;
-  /** No title, no text, no checklist: the quick card's Send waits for words. */
+  /**
+   * Nothing at all in the note: no title, no words, no photo, box, table, list, note link or
+   * checkbox. Template chips show while it is true; the quick card's Send waits for something.
+   */
   celEmpty: boolean;
   /** Some words are selected (Link then links them). */
   celHasSelection: boolean;

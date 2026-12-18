@@ -69,9 +69,9 @@ export function fillWords(s: string, now: Date): string {
 
 const VOID = /^(br|img|hr|input|col|wbr|source|meta|link|area|base|embed|track)$/i;
 
-/** The top-level blocks of a note's HTML, each as its own HTML. */
-export function topBlocks(html: string): string[] {
-  const out: string[] = [];
+/** Where each top-level block of a note's HTML starts and ends. */
+export function topBlockSpans(html: string): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [];
   let depth = 0;
   let start = 0;
   let i = 0;
@@ -100,9 +100,9 @@ export function topBlocks(html: string): string[] {
       const selfClosing = VOID.test(m[2]) || /\/\s*>$/.test(tag);
       if (closing) {
         depth = Math.max(0, depth - 1);
-        if (depth === 0) out.push(html.slice(start, j + 1));
+        if (depth === 0) out.push({ start, end: j + 1 });
       } else if (selfClosing) {
-        if (depth === 0) out.push(tag);
+        if (depth === 0) out.push({ start: lt, end: j + 1 });
       } else {
         if (depth === 0) start = lt;
         depth += 1;
@@ -111,6 +111,11 @@ export function topBlocks(html: string): string[] {
     i = j + 1;
   }
   return out;
+}
+
+/** The top-level blocks of a note's HTML, each as its own HTML. */
+export function topBlocks(html: string): string[] {
+  return topBlockSpans(html).map(({ start, end }) => html.slice(start, end));
 }
 
 const headingOf = (block: string): { level: number; text: string } | null => {
@@ -165,8 +170,8 @@ function freshHighlightIds(html: string): string {
 
 /**
  * A template's HTML ready to become a note's own: without its files (photos, scans and voice notes
- * belong to the template note), without the marks that tie lines to them, every checkbox unticked,
- * its highlights given new ids.
+ * belong to the template note), without the marks that tie lines to them or its headings' link ids,
+ * every checkbox unticked, its highlights given new ids.
  */
 export function forNewNote(html: string): string {
   const kept = topBlocks(html)
@@ -176,6 +181,8 @@ export function forNewNote(html: string): string {
     kept
       .replace(/<div\b[^>]*\bdata-att="[^"]*"[^>]*>\s*<\/div>/gi, '')
       .replace(/\sdata-of="[^"]*"/g, '')
+      // A part's link id belongs to the note it was in; the new note gives its headings their own.
+      .replace(/\sdata-sid="[^"]*"/g, '')
       .replace(/data-checked="true"/g, 'data-checked="false"')
   );
 }
@@ -189,4 +196,62 @@ export function fillTemplate(t: { title: string; html: string }, now: Date): { t
 export function fillPart(html: string, index: number, now: Date): string {
   const part = index < 0 ? html : (templateParts(html)[index]?.html ?? '');
   return forNewNote(fillWords(part, now));
+}
+
+// ── Finding and ranking templates in the sheets ─────────────────────────────
+
+type Tpl = { id: string; title: string; text: string; html: string };
+
+/** A template shown in a sheet: which of its parts to list (with their index in the template). */
+export type TemplateMatch<T extends Tpl> = { t: T; parts: { part: TemplatePart; index: number }[] };
+
+/**
+ * The templates a search finds, in the order given: a template whose name has the words, with all
+ * its parts; else one with parts whose names have them, with just those parts. No words: all.
+ */
+export function matchTemplates<T extends Tpl>(list: T[], query: string): TemplateMatch<T>[] {
+  const q = query.trim().toLowerCase();
+  const out: TemplateMatch<T>[] = [];
+  for (const t of list) {
+    const parts = templateParts(t.html).map((part, index) => ({ part, index }));
+    if (!q || templateName(t).toLowerCase().includes(q)) {
+      out.push({ t, parts });
+      continue;
+    }
+    const some = parts.filter((p) => p.part.title.toLowerCase().includes(q));
+    if (some.length) out.push({ t, parts: some });
+  }
+  return out;
+}
+
+/** How often each part was put in: key `partKey(id, title)`; the whole template is title ''. */
+export type PartUse = Record<string, { n: number; at: number }>;
+
+export const partKey = (templateId: string, partTitle: string) => `${templateId}::${partTitle}`;
+
+/** One of the most used: a template's part (index ≥ 0) or all of it (-1). */
+export type UsedPart<T extends Tpl> = { t: T; index: number; title: string };
+
+/**
+ * The parts (and whole templates) used most, most first, then the one used last; only those that
+ * still exist, at most `limit`.
+ */
+export function mostUsedParts<T extends Tpl>(list: T[], use: PartUse, limit = 4): UsedPart<T>[] {
+  const found: (UsedPart<T> & { n: number; at: number })[] = [];
+  for (const t of list) {
+    const whole = use[partKey(t.id, '')];
+    if (whole?.n) found.push({ t, index: -1, title: '', n: whole.n, at: whole.at });
+    const seen = new Set<string>();
+    templateParts(t.html).forEach((p, index) => {
+      // Two parts with the same name share a count: the first one stands for both.
+      if (seen.has(p.title)) return;
+      seen.add(p.title);
+      const u = use[partKey(t.id, p.title)];
+      if (u?.n) found.push({ t, index, title: p.title, n: u.n, at: u.at });
+    });
+  }
+  return found
+    .sort((a, b) => b.n - a.n || b.at - a.at)
+    .slice(0, limit)
+    .map(({ t, index, title }) => ({ t, index, title }));
 }

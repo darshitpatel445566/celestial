@@ -65,6 +65,25 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
   const sums = useMemo(() => totals(folders, data?.counts ?? {}), [folders, data]);
   const openFolder = (f: Folder) => router.push({ pathname: '/notes/folder', params: { id: f.id, from: 'Notes' } });
   const lines = useMemo(() => visibleTree(folders, open), [folders, open]);
+  // Your folders in one card; the fixed places (Templates, Recently deleted) in their own below.
+  const ownLines = lines.filter((l) => l.folder.kind !== 'templates');
+  const fixedLines = lines.filter((l) => l.folder.kind === 'templates');
+  const folderLine = (l: (typeof lines)[number]) => (
+    <FolderRow
+      key={l.folder.id}
+      icon={folderIcon(l.folder)}
+      tint={folderTint(l.folder)}
+      name={l.folder.name}
+      count={sums[l.folder.id] ?? 0}
+      depth={l.depth}
+      open={!!open[l.folder.id]}
+      onToggle={l.hasChildren ? () => toggleFolder(l.folder.id) : undefined}
+      onPress={() => openFolder(l.folder)}
+      rowRef={hold.ref(l.folder.id)}
+      onLongPress={l.folder.kind !== 'folder' ? undefined : () => hold.show(l.folder.id)}
+      bg={GROUP_BG}
+    />
+  );
 
   const makeFolder = async (name: string, parent: string | null, folderColor: string) => {
     setNaming(false);
@@ -125,23 +144,15 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
         {notes.picking ? null : (
           <>
             <SectionLabel title="Folders" action="New folder" onAction={() => setNaming(true)} />
+            <Group>{ownLines.map(folderLine)}</Group>
+            {data && folders.filter((f) => f.kind !== 'templates').length <= 1 ? (
+              <T v="foot" c={color.ink2} style={s.hint}>
+                New notes land in Inbox. Make folders to keep them by topic.
+              </T>
+            ) : null}
+            <View style={s.groupGap} />
             <Group>
-              {lines.map((l) => (
-                <FolderRow
-                  key={l.folder.id}
-                  icon={folderIcon(l.folder)}
-                  tint={folderTint(l.folder)}
-                  name={l.folder.name}
-                  count={sums[l.folder.id] ?? 0}
-                  depth={l.depth}
-                  open={!!open[l.folder.id]}
-                  onToggle={l.hasChildren ? () => toggleFolder(l.folder.id) : undefined}
-                  onPress={() => openFolder(l.folder)}
-                  rowRef={hold.ref(l.folder.id)}
-                  onLongPress={l.folder.kind !== 'folder' ? undefined : () => hold.show(l.folder.id)}
-                  bg={GROUP_BG}
-                />
-              ))}
+              {fixedLines.map(folderLine)}
               <FolderRow
                 icon="trash-can-outline"
                 name="Recently deleted"
@@ -150,11 +161,6 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
                 bg={GROUP_BG}
               />
             </Group>
-            {data && folders.length <= 1 ? (
-              <T v="foot" c={color.ink2} style={s.hint}>
-                New notes land in Inbox. Make folders to keep them by topic.
-              </T>
-            ) : null}
           </>
         )}
       </ScrollView>
@@ -175,6 +181,7 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
 }
 
 const s = StyleSheet.create({
+  groupGap: { height: 16 },
   search: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -4,8 +4,9 @@
  * Ready for sync later (Stage 6): every row has a random id and timestamps, deletes are marked
  * (deleted_at), and notes erased for good leave a tombstone.
  */
-import type { NoteFont } from './editor/protocol';
+import type { Backlink, NoteFont, NoteLinkInfo } from './editor/protocol';
 import { hostOf, linkBoxUrls } from './linkMeta';
+import { linkContext, noteName, sectionsOf, withSectionId } from './links';
 import { STARTERS } from './templates';
 
 export type SqlParam = string | number | null;
@@ -562,6 +563,60 @@ export async function getNote(db: SqlDb, id: string): Promise<NoteRow | null> {
   return row ? toNote(row) : null;
 }
 
+// ── Links between notes ─────────────────────────────────────────────────────
+
+/** What link chips show for these notes: the name now, the parts' names, and whether each is still there. */
+export async function noteLinkInfo(db: SqlDb, ids: string[]): Promise<NoteLinkInfo[]> {
+  if (!ids.length) return [];
+  const rows = await db.all<{ id: string; title: string; text: string; html: string; deleted_at: number | null }>(
+    `SELECT id, title, text, html, deleted_at FROM notes WHERE id IN (${ids.map(() => '?').join(', ')})`,
+    ids
+  );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return ids.map((id): NoteLinkInfo => {
+    const r = byId.get(id);
+    if (!r) return { id, title: '', sections: {}, state: 'gone' };
+    const sections: Record<string, string> = {};
+    for (const sec of sectionsOf(r.html ?? '')) if (sec.sid) sections[sec.sid] = sec.title;
+    return { id, title: noteName({ title: r.title ?? '', text: r.text ?? '' }), sections, state: r.deleted_at === null ? 'ok' : 'deleted' };
+  });
+}
+
+/** The notes that link to this one (not deleted, not templates), latest edited first, each with the line its link is in. */
+export async function backlinksOf(db: SqlDb, id: string, limit = 50): Promise<Backlink[]> {
+  const rows = await db.all<{ id: string; title: string; text: string; html: string }>(
+    `SELECT id, title, text, html FROM notes
+     WHERE deleted_at IS NULL AND folder_id <> ? AND id <> ? AND instr(html, ?) > 0
+     ORDER BY updated_at DESC LIMIT ?`,
+    [TEMPLATES_ID, id, `data-note-link="${id}"`, limit]
+  );
+  return rows.map((r) => ({ id: r.id, title: noteName({ title: r.title ?? '', text: r.text ?? '' }), line: linkContext(r.html ?? '', id) }));
+}
+
+/** The HTML of these notes, by id (the link sheet shows their parts). */
+export async function notesHtml(db: SqlDb, ids: string[]): Promise<Map<string, string>> {
+  if (!ids.length) return new Map();
+  const rows = await db.all<{ id: string; html: string }>(
+    `SELECT id, html FROM notes WHERE id IN (${ids.map(() => '?').join(', ')})`,
+    ids
+  );
+  return new Map(rows.map((r) => [r.id, r.html ?? '']));
+}
+
+/**
+ * A part (the note's `index`-th top-level heading) gets link id `sid`, written into its heading
+ * without counting as an edit. If it has one already, that one is kept; the id in use is returned.
+ */
+export async function setSectionId(db: SqlDb, noteId: string, index: number, sid: string): Promise<string> {
+  const row = await db.get<{ html: string }>('SELECT html FROM notes WHERE id = ?', [noteId]);
+  if (!row) return sid;
+  const had = sectionsOf(row.html ?? '').find((sec) => sec.index === index)?.sid;
+  if (had) return had;
+  const html = withSectionId(row.html ?? '', index, sid);
+  if (html !== row.html) await db.run('UPDATE notes SET html = ? WHERE id = ?', [html, noteId]);
+  return sid;
+}
+
 /**
  * The Templates folder, made once with its four starters (Meeting, Call log, Daily review, Book
  * notes). It can't be deleted, so starters you delete don't come back. True when it was just made.
@@ -647,10 +702,11 @@ export async function saveNote(db: SqlDb, id: string, draft: NoteDraft, now: num
     old.checked === draft.checked &&
     (old.extra ?? '') === extra;
   if (sameWords && old.html === draft.html) return false;
-  // Folding a heading, recolouring a highlight, showing a photo as a card or the empty line added
-  // after a photo at the end isn't an edit: no move to the top of the list.
+  // Folding a heading, recolouring a highlight, showing a photo as a card, a heading's link id or
+  // the empty line added after a photo at the end isn't an edit: no move to the top of the list.
   const quiet = (html: string) =>
     withoutFolds(html)
+      .replace(/ data-sid="[^"]*"/g, '')
       .replace(/ data-color="[a-z]+"/g, '')
       .replace(/ data-display="[a-z]*"/g, '')
       .replace(/(<p><\/p>)+$/, '');

@@ -8,13 +8,14 @@ import type { BlockStyle, CelState, ListKind, MarkName, NoteFont } from './edito
 
 export const BAR_H = 52;
 
-/** Buttons before the one at the right end (blue + or Send). */
+/** Buttons before the one at the right end (blue + or Send), without the quick card's template button. */
 const TOOLS = 8;
 
 /**
  * The bar under a note while typing: Format, checklist, quote, move left, move right, table, undo,
- * redo, then the note's blue + (the quick card has Send there). Buttons are as big as the width
- * allows; on a narrow phone the row scrolls sideways and the end button stays put.
+ * redo, then the note's blue + (the quick card has a template button after table, and Send at the
+ * end). Buttons are as big as the width allows; on a narrow phone the row scrolls sideways and the
+ * end button stays put.
  */
 export function EditorBar({
   formatOpen,
@@ -28,6 +29,7 @@ export function EditorBar({
   onQuote,
   onIndent,
   onTable,
+  onTemplate,
   onUndo,
   onRedo,
   trailing,
@@ -45,6 +47,8 @@ export function EditorBar({
   onQuote: () => void;
   onIndent: (dir: 1 | -1) => void;
   onTable: () => void;
+  /** The quick card's template button (a note has Template in its blue + instead) */
+  onTemplate?: () => void;
   onUndo: () => void;
   onRedo: () => void;
   /** At the right end: the note's blue +, or the quick card's Send */
@@ -55,7 +59,8 @@ export function EditorBar({
   const { width } = useWindowDimensions();
   // The quick card is 20 narrower than the screen; the end button takes 44 and a gap.
   const room = width - (plain ? 20 + 12 : 20) - (trailing ? 50 : 0);
-  const size = Math.max(36, Math.min(44, Math.floor(room / TOOLS)));
+  const tools = TOOLS + (onTemplate ? 1 : 0);
+  const size = Math.max(34, Math.min(44, Math.floor(room / tools)));
   const btn = { width: size };
   return (
     <View style={[s.bar, plain && s.barPlain]} accessibilityRole="toolbar" accessibilityLabel="Edit this note">
@@ -85,6 +90,11 @@ export function EditorBar({
         <BarButton label="Add a table" on={inTable} onPress={onTable} style={btn}>
           <Icon name="table-large-plus" size={22} c={color.ink} />
         </BarButton>
+        {onTemplate ? (
+          <BarButton label="Add from a template" onPress={onTemplate} style={btn}>
+            <Icon name="file-document-multiple-outline" size={22} c={color.ink} />
+          </BarButton>
+        ) : null}
         <BarButton label="Undo" disabled={!canUndo} onPress={onUndo} style={btn}>
           <Icon name="undo-variant" size={22} c={color.ink} />
         </BarButton>

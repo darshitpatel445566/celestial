@@ -245,20 +245,13 @@ export function useNoteAttachments({
     </>
   );
 
-  // Recordings made while dictating go in after the line the words went into.
-  const added = useRef(0);
+  // Dictate types words only; nothing is attached.
   const bar = dictating ? (
     <DictateBar
       editor={editor}
-      onRecorded={(uri, ms) => {
-        void keepVoice(uri, ms, true).then((n) => {
-          added.current += n;
-        });
-      }}
       onClose={() => {
         setDictating(false);
-        onFlowEnd?.(added.current);
-        added.current = 0;
+        onFlowEnd?.(0);
       }}
     />
   ) : null;

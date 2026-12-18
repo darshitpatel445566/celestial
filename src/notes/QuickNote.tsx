@@ -28,8 +28,21 @@ import { FolderSheet, NewFolderSheet, rememberFolder } from './FolderSheet';
 import { lastKeyboardHeight, useKeyboardOverlap } from './keyboard';
 import { folderPath, uuid } from './model';
 import { draftPreview, readDraft, useQuick, writeDraft } from './quick';
-import { createFolder, createNote, INBOX_ID, isEmptyDraft, listFolders, purgeNotes } from './sql';
+import {
+  createFolder,
+  createNote,
+  INBOX_ID,
+  isEmptyDraft,
+  listFolders,
+  listTemplates,
+  purgeNotes,
+  TEMPLATES_ID,
+  type NoteRow,
+} from './sql';
 import { changeNotes, useNotesQuery } from './store';
+import { CHIPS_H, TemplateChips, TemplatePartSheet } from './TemplateSheets';
+import { fillPart, fillTemplate } from './templates';
+import { byUse, notePartUse, noteTemplateUse } from './templateUse';
 
 /**
  * "Write a quick note…" on Notes home (lands in Inbox) and in a folder (lands there). Opening the
@@ -91,7 +104,10 @@ function QuickCard() {
   const [panel, setPanel] = useState(false);
   const [picking, setPicking] = useState(false);
   const [naming, setNaming] = useState(false);
+  const [insertingTemplate, setInsertingTemplate] = useState(false);
   const [contentHeight, setContentHeight] = useState(0);
+  const templateRows = useNotesQuery('templates', listTemplates).data;
+  const templates = useMemo(() => byUse(templateRows ?? []), [templateRows]);
   const { box, overlap } = useKeyboardOverlap();
 
   const exists = (id: string | undefined): id is string => !!id && !!folders?.some((f) => f.id === id);
@@ -262,6 +278,26 @@ function QuickCard() {
     pick(f.id);
   };
 
+  /** The empty card becomes a copy of the template (placeholders filled in), the caret where writing starts. */
+  const startFromTemplate = (t: NoteRow) => {
+    const filled = fillTemplate(t, new Date());
+    editor.cel({ cmd: 'template', title: filled.title, html: filled.html });
+    if (t.font !== live.current.font) setFont(t.font);
+    noteTemplateUse(t.id);
+    editor.focus(null);
+  };
+
+  /** The template button: a template (all of it, or one part) at the cursor. */
+  const addFromTemplate = (t: NoteRow, part: number) => {
+    setInsertingTemplate(false);
+    const html = fillPart(t.html, part, new Date());
+    if (html.trim()) {
+      editor.cel({ cmd: 'insertBlocks', html });
+      notePartUse(t, part);
+    }
+    editor.focus(null);
+  };
+
   /** Saves the note where the chip says, then a fresh card waits for the next one. Undo brings it back. */
   const send = async () => {
     const c = await flush();
@@ -325,6 +361,8 @@ function QuickCard() {
   };
 
   const empty = state.isReady ? !!state.celEmpty : !draft || isEmptyDraft(draft);
+  // Nothing written yet: the templates as chips at the top of the card (as on a full note).
+  const showChips = state.isReady && state.celEmpty === true && templates.length > 0 && folderId !== TEMPLATES_ID;
   const panelHeight = Math.max(240, lastKeyboardHeight() - insets.bottom);
   const cardBottom = panel
     ? panelHeight + insets.bottom + 8
@@ -334,7 +372,10 @@ function QuickCard() {
         ? lastKeyboardHeight() + 8
         : insets.bottom + 12;
   // The card grows up to the top of the screen; past that the writing scrolls inside it.
-  const room = Math.max(MIN_EDITOR, Math.floor(windowHeight - insets.top - 12 - cardBottom - BAR_H - 8));
+  const room = Math.max(
+    MIN_EDITOR,
+    Math.floor(windowHeight - insets.top - 12 - cardBottom - BAR_H - 8 - (showChips ? CHIPS_H : 0))
+  );
   const editorHeight = Math.min(room, Math.max(MIN_EDITOR, contentHeight));
   useEffect(() => {
     if (state.isReady) editor.cel({ cmd: 'room', height: room });
@@ -356,6 +397,7 @@ function QuickCard() {
         <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="Close quick note" />
       </Animated.View>
       <Animated.View style={[s.card, { bottom: cardBottom }, rise]} accessibilityViewIsModal={open}>
+        {showChips ? <TemplateChips templates={templates} onPick={startFromTemplate} inset={14} /> : null}
         <View style={{ height: editorHeight }}>
           <RichText editor={editor} menuItems={Platform.OS === 'android' ? QUIET_MENU : undefined} />
           {!state.isReady ? <View style={[StyleSheet.absoluteFill, s.starting]} /> : null}
@@ -384,6 +426,11 @@ function QuickCard() {
           onQuote={() => editor.cel({ cmd: 'quote' })}
           onIndent={(dir) => editor.cel({ cmd: 'indent', dir })}
           onTable={() => editor.cel({ cmd: 'table' })}
+          onTemplate={() => {
+            // The keyboard makes way for the sheet; the caret's place is kept for the part.
+            stopTyping();
+            setInsertingTemplate(true);
+          }}
           onUndo={() => editor.cel({ cmd: 'undo' })}
           onRedo={() => editor.cel({ cmd: 'redo' })}
           trailing={
@@ -413,6 +460,15 @@ function QuickCard() {
           />
         </View>
       ) : null}
+      <TemplatePartSheet
+        visible={insertingTemplate}
+        templates={templates}
+        onPick={addFromTemplate}
+        onClose={() => {
+          setInsertingTemplate(false);
+          editor.focus(null);
+        }}
+      />
       <FolderSheet
         visible={picking}
         title="Save this note in"

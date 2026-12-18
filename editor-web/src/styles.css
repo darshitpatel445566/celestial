@@ -974,3 +974,101 @@ html.quick [data-not-in-quick] {
 .link-bar .sel-btn.text {
   gap: 6px;
 }
+
+/* ── Links to other notes: a small pill in the line that opens that note ─────── */
+.ProseMirror .nl {
+  display: inline;
+  padding: 1px 6px 1px 5px;
+  border-radius: 6px;
+  background: #f4f4f7;
+  color: #8a6400;
+  font-weight: 500;
+  cursor: pointer;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ProseMirror .nl svg {
+  vertical-align: -2px;
+  margin-right: 3px;
+}
+/* Its note is in Recently deleted, or gone. */
+.ProseMirror .nl.nl-gone {
+  color: #8a89a0;
+}
+/* Selected on its own (its bar shows Open and Remove). */
+.ProseMirror .nl.nl-picked {
+  box-shadow: 0 0 0 2px #ffc93d;
+}
+
+/* The part (or link) a link opened: a short flash. */
+@keyframes goto-flash {
+  from {
+    background-color: rgba(255, 201, 61, 0.6);
+  }
+  to {
+    background-color: rgba(255, 201, 61, 0);
+  }
+}
+.ProseMirror .goto-flash {
+  animation: goto-flash 1.6s ease-out;
+  border-radius: 6px;
+}
+
+/* "Linked from" under the note: the notes that link here. */
+.backlinks {
+  margin: 28px 0 40px;
+  padding-top: 12px;
+  border-top: 1px solid #ececf1;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.backlinks[hidden] {
+  display: none;
+}
+.bl-label {
+  font: 500 13px/18px Inter, sans-serif;
+  color: #6b6982;
+  margin-bottom: 2px;
+}
+.bl-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  margin: 0;
+  padding: 8px 4px;
+  background: transparent;
+  color: #8a6400;
+  text-align: left;
+  border-radius: 10px;
+  font: inherit;
+}
+.bl-row:active {
+  background: #f4f4f7;
+}
+.bl-row svg {
+  flex: none;
+  margin-top: 2px;
+}
+.bl-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.bl-title,
+.bl-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bl-title {
+  font: 500 15px/20px Inter, sans-serif;
+  color: #1d1b3a;
+}
+.bl-line {
+  font: 400 13px/18px Inter, sans-serif;
+  color: #6b6982;
+}

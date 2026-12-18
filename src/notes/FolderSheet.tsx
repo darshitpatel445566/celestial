@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { tick } from '../lib/haptics';
 import { appStorage } from '../lib/storage';
 import { Icon } from '../ui/Icon';
+import { SearchField } from '../ui/SearchField';
 import { T } from '../ui/Text';
 import { color, font, SIDE } from '../ui/theme';
 import { readableTint, SWATCHES } from './colors';
@@ -111,18 +112,7 @@ export function FolderSheet({
             </T>
           </Pressable>
         </View>
-        <View style={s.search}>
-          <Icon name="magnify" size={20} c={color.ink2} />
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Find a folder"
-            placeholderTextColor={color.ink2}
-            style={s.input}
-            autoCorrect={false}
-            returnKeyType="search"
-          />
-        </View>
+        <SearchField value={query} onChange={setQuery} placeholder="Find a folder" />
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.list}>
           {recent.length ? (
             <>
@@ -135,7 +125,7 @@ export function FolderSheet({
               </T>
             </>
           ) : null}
-          {found.map((l) => row(l.folder.id, l.folder, l.folder.name, q ? 0 : l.depth))}
+          {found.filter((l) => l.folder.kind !== 'templates').map((l) => row(l.folder.id, l.folder, l.folder.name, q ? 0 : l.depth))}
           {q && found.length === 0 ? (
             <T v="sub" c={color.ink2} style={s.none}>
               No folder called “{query.trim()}”.
@@ -155,6 +145,9 @@ export function FolderSheet({
               </T>
             </Pressable>
           ) : null}
+          {/* The fixed place, below a band: Templates. */}
+          {found.some((l) => l.folder.kind === 'templates') ? <View style={s.rule} /> : null}
+          {found.filter((l) => l.folder.kind === 'templates').map((l) => row(l.folder.id, l.folder, l.folder.name, 0))}
         </ScrollView>
       </View>
     </Modal>
@@ -384,19 +377,6 @@ const s = StyleSheet.create({
     paddingHorizontal: SIDE,
     backgroundColor: color.fillStrong,
   },
-  search: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    height: 42,
-    marginHorizontal: SIDE,
-    marginTop: 12,
-    marginBottom: 4,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    backgroundColor: color.fill,
-  },
-  input: { flex: 1, fontFamily: font.regular, fontSize: 16, color: color.ink, paddingVertical: 0 },
   list: { paddingBottom: 12 },
   label: { paddingHorizontal: SIDE, paddingTop: 14, paddingBottom: 4 },
   row: {
@@ -410,6 +390,8 @@ const s = StyleSheet.create({
   },
   pressed: { backgroundColor: color.fill },
   none: { paddingHorizontal: SIDE, paddingVertical: 14 },
+  // Parts your folders from the fixed place (Templates).
+  rule: { height: 8, marginTop: 12, backgroundColor: color.fill },
   where: { paddingHorizontal: SIDE, paddingTop: 10 },
   whereRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: SIDE },
   pressedRow: { backgroundColor: color.fill },

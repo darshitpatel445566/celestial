@@ -4,7 +4,7 @@
 import type { Editor } from '@tiptap/core';
 import Heading from '@tiptap/extension-heading';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { Plugin, PluginKey, Selection } from '@tiptap/pm/state';
+import { NodeSelection, Plugin, PluginKey, Selection } from '@tiptap/pm/state';
 import type { EditorState } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { EditorView } from '@tiptap/pm/view';
@@ -87,6 +87,24 @@ function setCollapsed(view: EditorView, pos: number, collapsed: boolean) {
   // Folding is not an edit to undo.
   tr.setMeta('addToHistory', false).setMeta(foldKey, true);
   view.dispatch(tr);
+}
+
+/**
+ * Unfolds what hides the spot at `pos` (the headings it sits under that are folded), and the
+ * heading at `pos` itself when `self`: a link opening a part shows it with what is under it.
+ */
+export function unfoldAround(view: EditorView, pos: number, self: boolean) {
+  const tr = view.state.tr;
+  let changed = false;
+  for (const s of sections(view.state.doc)) {
+    if (!s.node.attrs.collapsed) continue;
+    const inside = pos > s.pos && pos < s.end;
+    if (inside || (self && s.pos === pos)) {
+      tr.setNodeMarkup(s.pos, undefined, { ...s.node.attrs, collapsed: false });
+      changed = true;
+    }
+  }
+  if (changed) view.dispatch(tr.setMeta('addToHistory', false).setMeta(foldKey, true));
 }
 
 function foldButton(view: EditorView, pos: number, collapsed: boolean): HTMLElement {
@@ -439,7 +457,9 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
       const refresh = () => {
         const ed = editor();
         const s = view.state.selection;
-        if (touching || s.empty || !view.hasFocus() || !ed.isEditable) {
+        // A link chip on its own has its own bar (Open · Remove).
+        const chipOnly = s instanceof NodeSelection && s.node.type.name === 'noteLink';
+        if (touching || s.empty || chipOnly || !view.hasFocus() || !ed.isEditable) {
           hideSel();
           return;
         }

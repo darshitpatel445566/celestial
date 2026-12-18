@@ -283,7 +283,7 @@ function SidePanel({ onClose }: { onClose: () => void }) {
                 ) : null}
 
                 <Label title="Folders" action="New folder" onAction={() => setNaming(true)} />
-                {lines.map((l) => (
+                {lines.filter((l) => l.folder.kind !== 'templates').map((l) => (
                   <FolderLine
                     key={l.folder.id}
                     folder={l.folder}
@@ -313,7 +313,13 @@ function SidePanel({ onClose }: { onClose: () => void }) {
                   </>
                 ) : null}
 
+                {/* The fixed places, below a line: Templates and Recently deleted. */}
                 <View style={s.rule} />
+                {lines
+                  .filter((l) => l.folder.kind === 'templates')
+                  .map((l) => (
+                    <FolderLine key={l.folder.id} folder={l.folder} depth={0} onPress={() => pick({ kind: 'folder', id: l.folder.id })} />
+                  ))}
                 <Line icon="trash-can-outline" label="Recently deleted" onPress={() => pick({ kind: 'deleted' })} />
               </>
             )}

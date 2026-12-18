@@ -56,29 +56,22 @@ export function explain(e: ExpoSpeechRecognitionErrorEvent): string {
   }
 }
 
-export function DictateBar({
-  editor,
-  onRecorded,
-  onClose,
-}: {
-  editor: NoteEditor;
-  onRecorded: (uri: string, ms: number) => void;
-  onClose: () => void;
-}) {
+/**
+ * Dictate: words typed into the note as you speak. Text only: no recording is kept (a Voice note
+ * from + is the way to keep the sound).
+ */
+export function DictateBar({ editor, onClose }: { editor: NoteEditor; onClose: () => void }) {
   const [lang, setLang] = useState<Lang>(savedLang);
   const [phase, setPhase] = useState<Phase>('starting');
   const [level, setLevel] = useState(0);
   const [note, setNote] = useState<string | null>(null);
 
-  // One listening session at a time: what it heard as finished so far, its recording, and why it ended.
+  // One listening session at a time: what it heard as finished so far, and why it ended.
   const session = useRef({
     n: 0,
     lang: 'hi-IN' as Lang,
     finals: '',
-    startedAt: 0,
     ended: false,
-    wantsAudio: false,
-    uri: null as string | null,
     closing: false,
     switchTo: null as Lang | null,
     mixing: false,
@@ -99,15 +92,11 @@ export function DictateBar({
         setNote('Celestial needs the microphone. Allow it in the phone’s settings for Celestial.');
         return;
       }
-      const saves = ExpoSpeechRecognitionModule.supportsRecording();
       const mixing = l === 'hi-IN' && appStorage.getItem(MIX_KEY) !== '0';
       st.n += 1;
       st.lang = l;
       st.finals = '';
-      st.startedAt = Date.now();
       st.ended = false;
-      st.wantsAudio = saves;
-      st.uri = null;
       st.mixing = mixing;
       editor.cel({ cmd: 'dictStart' });
       ExpoSpeechRecognitionModule.start({
@@ -115,7 +104,6 @@ export function DictateBar({
         interimResults: true,
         continuous: true,
         addsPunctuation: true,
-        recordingOptions: saves ? { persist: true } : undefined,
         // Hindi with English words written in English, where the phone can (Android 14+).
         androidIntentOptions: mixing
           ? {
@@ -133,16 +121,10 @@ export function DictateBar({
     }
   };
 
-  /** After a session ends: its recording goes into the note, then the next step. */
-  const settle = (force: boolean) => {
+  /** After a session ends: the next step (another language, or closing). */
+  const settle = () => {
     const st = session.current;
     if (!st.ended) return;
-    if (st.wantsAudio && !st.uri && !force) return;
-    if (st.uri) {
-      onRecorded(st.uri, Date.now() - st.startedAt);
-      st.uri = null;
-    }
-    st.wantsAudio = false;
     if (st.switchTo) {
       const next = st.switchTo;
       st.switchTo = null;
@@ -189,11 +171,6 @@ export function DictateBar({
     if (part) editor.cel({ cmd: 'dictType', text: shown(part) });
   });
   useSpeechRecognitionEvent('volumechange', (e) => setLevel(Math.min(1, Math.max(0, e.value / 10))));
-  useSpeechRecognitionEvent('audioend', (e) => {
-    const st = session.current;
-    if (e.uri) st.uri = e.uri;
-    settle(false);
-  });
   useSpeechRecognitionEvent('error', (e) => {
     const st = session.current;
     if (e.error === 'language-not-supported' && st.mixing) {
@@ -214,12 +191,7 @@ export function DictateBar({
     setPhase('idle');
     setLevel(0);
     editor.cel({ cmd: 'dictEnd' });
-    const n = st.n;
-    settle(false);
-    // The recording's file can come a moment after the end; don't wait for ever.
-    setTimeout(() => {
-      if (session.current.n === n) settle(true);
-    }, 1500);
+    settle();
   });
 
   const stop = () => {
@@ -243,9 +215,7 @@ export function DictateBar({
     const st = session.current;
     st.closing = true;
     if (phase === 'idle') {
-      // Ended already: its recording (if any) goes in, then the bar closes.
-      if (st.ended) settle(true);
-      else onClose();
+      onClose();
       return;
     }
     setPhase('stopping');

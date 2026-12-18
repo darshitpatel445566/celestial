@@ -39,7 +39,19 @@ import {
   updateAttachmentAttrs,
 } from './attachments';
 import { boxToLink, linkBarPlugin, linkBoxLine, linkBoxNode, removeBox, setLinkPreview } from './linkbox';
+import { backlinksPlugin, backlinksTyping, setBacklinks } from './backlinks';
+import {
+  goTo,
+  goToFlashPlugin,
+  insertNoteLink,
+  NoteLink,
+  noteLinkBarPlugin,
+  noteLinkNeedPlugin,
+  noteLinkTapPlugin,
+  setNoteLinkData,
+} from './noteLink';
 import { insertQuotes, lookupPlugin, QuoteSource } from './quotes';
+import { SectionIds } from './sections';
 import { applyTemplate, insertBlocks } from './templates';
 import { TrailingLine } from './trailing';
 import { isTyping, setKeyboard } from './typing';
@@ -693,6 +705,8 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       Highlight,
       attachmentNode(post),
       linkBoxNode(post),
+      NoteLink,
+      SectionIds,
       VoiceTextMark,
       QuoteSource,
       TrailingLine,
@@ -746,6 +760,11 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       findPlugin(post),
       attachmentTapPlugin(post),
       linkBarPlugin(() => this.editor, post),
+      noteLinkTapPlugin(post),
+      noteLinkBarPlugin(() => this.editor, post),
+      noteLinkNeedPlugin(post),
+      goToFlashPlugin(),
+      ...(this.options.mode === 'note' ? [backlinksPlugin(post)] : []),
       dictatePlugin(),
       tableControlsPlugin(() => this.editor, () => post({ type: 'cel-haptic' })),
       ...(this.options.mode === 'quick' ? [heightPlugin(() => kitStorage(this.editor).room)] : []),
@@ -976,12 +995,26 @@ function run(editor: Editor, command: CelCommand) {
       return;
     case 'kb':
       setKeyboard(command.up);
+      backlinksTyping(command.up);
       return;
     case 'template':
       applyTemplate(editor, command.title, command.html);
       return;
     case 'insertBlocks':
       insertBlocks(editor, command.html);
+      return;
+    case 'noteLink':
+      if (!editor.isEditable) return;
+      insertNoteLink(editor, command.link);
+      return;
+    case 'nlData':
+      setNoteLinkData(command.items);
+      return;
+    case 'goTo':
+      goTo(editor.view, { section: command.section, link: command.link }, post);
+      return;
+    case 'backlinks':
+      setBacklinks(command.items);
       return;
     case 'lbData':
       setLinkPreview(command.url, command.preview);
@@ -1050,12 +1083,18 @@ function tableAt(state: EditorState): number | null {
 }
 
 
-/** No title, no words, no checklist item (an empty checkbox counts as something). */
+/** What an empty note may hold: lines with nothing in them. */
+const BLANK_NODES = new Set(['noteTitle', 'paragraph', 'heading', 'hardBreak', 'text']);
+
+/**
+ * Nothing written at all: no title, no words, and nothing else either. A photo, a link box, a
+ * table, a list, a note link or an empty checkbox all count as something.
+ */
 function isEmptyDoc(doc: PMNode): boolean {
   if (doc.textContent.trim()) return false;
   let found = false;
   doc.descendants((node) => {
-    if (node.type.name === 'taskItem') found = true;
+    if (!BLANK_NODES.has(node.type.name)) found = true;
     return !found;
   });
   return !found;

@@ -35,7 +35,7 @@ import { GOLD_TEXT } from '../notes/rows';
 import { SidePanelButton } from '../notes/SidePanel';
 import { fillPart, fillTemplate, forNewNote, templateName } from '../notes/templates';
 import { TemplateChips, TemplatePartSheet, TemplatePickSheet } from '../notes/TemplateSheets';
-import { byUse, noteTemplateUse } from '../notes/templateUse';
+import { byUse, notePartUse, noteTemplateUse } from '../notes/templateUse';
 import {
   createFolder,
   createNote,
@@ -295,16 +295,14 @@ function NoteEditing({
     };
   }, [state.isReady, editor]);
 
-  // A new, empty note offers the templates until something is written in it.
-  const [wroteSomething, setWroteSomething] = useState(false);
-  if (state.celEmpty === false && !wroteSomething) setWroteSomething(true);
+  // An empty note (nothing at all in it) offers the templates; they go with the first letter and
+  // come back if everything is cleared again.
   const showTemplateChips =
-    isNew && !attach && !readOnly && !wroteSomething && state.isReady && state.celEmpty !== false && folderId !== TEMPLATES_ID;
+    !readOnly && state.isReady && state.celEmpty === true && folderId !== TEMPLATES_ID && templates.length > 0;
 
   /** A new note becomes a copy of the template (placeholders filled in), the caret where writing starts. */
   const startFromTemplate = (t: NoteRow) => {
     setPickingTemplate(false);
-    setWroteSomething(true);
     const filled = fillTemplate(t, new Date());
     editor.cel({ cmd: 'template', title: filled.title, html: filled.html });
     if (t.font !== live.current.font) void setFont(t.font);
@@ -319,7 +317,7 @@ function NoteEditing({
     const html = fillPart(t.html, part, new Date());
     if (!html.trim()) return;
     editor.cel({ cmd: 'insertBlocks', html });
-    noteTemplateUse(t.id);
+    notePartUse(t, part);
     editor.focus(null);
   };
 
