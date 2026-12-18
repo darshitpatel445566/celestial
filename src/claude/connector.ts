@@ -18,7 +18,7 @@ import { changeNotes } from '../notes/store';
 import { pagePreview, pageWords } from './pageText';
 
 /** Where the connector answers; empty until it is live. The same address, ending /mcp, goes into Claude. */
-export const CONNECTOR_URL = '';
+export const CONNECTOR_URL: string = 'https://mklgzamwxwlskxfjyxnf.supabase.co/functions/v1/celestial';
 
 /** Pages asked for at a time (a page can be up to 2 MB). */
 const BATCH = 5;
