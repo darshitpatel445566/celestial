@@ -45,10 +45,10 @@ jobs:
       # The CLI from npm: setup-cli's "latest" asks GitHub's API, which ran out of requests (18 Dec).
       - name: Key
         if: steps.ready.outputs.go == 'yes'
-        run: npx -y supabase@latest secrets set --project-ref "$PROJECT_REF" CELESTIAL_KEY="$CELESTIAL_KEY"
+        run: npx -y supabase@latest secrets set --remote "$PROJECT_REF" --yes CELESTIAL_KEY="$CELESTIAL_KEY"
       - name: Deploy
         if: steps.ready.outputs.go == 'yes'
-        run: npx -y supabase@latest functions deploy celestial --project-ref "$PROJECT_REF" --no-verify-jwt
+        run: npx -y supabase@latest functions deploy celestial --remote "$PROJECT_REF" --no-verify-jwt --yes
       - name: Check it answers
         if: steps.ready.outputs.go == 'yes'
         run: |
