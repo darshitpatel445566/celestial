@@ -1011,7 +1011,7 @@ function run(editor: Editor, command: CelCommand) {
       backlinksTyping(command.up);
       return;
     case 'template':
-      applyTemplate(editor, command.title, command.html);
+      applyTemplate(editor, command.title, command.html, command.caret);
       return;
     case 'insertBlocks':
       insertBlocks(editor, command.html);

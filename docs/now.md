@@ -3,6 +3,16 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 18 Dec 19:16: Update 42 — his design fixes (he confirmed my read-back + 7 colours and a wheel)
+Alarms: cards 4 px apart, time T title 25/30 semibold (was big 36 light), padding 9, gap 2, PartIcon 18
+(aim: ~6 cards a screen). Tasks: section headings subMedium + semibold, no counts (fold row: names
+only); task note cards tinted (tint(c, 0.14), border 0.3) by notes.task_color (migration v10, backups),
+'' = CARD_SWATCHES[hash(id)%7]; hold a card → Sheet: ColorPicker (swatches prop = CARD_SWATCHES, wheel
+after) + "Take it off Tasks". Composer: keyboard via onShow setTimeout 60 (autoFocus can't in a Modal),
+chips ABOVE the typing line, send = quick card's (44, yellow, arrow-up ink). Task notes: template
+{caret:'title'} (templates.ts applyTemplate) — caret in the title, Enter → first box (test39 19/19).
+Quick note pill + task bar: white, 1 px line border, elevation 4 (were grey like the folder cards).
+
 ## 18 Dec 18:51: Update 41 — Alarms page by day (approved mockup) + single-line tasks with the task bar
 Alarms (HomePage): day titles 20 px (Not done/Today/Tomorrow/Later/Off, Today+Tomorrow with date, others
 a count; Off folded) and inside each day small Alarms / Reminders headings (count), soonest first; no

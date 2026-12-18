@@ -115,7 +115,7 @@ export type CelCommand =
   /** The phone's keyboard came up or went down: with it down, taps on links and source lines open them. */
   | { cmd: 'kb'; up: boolean }
   /** A new note filled from a template: its title and text (placeholders already filled in). */
-  | { cmd: 'template'; title: string; html: string }
+  | { cmd: 'template'; title: string; html: string; caret?: 'title' }
   /** A template's part (or all of it) at the caret. */
   | { cmd: 'insertBlocks'; html: string }
   /** A link box's preview (or that it couldn't be read); `image` is a picture's data address. */

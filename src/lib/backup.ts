@@ -259,6 +259,7 @@ export function normalizeNotes(v: unknown): { notes: NotesBackup; skipped: numbe
           : [],
       pinHome: n.pinHome === true,
       inTasks: n.inTasks === true,
+      taskColor: isStr(n.taskColor) && /^#[0-9a-f]{6}$/i.test(n.taskColor) ? n.taskColor : '',
       createdAt: isNum(n.createdAt) ? n.createdAt : n.updatedAt,
       updatedAt: n.updatedAt,
       deletedAt: isNum(n.deletedAt) ? n.deletedAt : null,

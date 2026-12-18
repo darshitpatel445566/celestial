@@ -375,8 +375,7 @@ function QuickCard() {
   useEffect(() => {
     if (!open || folderId !== TASKS_ID || !state.isReady || state.celEmpty !== true || taskStart.current) return;
     taskStart.current = true;
-    editor.cel({ cmd: 'template', title: '', html: TASK_START });
-    editor.focus('start');
+    editor.cel({ cmd: 'template', title: '', html: TASK_START, caret: 'title' });
   }, [open, folderId, state.isReady, state.celEmpty, editor]);
 
   const empty = state.isReady ? !!state.celEmpty : !draft || isEmptyDraft(draft);
@@ -516,7 +515,11 @@ const s = StyleSheet.create({
     right: 20 + 60 + 10,
     height: 52,
     borderRadius: 26,
-    backgroundColor: color.fill,
+    // White with an edge and a shadow, so it stands out from the grey cards scrolling under it.
+    backgroundColor: color.bg,
+    borderWidth: 1,
+    borderColor: color.line,
+    elevation: 4,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,

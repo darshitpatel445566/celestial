@@ -309,7 +309,7 @@ function NoteEditing({
     if ((isNew || focusEnd) && !attach && !pickTemplate && state.isReady && !focusedOnce.current) {
       focusedOnce.current = true;
       // A new note in the Tasks folder starts as a checklist: the title first, Enter goes to its first line.
-      if (isNew && folderId === TASKS_ID) editor.cel({ cmd: 'template', title: '', html: TASK_START });
+      if (isNew && folderId === TASKS_ID) editor.cel({ cmd: 'template', title: '', html: TASK_START, caret: 'title' });
       editor.focus(isNew ? 'start' : 'end');
     }
   }, [isNew, focusEnd, attach, pickTemplate, state.isReady, editor, folderId]);

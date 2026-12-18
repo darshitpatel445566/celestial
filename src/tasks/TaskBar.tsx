@@ -87,25 +87,8 @@ export function TaskComposer({ visible, editing, onClose }: { visible: boolean; 
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} onShow={() => input.current?.focus()}>
-      <View style={s.inputRow}>
-        <Icon name="checkbox-blank-outline" size={22} c={color.ink2} />
-        <TextInput
-          ref={input}
-          value={text}
-          onChangeText={setText}
-          onSubmitEditing={() => save()}
-          submitBehavior="submit"
-          placeholder="Add a task"
-          placeholderTextColor={color.ink3}
-          returnKeyType="done"
-          style={s.input}
-          accessibilityLabel="Task"
-        />
-        <Pressable onPress={() => save()} style={s.send} hitSlop={6} accessibilityRole="button" accessibilityLabel={editing ? 'Save the task' : 'Add the task'}>
-          <Icon name={editing ? 'check' : 'arrow-up'} size={20} c={color.bg} />
-        </Pressable>
-      </View>
+    // In a Modal, autoFocus can't raise the keyboard on Android; focusing once it shows can.
+    <Sheet visible={visible} onClose={onClose} onShow={() => setTimeout(() => input.current?.focus(), 60)}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={s.chips}>
         <Chip small label="Today" selected={day === today} onPress={() => setDay(day === today ? null : today)} />
         <Chip small label="Tomorrow" selected={day === tomorrow} onPress={() => setDay(day === tomorrow ? null : tomorrow)} />
@@ -146,6 +129,24 @@ export function TaskComposer({ visible, editing, onClose }: { visible: boolean; 
           <Chip small icon="bell-outline" label="Reminder" onPress={() => save('reminder')} />
         </View>
       ) : null}
+      <View style={s.inputRow}>
+        <Icon name="checkbox-blank-outline" size={22} c={color.ink2} />
+        <TextInput
+          ref={input}
+          value={text}
+          onChangeText={setText}
+          onSubmitEditing={() => save()}
+          submitBehavior="submit"
+          placeholder="Add a task"
+          placeholderTextColor={color.ink3}
+          returnKeyType="done"
+          style={s.input}
+          accessibilityLabel="Task"
+        />
+        <Pressable onPress={() => save()} style={s.send} hitSlop={6} accessibilityRole="button" accessibilityLabel={editing ? 'Save the task' : 'Add the task'}>
+          <Icon name={editing ? 'check' : 'arrow-up'} size={22} c={color.ink} />
+        </Pressable>
+      </View>
       {editing ? (
         <Pressable onPress={remove} style={s.delete} accessibilityRole="button">
           <Icon name="delete-outline" size={20} c={color.red} />
@@ -203,18 +204,22 @@ const s = StyleSheet.create({
     right: 20 + 60 + 10,
     height: 52,
     borderRadius: 26,
-    backgroundColor: color.fill,
+    backgroundColor: color.bg,
+    borderWidth: 1,
+    borderColor: color.line,
+    elevation: 4,
     flexDirection: 'row',
     alignItems: 'center',
     paddingLeft: 18,
     paddingRight: 6,
   },
   barMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'stretch' },
-  noteBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: color.bg, alignItems: 'center', justifyContent: 'center' },
-  inputRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: SIDE, paddingTop: 6, paddingBottom: 10 },
+  noteBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: color.fill, alignItems: 'center', justifyContent: 'center' },
+  inputRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: SIDE, paddingRight: 12, paddingTop: 4, paddingBottom: 10 },
   input: { flex: 1, fontSize: 17, color: color.ink, paddingVertical: 6 },
-  send: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.ink, alignItems: 'center', justifyContent: 'center' },
-  chips: { paddingHorizontal: SIDE, gap: 8, paddingBottom: 12 },
+  // As on the quick note card.
+  send: { width: 44, height: 44, borderRadius: 22, backgroundColor: color.yellow, alignItems: 'center', justifyContent: 'center' },
+  chips: { paddingHorizontal: SIDE, gap: 8, paddingTop: 4, paddingBottom: 10 },
   calendar: { paddingHorizontal: SIDE, paddingBottom: 8 },
   kinds: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: SIDE, paddingBottom: 12 },
   delete: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: SIDE, paddingVertical: 12 },

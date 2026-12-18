@@ -12,7 +12,6 @@ const WHEEL = require('../../assets/images/color-wheel.png');
 const SHADE = require('../../assets/images/shade-left.png');
 
 const same = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
-const isSwatch = (c: string) => SWATCHES.some((x) => same(x, c));
 
 /**
  * A folder's colour on one line: six ready ones, and the little wheel at the end for any other
@@ -22,18 +21,21 @@ export function ColorPicker({
   value,
   onChange,
   onDragging,
+  swatches = SWATCHES,
 }: {
   value: string;
   onChange: (hex: string) => void;
+  /** The ready-made colours on the line (folders' by default) */
+  swatches?: readonly string[];
   /** True while a finger is on the wheel or the bar, so a scrolling sheet around it holds still */
   onDragging?: (active: boolean) => void;
 }) {
   const [wheelOpen, setWheelOpen] = useState(false);
-  const custom = !isSwatch(value);
+  const custom = !swatches.some((x) => same(x, value));
   return (
     <View>
       <View style={s.swatches} accessibilityRole="radiogroup" accessibilityLabel="Folder colour">
-        {SWATCHES.map((c) => {
+        {swatches.map((c) => {
           const on = same(c, value);
           return (
             <Pressable

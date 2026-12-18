@@ -10,6 +10,18 @@ export const SWATCHES = [
   '#26245E', // navy
 ] as const;
 
+/** Task note cards: seven ready-made colours (shown very light behind the card), then the wheel. */
+export const CARD_SWATCHES = ['#E8A800', '#F07A2B', '#E5484D', '#D8559A', '#8E6BD8', '#3F80FF', '#27A567'] as const;
+
+/** A colour mixed with white: `amount` of the colour (0.14: a very light card). */
+export function tint(hex: string, amount: number): string {
+  const n = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!n) return '#FFFFFF';
+  const v = parseInt(n[1], 16);
+  const mix = (c: number) => Math.round(255 - (255 - c) * amount).toString(16).padStart(2, '0');
+  return `#${mix((v >> 16) & 255)}${mix((v >> 8) & 255)}${mix(v & 255)}`;
+}
+
 /** What the ready-made colours are called (read aloud by TalkBack). */
 export const SWATCH_NAMES: Record<string, string> = {
   '#E8A800': 'Gold',
@@ -18,6 +30,8 @@ export const SWATCH_NAMES: Record<string, string> = {
   '#3F80FF': 'Blue',
   '#8E6BD8': 'Purple',
   '#26245E': 'Navy',
+  '#F07A2B': 'Orange',
+  '#D8559A': 'Pink',
 };
 
 export type Hsv = { h: number; s: number; v: number };

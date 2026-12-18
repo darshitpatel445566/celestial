@@ -70,6 +70,8 @@ export type NoteRow = {
   pinHome: boolean;
   /** On the Tasks page (its "Show in Tasks" tap); notes in the Tasks folder always are */
   inTasks: boolean;
+  /** Its card's colour on the Tasks page ('' = one picked for it) */
+  taskColor: string;
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;
@@ -297,6 +299,14 @@ export async function migrate(db: SqlDb, now: number = Date.now()): Promise<void
       await db.exec('PRAGMA user_version = 9');
     });
   }
+  if (version < 10) {
+    // A task note's card can have its own colour.
+    await db.tx(async () => {
+      const cols = await db.all<{ name: string }>('PRAGMA table_info(notes)');
+      if (!cols.some((c) => c.name === 'task_color')) await db.exec("ALTER TABLE notes ADD COLUMN task_color TEXT NOT NULL DEFAULT ''");
+      await db.exec('PRAGMA user_version = 10');
+    });
+  }
   if (!(await hasSearchIndex(db))) {
     try {
       await db.exec(SEARCH_INDEX);
@@ -343,6 +353,7 @@ type NoteSql = {
   checked: number;
   pin_home: number;
   in_tasks?: number;
+  task_color?: string;
   /** Space-separated folder ids from note_pins */
   pins?: string | null;
   /** Lists: "id|kind|ext" of the attachment its row shows */
@@ -381,6 +392,7 @@ function toItem(r: NoteSql): NoteItem {
     pinnedIn: r.pins ? r.pins.split(' ').filter(Boolean) : [],
     pinHome: !!r.pin_home,
     inTasks: !!r.in_tasks,
+    taskColor: r.task_color ?? '',
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     deletedAt: r.deleted_at,
@@ -410,7 +422,7 @@ const THUMB = `(SELECT a.id || '|' || a.kind || '|' || a.ext FROM attachments a
   ORDER BY CASE a.kind WHEN 'photo' THEN 0 WHEN 'pdf' THEN 1 WHEN 'voice' THEN 2 ELSE 3 END, a.created_at
   LIMIT 1) AS thumb`;
 
-const ITEM_BASE = ['id', 'folder_id', 'title', 'text', 'font', 'tags', 'checks', 'checked', 'pin_home', 'in_tasks', 'created_at', 'updated_at', 'deleted_at'];
+const ITEM_BASE = ['id', 'folder_id', 'title', 'text', 'font', 'tags', 'checks', 'checked', 'pin_home', 'in_tasks', 'task_color', 'created_at', 'updated_at', 'deleted_at'];
 const ITEM_COLUMNS = `${ITEM_BASE.join(', ')}, ${PINS}, ${THUMB}`;
 
 // ── Folders ─────────────────────────────────────────────────────────────────
@@ -681,15 +693,29 @@ export async function setInTasks(db: SqlDb, id: string, on: boolean): Promise<vo
   await db.run('UPDATE notes SET in_tasks = ? WHERE id = ?', [on ? 1 : 0, id]);
 }
 
-export type TaskNote = { id: string; title: string; html: string; text: string; folderId: string; inTasks: boolean; createdAt: number };
+export type TaskNote = { id: string; title: string; html: string; text: string; folderId: string; inTasks: boolean; color: string; createdAt: number };
 
 /** The notes on the Tasks page (shown there, or in the Tasks folder), newest first. */
 export async function listTaskNotes(db: SqlDb): Promise<TaskNote[]> {
-  const rows = await db.all<{ id: string; title: string; html: string; text: string; folder_id: string; in_tasks: number; created_at: number }>(
-    'SELECT id, title, html, text, folder_id, in_tasks, created_at FROM notes WHERE deleted_at IS NULL AND (in_tasks = 1 OR folder_id = ?) ORDER BY created_at DESC',
+  const rows = await db.all<{ id: string; title: string; html: string; text: string; folder_id: string; in_tasks: number; task_color: string; created_at: number }>(
+    'SELECT id, title, html, text, folder_id, in_tasks, task_color, created_at FROM notes WHERE deleted_at IS NULL AND (in_tasks = 1 OR folder_id = ?) ORDER BY created_at DESC',
     [TASKS_ID]
   );
-  return rows.map((r) => ({ id: r.id, title: r.title, html: r.html, text: r.text, folderId: r.folder_id, inTasks: !!r.in_tasks, createdAt: r.created_at }));
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    html: r.html,
+    text: r.text,
+    folderId: r.folder_id,
+    inTasks: !!r.in_tasks,
+    color: r.task_color ?? '',
+    createdAt: r.created_at,
+  }));
+}
+
+/** A task note card's colour ('' = one picked for it). Not an edit: its date stays. */
+export async function setTaskColor(db: SqlDb, id: string, hex: string): Promise<void> {
+  await db.run('UPDATE notes SET task_color = ? WHERE id = ?', [hex, id]);
 }
 
 /** Ticks a note's checklist item (or unticks it) from the Tasks page. False when the note is gone. */
@@ -1540,12 +1566,12 @@ export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number>
       if (here && here.updated_at >= n.updatedAt) continue;
       const folderId = folders.has(n.folderId) ? n.folderId : INBOX_ID;
       await db.run(
-        `INSERT INTO notes (id, folder_id, title, html, text, font, tags, extra, checks, checked, pin_home, in_tasks, created_at, updated_at, deleted_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO notes (id, folder_id, title, html, text, font, tags, extra, checks, checked, pin_home, in_tasks, task_color, created_at, updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            folder_id = excluded.folder_id, title = excluded.title, html = excluded.html, text = excluded.text,
            font = excluded.font, tags = excluded.tags, extra = excluded.extra, checks = excluded.checks,
-           checked = excluded.checked, pin_home = excluded.pin_home, in_tasks = excluded.in_tasks, updated_at = excluded.updated_at,
+           checked = excluded.checked, pin_home = excluded.pin_home, in_tasks = excluded.in_tasks, task_color = excluded.task_color, updated_at = excluded.updated_at,
            deleted_at = excluded.deleted_at`,
         [
           n.id,
@@ -1560,6 +1586,7 @@ export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number>
           n.checked,
           n.pinHome ? 1 : 0,
           n.inTasks ? 1 : 0,
+          n.taskColor,
           n.createdAt,
           n.updatedAt,
           n.deletedAt,

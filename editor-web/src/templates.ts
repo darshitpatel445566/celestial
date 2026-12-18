@@ -29,14 +29,18 @@ function firstToFill(doc: PMNode, from: number, to: number): Selection | null {
 }
 
 /** The whole note becomes the template's title and text (one step to undo). */
-export function applyTemplate(editor: Editor, title: string, html: string) {
+export function applyTemplate(editor: Editor, title: string, html: string, caret?: 'title') {
   const { state } = editor;
   const box = document.createElement('div');
   box.innerHTML = titleHtml(title) + (html.trim() ? html : '<p></p>');
   const doc = PMDOMParser.fromSchema(state.schema).parse(box);
   const tr = state.tr.replaceWith(0, state.doc.content.size, doc.content);
   // The caret goes where writing starts: an open title ("Book: "), else the first line to fill.
-  const sel = firstToFill(tr.doc, 0, tr.doc.content.size) ?? Selection.atEnd(tr.doc);
+  const first = tr.doc.firstChild;
+  const sel =
+    caret === 'title' && first?.type.name === 'noteTitle'
+      ? TextSelection.create(tr.doc, first.nodeSize - 1)
+      : (firstToFill(tr.doc, 0, tr.doc.content.size) ?? Selection.atEnd(tr.doc));
   tr.setSelection(sel);
   editor.view.dispatch(tr.scrollIntoView());
 }

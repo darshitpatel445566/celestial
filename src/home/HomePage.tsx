@@ -444,8 +444,8 @@ function AlarmRow({
           <View style={[s.typeBar, { backgroundColor: off ? color.line : reminder ? color.blue : color.yellow }]} />
           <View style={s.rowMain}>
             <View style={s.line1}>
-              <PartIcon minutes={item.time} size={20} c={off ? color.ink3 : undefined} />
-              <T v="big" c={ink} tabular style={s.time}>
+              <PartIcon minutes={item.time} size={18} c={off ? color.ink3 : undefined} />
+              <T v="title" c={ink} tabular style={s.time}>
                 {fmtClock(item.time)}
               </T>
               <T v="subMedium" c={ink} style={s.ampm}>
@@ -640,7 +640,7 @@ const s = StyleSheet.create({
   // Each alarm or reminder its own card, a little apart from the next.
   alarmCard: {
     marginHorizontal: 12,
-    marginBottom: 8,
+    marginBottom: 4,
     borderRadius: 14,
     overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth,
@@ -667,10 +667,11 @@ const s = StyleSheet.create({
   rowPressed: { backgroundColor: color.fill },
   // Yellow: an alarm; blue: a reminder.
   typeBar: { width: 5 },
-  rowMain: { flex: 1, paddingLeft: 12, paddingRight: 14, paddingVertical: 12, gap: 4 },
+  rowMain: { flex: 1, paddingLeft: 12, paddingRight: 14, paddingVertical: 9, gap: 2 },
   line1: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  time: { marginLeft: 2 },
-  ampm: { marginTop: 8 },
+  // Smaller and bolder than before, so about six fit on a screen.
+  time: { marginLeft: 2, fontSize: 25, lineHeight: 30 },
+  ampm: { marginTop: 5 },
   left: { flexDirection: 'row', alignItems: 'center', gap: 4, marginRight: 10 },
   line2: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   // Same width as the switch above it, so the dots sit right under its middle.

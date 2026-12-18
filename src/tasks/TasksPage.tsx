@@ -14,16 +14,18 @@ import { useStore, useUi } from '../lib/store';
 import { taskEntries, type TaskEntry } from '../lib/tasks';
 import type { Item, QuickTask } from '../lib/types';
 import { noteTasks } from '../notes/noteTasks';
-import { ensureTasksFolder, listTaskNotes, setInTasks, tickNoteTask, TASKS_ID, type TaskNote } from '../notes/sql';
+import { ensureTasksFolder, listTaskNotes, setInTasks, setTaskColor, tickNoteTask, TASKS_ID, type TaskNote } from '../notes/sql';
 import { changeNotes, useNotesQuery, useRefreshOnFocus } from '../notes/store';
 import { AddButton, newNoteParams } from '../ui/AddMenu';
 import { BAR_HEIGHT } from '../ui/BottomBar';
-import { Checkbox } from '../ui/controls';
+import { CARD_SWATCHES, tint } from '../notes/colors';
+import { ColorPicker } from '../notes/ColorPicker';
+import { Checkbox, Sheet } from '../ui/controls';
 import { DragList, moved } from '../ui/DragList';
 import { Icon, type IconName } from '../ui/Icon';
 import { TabHeader } from '../ui/TabHeader';
 import { T } from '../ui/Text';
-import { accentFor, color, SIDE } from '../ui/theme';
+import { accentFor, color, font, SIDE } from '../ui/theme';
 import { TaskBar, TaskComposer } from './TaskBar';
 
 type Bucket = 'overdue' | 'today' | 'tomorrow' | 'week' | 'month';
@@ -51,6 +53,14 @@ const byTime = (a: Row, b: Row) =>
   (a.day ?? '') === (b.day ?? '') ? (a.minutes ?? 0) - (b.minutes ?? 0) : (a.day ?? '') < (b.day ?? '') ? -1 : 1;
 const byOrder = (a: QuickTask, b: QuickTask) => a.order - b.order;
 
+/** A card's colour: the one you picked, else one of the ready-made ones, the same each time for that note. */
+function cardColor(n: TaskNote): string {
+  if (n.color) return n.color;
+  let h = 0;
+  for (const ch of n.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return CARD_SWATCHES[h % CARD_SWATCHES.length];
+}
+
 /** An alarm's or reminder's label (yellow Alarm, blue Reminder, as on the Alarms page), or a note's. */
 function Label({ kind, text }: { kind: 'alarm' | 'reminder' | 'note'; text: string }) {
   const icon: IconName = kind === 'alarm' ? 'alarm' : kind === 'reminder' ? 'bell-outline' : 'note-text-outline';
@@ -76,6 +86,7 @@ export function TasksPage() {
   const [now, setNow] = useState(() => Date.now());
   const [later, setLater] = useState(false);
   const [composer, setComposer] = useState<{ editing: QuickTask | null } | null>(null);
+  const [card, setCard] = useState<TaskNote | null>(null);
   useRefreshOnFocus();
   useFocusEffect(
     useCallback(() => {
@@ -205,11 +216,8 @@ export function TasksPage() {
     return (
       <View key={b}>
         <View style={s.secHead}>
-          <T v="footMedium" c={b === 'overdue' ? color.red : color.ink2}>
+          <T v="subMedium" c={b === 'overdue' ? color.red : color.ink} style={s.bold}>
             {TITLES[b]}
-          </T>
-          <T v="cap" c={b === 'overdue' ? color.red : color.ink3} tabular>
-            {list.length}
           </T>
         </View>
         {timed.map((r) =>
@@ -289,7 +297,7 @@ export function TasksPage() {
             <Pressable onPress={() => setLater((v) => !v)} style={[s.fold, s.rule]} accessibilityRole="button" accessibilityState={{ expanded: later }}>
               <T v="foot" c={color.ink2} style={s.flex}>
                 {LATER.filter((b) => rows[b].length)
-                  .map((b) => `${TITLES[b]} · ${rows[b].length}`)
+                  .map((b) => TITLES[b])
                   .join('   ')}
               </T>
               <Icon name={later ? 'chevron-up' : 'chevron-down'} size={22} c={color.ink2} />
@@ -309,10 +317,10 @@ export function TasksPage() {
                     <Pressable
                       key={n.id}
                       onPress={() => router.push({ pathname: '/note', params: { id: n.id, from: 'Tasks', tasks: '1' } })}
-                      onLongPress={() => takeOff(n)}
-                      style={({ pressed }) => [s.card, pressed && s.pressed]}
+                      onLongPress={() => setCard(n)}
+                      style={({ pressed }) => [s.card, { backgroundColor: tint(cardColor(n), 0.14), borderColor: tint(cardColor(n), 0.3) }, pressed && s.pressed]}
                       accessibilityRole="button"
-                      accessibilityHint="Opens the note at its checklist. Hold to take it off Tasks">
+                      accessibilityHint="Opens the note at its checklist. Hold for its colour, or to take it off Tasks">
                       <T v="subMedium" numberOfLines={2}>
                         {n.title || 'Untitled'}
                       </T>
@@ -359,6 +367,34 @@ export function TasksPage() {
         }}
       />
       <TaskComposer visible={!!composer} editing={composer?.editing ?? null} onClose={() => setComposer(null)} />
+      <Sheet visible={!!card} onClose={() => setCard(null)} title={card ? card.title || 'Untitled' : ''}>
+        {card ? (
+          <>
+            <View style={s.picker}>
+              <ColorPicker
+                value={cardColor(card)}
+                swatches={CARD_SWATCHES}
+                onChange={(hex) => {
+                  const id = card.id;
+                  setCard({ ...card, color: hex });
+                  changeNotes((db) => setTaskColor(db, id, hex)).catch((e) => logProblem('Colouring a task card', e));
+                }}
+              />
+            </View>
+            <Pressable
+              onPress={() => {
+                const n = card;
+                setCard(null);
+                takeOff(n);
+              }}
+              style={({ pressed }) => [s.sheetRow, pressed && s.pressed]}
+              accessibilityRole="button">
+              <Icon name="checkbox-blank-off-outline" size={22} c={color.ink} />
+              <T v="body">Take it off Tasks</T>
+            </Pressable>
+          </>
+        ) : null}
+      </Sheet>
     </View>
   );
 }
@@ -381,6 +417,9 @@ const s = StyleSheet.create({
   },
   empty: { paddingTop: 10 },
   secHead: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 12, paddingBottom: 2 },
+  bold: { fontFamily: font.semibold },
+  picker: { paddingHorizontal: SIDE, paddingBottom: 8 },
+  sheetRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: SIDE, minHeight: 52 },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 8, backgroundColor: color.bg },
   rowText: { flex: 1, gap: 4, alignItems: 'flex-start' },
   noteIcon: { width: 22, alignItems: 'center', paddingTop: 1 },
