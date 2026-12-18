@@ -4,7 +4,7 @@ Updated after every step, so "continue" can pick up from here in a fresh convers
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
 ## 18 Dec 13:20: his check of Update 36 ("everything working perfectly") → Update 37 + new priorities
-Update 37 (quick): wheel typing everywhere + now 64 dp in from the left on the timeline (next-build.md).
+Update 37 published (ab0cad2, run 50252427511, group 7c30dfbc): wheel typing everywhere + now 64 dp in from the left (next-build.md).
 **WhatsApp postponed.** His order now (tokens are limited, "like a startup: most result for least"):
 1. Claude: a screen/tab, connected to Claude; brainstorm and design FIRST (a small test prototype
    only if needed). His idea: something running in the cloud with ~4 automations — reminders and a
