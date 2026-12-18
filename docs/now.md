@@ -3,7 +3,10 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
-## 18 Dec ~14:30: Update 38 (Claude) built — needs APK build 31; connector deploys once he sends the project ref
+## 18 Dec ~14:30: Update 38 (Claude) shipped as an APK — connector deploys once he sends the project ref
+Main 7be869f, run 50256931337: Check ✓, APK ✓ (celestial-build-38.apk, release apk-de17caadba9a),
+emulator: opened and still running after 25 s ✓. Connector run 50256931360 skipped (no PROJECT_REF yet).
+Checks before push: tsc, eslint src, all unit tests (connector 5, pageText 3, notes 32, …), expo export ✓.
 His answers (~13:50): Claude stays on his Claude Pro (no API). He writes the prompts/automations in
 Claude himself; we only build the connector so Claude can push HTML pages into the app, with a
 notification, auto refresh, view, delete → Recently deleted. Browser tab + WhatsApp: my call, cheap first.

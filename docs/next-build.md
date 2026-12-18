@@ -2,6 +2,21 @@
 
 Agreed in chat; not built yet. Ships in one APK together with the next phase (native changes).
 
+## Update 38 (APK, 18 Dec): the Claude tab and the Celestial connector
+Asked for (18 Dec): Claude on his Claude Pro pushes HTML pages into the app; a notification; auto
+refresh; view; delete → Recently deleted (recoverable).
+- Connector (supabase/functions/celestial): Claude's custom connector talks MCP to /mcp (tools
+  push_page {title, html ≤ 2 MB} and list_pages); the app reads /pages and the phone's background
+  check reads /latest. One key (CELESTIAL_KEY) for Claude and the app. Deployed by connector.yml.
+- Phone: a check about every 15 min while closed → "New from Claude: <title>" → opens the Claude tab.
+- App: Claude tab (4th): pages newest first by day; tap opens the page; swipe/hold = delete, move,
+  pin (same as notes); pull down or come back = check; every minute while the tab is open.
+  A page = note `claude-<id>` in the fixed Claude folder (shown with Templates) with the page as an
+  .html file whose words are searchable. Viewer: share, delete (Undo), links open in Celestial's
+  browser; the page's own storage works. Any .html file in a note opens in the same viewer.
+- Settings → Claude → connector key (stays on the phone).
+Not yet live: CONNECTOR_URL / PROJECT_REF wait for his Supabase project ref (quick update).
+
 ## Wheels (all of them) — built in 1b (6 Dec)
 - Numbers must land exactly in the centre band. Cause: Android truncates `snapToInterval` to whole
   pixels while rows are fractional pixels tall; looping wheels sit ~1,200 rows deep, so the snap grid
