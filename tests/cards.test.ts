@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { newItem } from '../src/lib/defaults';
 import type { Item, QuickTask } from '../src/lib/types';
-import { itemCards, linkedToNote } from '../src/notes/cards';
+import { itemCards, linkedToNote, taskCards, taskWhen } from '../src/notes/cards';
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -37,6 +37,20 @@ test("beside a note's folder: alarms made from it or linked to it, then its open
     { id: 'a1', kind: 'alarm', label: 'Off' },
     { id: 't1', kind: 'task', label: 'Bags' },
   ]);
+});
+
+test('tasks on cards and marks: words, done, when (own time, day, overdue), gone', () => {
+  const task = (id: string, day: string | null, done = false): QuickTask => ({ id, text: `Task ${id}`, day, done, doneAt: null, createdAt: 1, order: 1 });
+  const timed = at('reminder', { id: 'r9', taskId: 'tt', time: 7 * 60, repeat: 'once', date: '2026-12-19' });
+  const all = [task('tt', '2026-12-19'), task('td', '2026-12-21'), task('to', '2026-12-16'), task('tn', null), task('tx', '2026-12-16', true)];
+  assert.equal(taskWhen(all[0], [timed], NOW), 'Tomorrow · 7:00 AM');
+  assert.equal(taskWhen(all[1], [], NOW), 'Mon 21 Dec');
+  assert.equal(taskWhen(all[2], [], NOW), 'Overdue · Wed 16 Dec');
+  assert.equal(taskWhen(all[3], [], NOW), '');
+  assert.equal(taskWhen(all[4], [], NOW), 'Wed 16 Dec');
+  const cards = taskCards(['tx', 'gone'], all, [timed], NOW);
+  assert.deepEqual(cards[0], { id: 'tx', text: 'Task tx', done: true, when: 'Wed 16 Dec', state: 'ok' });
+  assert.equal(cards[1].state, 'gone');
 });
 
 console.log(`cards: ${passed} passed`);

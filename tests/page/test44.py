@@ -15,7 +15,7 @@ with sync_playwright() as p:
     pg = Page(p, 'cards')
     check(pg.js("() => document.querySelectorAll('.lc').length") == 2, 'two cards drawn from saved text')
     need = pg.msgs('cel-card-need')
-    check(len(need) == 1 and need[0]['payload'] == {'notes': ['n2'], 'items': ['a1']}, 'one ask for both cards')
+    check(len(need) == 1 and need[0]['payload'] == {'notes': ['n2'], 'items': ['a1'], 'tasks': []}, 'one ask for both cards')
     check(pg.js("() => document.querySelector('.lc-note b').textContent") == 'Rates', 'saved name until the app answers')
     pg.send({'cmd': 'cardData', 'notes': [NOTE], 'items': [ITEM]})
     check(pg.js("() => document.querySelectorAll('.lc-note .lc-task').length") == 2, 'note card: its open tasks')

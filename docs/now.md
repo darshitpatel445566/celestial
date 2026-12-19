@@ -3,7 +3,7 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
-## 18 Dec 21:45: Update 45 — PLAN (his OK 21:43; building)
+## 19 Dec 10:40: Update 45 — SHIPPED (quick update). Plan as agreed 21:43:
 His answers: paragraph stays normal text (small Task mark at its end); ring screen shows linked things
 LATER with the WhatsApp APK round; don't change what exists (checklist "Show in Tasks" pill stays);
 alarm editor: ONE "Link" button → sheet with Notes | Tasks (like the note's Link sheet), one "Linked" part.
@@ -18,6 +18,11 @@ alarm editor: ONE "Link" button → sheet with Notes | Tasks (like the note's Li
 4. Item.taskIds (alarm editor "Linked": notes + tasks, one Link button, tabs note|task). Tasks page
    row: linked alarms line + note opens at its paragraph (param task).
 5. src/tasks/tick.ts tickTask(id, done) (+ its time item's day, Undo).
+Built: editor-web/src/taskMark.ts (attr + mark plugin + taskFrom/markTask/unmarkTask/tasksHere),
+src/tasks/TaskFromSheet.tsx, CardMenu task rows (Mark done/not done, Open, remove card / take mark off),
+LinkNoteSheet `tabs` + Tasks tab (taskWhen line) + alarms via listEntries; edit.tsx "Linked" + one Link.
+Tests: test45 31/31, test44 36/36, test39 22/22, test36 76/76; unit: links 9, cards 3, backup 15.
+Next (his week plan): revision, energy, export; WhatsApp + ring screen showing linked things = APK round.
 
 ## 18 Dec ~20:30: Update 44 — linking (round 2, approved plan)
 Cards in a note's text (editor-web/src/linkCard.ts, node `linkCard`, atom block):

@@ -71,8 +71,8 @@ const card = (kind: string, id: string, label = 'X') =>
 
 test("a note's cards: the notes and the alarms they show, once each", () => {
   const html = `<p>a</p>${card('note', 'n2')}${card('alarm', 'a1')}<p>${chip('n9', 'Chip')}</p>${card('reminder', 'r1')}${card('note', 'n2')}`;
-  assert.deepEqual(cardRefs(html), { notes: ['n2'], items: ['a1', 'r1'] });
-  assert.deepEqual(cardRefs('<p>none</p>'), { notes: [], items: [] });
+  assert.deepEqual(cardRefs(html), { notes: ['n2'], items: ['a1', 'r1'], tasks: [] });
+  assert.deepEqual(cardRefs('<p>none</p>'), { notes: [], items: [], tasks: [] });
   // A note card is a link to that note too (Linked from, the links' names).
   assert.deepEqual(linkedNoteIds(html), ['n2', 'n9']);
 });
@@ -87,6 +87,13 @@ test('"Linked from" takes its line from a link chip, not from a card', () => {
   const html = `<p>Before words</p>${card('note', 'n2')}<p>See ${chip('n2', 'Rates')} today</p>`;
   assert.equal(linkContext(html, 'n2'), 'See Rates today');
   assert.equal(linkContext(`<p>Before words</p>${card('note', 'n2')}`, 'n2'), '');
+});
+
+test("a note's tasks: task cards and paragraphs made tasks, once each", () => {
+  const html =
+    `<p data-task="t1">Call</p>${card('note', 'n2')}<div data-link-card="task" data-task-link="t5" data-label="Bags"></div>` +
+    `<h2 data-task="t2">Head</h2><p data-indent="1" data-task="t1">Again</p><p>plain</p>`;
+  assert.deepEqual(cardRefs(html), { notes: ['n2'], items: [], tasks: ['t5', 't1', 't2'] });
 });
 
 console.log(`links: ${passed} passed`);
