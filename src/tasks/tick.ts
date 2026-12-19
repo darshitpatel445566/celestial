@@ -16,9 +16,11 @@ export function tickTask(id: string, done: boolean, after?: () => void) {
   tick();
   const item = st.items.find((i) => i.taskId === id) ?? null;
   const day = item ? currentOccurrence(item) : null;
+  // Its time repeats: done for that day only (it comes back for the next ring).
+  const forGood = !item || item.repeat === 'once';
   const set = (on: boolean) => {
     const now = useStore.getState();
-    now.setQuickTaskDone(id, on);
+    if (forGood) now.setQuickTaskDone(id, on);
     if (item && day) now.setDone(item.id, day, on);
     after?.();
   };

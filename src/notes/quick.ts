@@ -17,7 +17,17 @@ export type QuickDraft = NoteContent & {
   font: NoteFont;
   /** A folder picked with the chip (otherwise it lands where the pill was tapped) */
   folder?: string;
+  /** The id the note will have: its voice notes are kept under it until it is sent */
+  noteId?: string;
 };
+
+/** The ids quick drafts keep their voice notes under (so the tidy-up leaves those files alone). */
+export function draftNoteIds(): string[] {
+  return (['notes', 'tasks'] as QuickSpace[]).flatMap((sp) => {
+    const id = readDraft(sp)?.noteId;
+    return id ? [id] : [];
+  });
+}
 
 export function readDraft(space: QuickSpace = 'notes'): QuickDraft | null {
   try {

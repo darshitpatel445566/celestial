@@ -1524,6 +1524,11 @@ export async function purgeNotes(db: SqlDb, ids: string[], now: number = Date.no
   });
 }
 
+/** A note's photos, files and voice notes now belong to another id (a quick note unsent with Undo). */
+export async function moveAttachments(db: SqlDb, from: string, to: string): Promise<void> {
+  await db.run('UPDATE attachments SET note_id = ? WHERE note_id = ?', [to, from]);
+}
+
 /** Erases notes that waited in Recently deleted for 30 days. Returns how many. */
 export async function purgeExpired(db: SqlDb, now: number = Date.now()): Promise<number> {
   const rows = await db.all<{ id: string }>('SELECT id FROM notes WHERE deleted_at IS NOT NULL AND deleted_at <= ?', [

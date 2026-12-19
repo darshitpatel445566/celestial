@@ -1086,6 +1086,7 @@ function NoteEditing({
           onChecklist={() => editor.cel({ cmd: 'list', kind: 'task' })}
           onQuote={() => editor.cel({ cmd: 'quote' })}
           onIndent={(dir) => editor.cel({ cmd: 'indent', dir })}
+          onRecord={() => pickPlus('record')}
           onTable={() => editor.cel({ cmd: 'table' })}
           onUndo={() => editor.cel({ cmd: 'undo' })}
           onRedo={() => editor.cel({ cmd: 'redo' })}

@@ -1,4 +1,5 @@
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type TextStyle } from 'react-native';
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type TextStyle, type ViewStyle } from 'react-native';
 
 import { tick } from '../lib/haptics';
 import { Icon, type IconName } from '../ui/Icon';
@@ -8,14 +9,15 @@ import type { BlockStyle, CelState, ListKind, MarkName, NoteFont } from './edito
 
 export const BAR_H = 52;
 
-/** Buttons before the one at the right end (blue + or Send), without the quick card's template button. */
-const TOOLS = 8;
+/** Buttons before the one at the right end (blue + or Send), without the voice and template buttons. */
+const TOOLS = 7;
 
 /**
- * The bar under a note while typing: Format, checklist, quote, move left, move right, table, undo,
- * redo, then the note's blue + (the quick card has a template button after table, and Send at the
- * end). Buttons are as big as the width allows; on a narrow phone the row scrolls sideways and the
- * end button stays put.
+ * The bar under a note while typing: Format, checklist, quote, Move (its small row: move left or
+ * right, or cell to cell in a table), record a voice note, table, undo, redo, then the note's blue +
+ * (the quick card has a template button after table, and Send at the end). The same bar in a note
+ * and in the quick card. Buttons are as big as the width allows; on a narrow phone the row scrolls
+ * sideways and the end button stays put.
  */
 export function EditorBar({
   formatOpen,
@@ -28,6 +30,7 @@ export function EditorBar({
   onChecklist,
   onQuote,
   onIndent,
+  onRecord,
   onTable,
   onTemplate,
   onUndo,
@@ -46,6 +49,8 @@ export function EditorBar({
   onChecklist: () => void;
   onQuote: () => void;
   onIndent: (dir: 1 | -1) => void;
+  /** Records a voice note into the note (where the cursor is) */
+  onRecord?: () => void;
   onTable: () => void;
   /** The quick card's template button (a note has Template in its blue + instead) */
   onTemplate?: () => void;
@@ -59,11 +64,28 @@ export function EditorBar({
   const { width } = useWindowDimensions();
   // The quick card is 20 narrower than the screen; the end button takes 44 and a gap.
   const room = width - (plain ? 20 + 12 : 20) - (trailing ? 50 : 0);
-  const tools = TOOLS + (onTemplate ? 1 : 0);
+  const tools = TOOLS + (onRecord ? 1 : 0) + (onTemplate ? 1 : 0);
   const size = Math.max(34, Math.min(44, Math.floor(room / tools)));
   const btn = { width: size };
+  // Move: its own small row in the bar (left and right, or cell to cell), until closed.
+  const [moving, setMoving] = useState(false);
   return (
     <View style={[s.bar, plain && s.barPlain]} accessibilityRole="toolbar" accessibilityLabel="Edit this note">
+      {moving ? (
+        <View style={s.moveRow}>
+          <BarButton label="Back to all the buttons" onPress={() => setMoving(false)} style={btn}>
+            <Icon name="close" size={22} c={color.ink} />
+          </BarButton>
+          <BarButton label={inTable ? 'Previous cell' : 'Move left'} onPress={() => onIndent(-1)} style={s.moveBtn}>
+            <Icon name="format-indent-decrease" size={22} c={color.ink} />
+            <T v="sub">{inTable ? 'Previous cell' : 'Move left'}</T>
+          </BarButton>
+          <BarButton label={inTable ? 'Next cell' : 'Move right'} onPress={() => onIndent(1)} style={s.moveBtn}>
+            <Icon name="format-indent-increase" size={22} c={color.ink} />
+            <T v="sub">{inTable ? 'Next cell' : 'Move right'}</T>
+          </BarButton>
+        </View>
+      ) : (
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -81,12 +103,14 @@ export function EditorBar({
         <BarButton label="Quote" on={quoteOn} onPress={onQuote} style={btn}>
           <Icon name="format-quote-open" size={22} c={color.ink} />
         </BarButton>
-        <BarButton label={inTable ? 'Previous cell' : 'Move left'} onPress={() => onIndent(-1)} style={btn}>
-          <Icon name="format-indent-decrease" size={22} c={color.ink} />
-        </BarButton>
-        <BarButton label={inTable ? 'Next cell' : 'Move right'} onPress={() => onIndent(1)} style={btn}>
+        <BarButton label={inTable ? 'Previous or next cell' : 'Move left or right'} onPress={() => setMoving(true)} style={btn}>
           <Icon name="format-indent-increase" size={22} c={color.ink} />
         </BarButton>
+        {onRecord ? (
+          <BarButton label="Record a voice note" onPress={onRecord} style={btn}>
+            <Icon name="microphone-outline" size={22} c={color.ink} />
+          </BarButton>
+        ) : null}
         <BarButton label="Add a table" on={inTable} onPress={onTable} style={btn}>
           <Icon name="table-large-plus" size={22} c={color.ink} />
         </BarButton>
@@ -102,6 +126,7 @@ export function EditorBar({
           <Icon name="redo-variant" size={22} c={color.ink} />
         </BarButton>
       </ScrollView>
+      )}
       {trailing ? <View style={s.trailing}>{trailing}</View> : null}
     </View>
   );
@@ -119,7 +144,7 @@ function BarButton({
   on?: boolean;
   disabled?: boolean;
   onPress: () => void;
-  style?: { width: number };
+  style?: { width: number } | ViewStyle;
   children: React.ReactNode;
 }) {
   return (
@@ -383,6 +408,8 @@ const s = StyleSheet.create({
   barPlain: { borderTopWidth: 0, backgroundColor: 'transparent', paddingHorizontal: 6 },
   toolsScroll: { flex: 1 },
   tools: { alignItems: 'center' },
+  moveRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  moveBtn: { flexDirection: 'row', gap: 6, paddingHorizontal: 12, width: 'auto', minWidth: 44 },
   trailing: { marginLeft: 6 },
   aa: { fontSize: 17 },
   btn: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },

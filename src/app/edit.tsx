@@ -38,7 +38,7 @@ import { duplicateOf, newItem } from '../lib/defaults';
 import { cancelSnooze, hasEngine, loadSounds, requestNotifications, soundTitle, updateShownTasks } from '../lib/engine';
 import { fmtDate, fmtDay, fmtLeft, fmtMinutes, fmtRange, fromLabel, untilLabel, windowIsOff } from '../lib/format';
 import { success, tick } from '../lib/haptics';
-import { effectiveDay, fromDays, nextRing, ringsLikeAlarm, rollForwardIfPast, untilDay } from '../lib/schedule';
+import { effectiveDay, fromDays, nextRing, ringsLikeAlarm, rollForwardIfPast, titleOf, untilDay } from '../lib/schedule';
 import { useStore, useUi } from '../lib/store';
 import type { Item, Kind, Line } from '../lib/types';
 import { MissionRunner } from '../missions/Missions';
@@ -254,6 +254,9 @@ export default function EditScreen() {
   const allTasks = useStore((st) => st.tasks);
   const allItems = useStore((st) => st.items);
   const linkedTasks = useMemo(() => (draft.taskIds ?? []).flatMap((tid) => allTasks.filter((t) => t.id === tid)), [draft.taskIds, allTasks]);
+  // Add to Tasks: on Save, a task made from it (this alarm or reminder its time); off: that task goes.
+  const [toTasks, setToTasks] = useState<boolean | null>(null);
+  const inTasks = toTasks ?? !!draft.taskId;
   const unlinkTask = (taskId: string) => {
     tick();
     patch({ taskIds: (draft.taskIds ?? []).filter((t) => t !== taskId) });
@@ -331,6 +334,14 @@ export default function EditScreen() {
     if (item.repeat !== 'once' && item.until.kind === 'date') item = { ...item, until: { kind: 'event' } };
     if (item.repeat === 'once') item = { ...item, date: effectiveDay(item) };
     item = rollForwardIfPast(item);
+    if (toTasks === true && !item.taskId) {
+      const tid = useStore.getState().addQuickTask(item.name || titleOf(item), item.repeat === 'once' ? item.date : null);
+      item = { ...item, taskId: tid };
+    } else if (toTasks === false && item.taskId) {
+      useStore.getState().removeQuickTask(item.taskId);
+      item = { ...item };
+      delete item.taskId;
+    }
     const prev = existing;
     upsert(item);
     updateShownTasks(item);
@@ -556,17 +567,31 @@ export default function EditScreen() {
                     </Pressable>
                   </View>
                 ))}
-                <Pressable
-                  onPress={() => {
-                    tick();
-                    setPickingNote(true);
-                  }}
-                  style={({ pressed }) => [s.linkAdd, pressed && s.linkPressed]}
-                  accessibilityRole="button"
-                  accessibilityHint="A note or a task">
-                  <Icon name="link-variant" size={20} c={color.ink} />
-                  <T v="body">Link</T>
-                </Pressable>
+                <View style={s.linkRow}>
+                  <Pressable
+                    onPress={() => {
+                      tick();
+                      setPickingNote(true);
+                    }}
+                    style={({ pressed }) => [s.linkAdd, pressed && s.linkPressed]}
+                    accessibilityRole="button"
+                    accessibilityHint="A note or a task">
+                    <Icon name="link-variant" size={20} c={color.ink} />
+                    <T v="body">Link</T>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      tick();
+                      setToTasks(!inTasks);
+                    }}
+                    style={({ pressed }) => [s.linkAdd, inTasks && s.inTasks, pressed && s.linkPressed]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: inTasks }}
+                    accessibilityHint={inTasks ? 'Takes its task off Tasks when you save' : 'It shows on the Tasks page as a task at its time, once you save'}>
+                    <Icon name={inTasks ? 'checkbox-marked' : 'checkbox-marked-outline'} size={20} c={color.ink} />
+                    <T v="body">{inTasks ? 'In Tasks' : 'Add to Tasks'}</T>
+                  </Pressable>
+                </View>
               </View>
               <Divider />
               <View style={s.tags}>
@@ -774,6 +799,8 @@ const s = StyleSheet.create({
   struck: { textDecorationLine: 'line-through' },
   linkAdd: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, alignSelf: 'flex-start', paddingRight: 12, borderRadius: 22 },
   linkPressed: { opacity: 0.6 },
+  linkRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  inTasks: { backgroundColor: color.yellowSoft, paddingLeft: 12 },
   energy: { paddingHorizontal: SIDE, paddingVertical: 12 },
   gapBlock: { height: 18, backgroundColor: color.fill, marginTop: 0 },
   checkRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: SIDE, minHeight: 52, gap: 12 },

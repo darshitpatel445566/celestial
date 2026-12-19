@@ -3,6 +3,29 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 19 Dec 11:45: Update 46 — SHIPPED (quick update). Plan (his answers 11:03):
+1. Task box (TaskBar.tsx): Today chip on by default (tap off = no day; reset to Today after add);
+   text wraps (multiline, submitBehavior submit, max ~6 lines); one back closes keyboard + box
+   (keyboardDidHide → close unless we hid it: calendar, note picker); "Time" chip → two chips Alarm /
+   Reminder (select, Enter saves and opens the editor AFTER the sheet closes — nav from an open Modal
+   seemed to do nothing; empty text → toast "Write the task first").
+2. EditorBar (shared: note, quick card, quick card on Tasks): Move left/right → ONE button + small
+   popup (Move left / Move right; table: Previous / Next cell); freed slot = mic (onRecord). Full note:
+   att.start('record'). No dictation button (he dropped it).
+3. Quick card voice: reserved note id in QuickDraft.noteId; useNoteAttachments in the card; Send/⤢
+   create the note with that id; Undo moves attachments to a fresh id first; sweepFiles keeps
+   attachments of quick drafts' ids.
+4. Tasks page mic (TaskBar): RecordSheet → transcribe automatically (savedLang) → a task (Today) with
+   the words, toast + Undo; recording deleted. Fails → kept as a voice note in a new Tasks note.
+5. Alarm editor: "Add to Tasks" beside Link (on Save: new task, alarm = its time; "✓ In Tasks" tap →
+   take off). Repeating timed task: tick = done for that day only (comes back next ring).
+Built: TaskBar.tsx (hold ref + keyboardDidHide; goAfterClose 320 ms), EditorBar Move row + onRecord,
+QuickNote useNoteAttachments(noteId) + quick.draftNoteIds + sql.moveAttachments, makeText.wordsFrom
+(split out of makeText), src/tasks/voiceTask.ts (VOICE_TASK job; fallback note "Voice task" in Tasks),
+edit.tsx toTasks, tick rules in TasksPage.tickQuick + tasks/tick.ts. Page (editor-web) unchanged.
+NOT verifiable here: the "nothing happens" on Alarm/Reminder — fixed two likely causes (empty text gave
+no feedback; opening the editor while the box's window was still closing). Ask him to confirm.
+
 ## 19 Dec 10:40: Update 45 — SHIPPED (quick update). Plan as agreed 21:43:
 His answers: paragraph stays normal text (small Task mark at its end); ring screen shows linked things
 LATER with the WhatsApp APK round; don't change what exists (checklist "Show in Tasks" pill stays);

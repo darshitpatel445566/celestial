@@ -22,6 +22,7 @@ import {
   type Attachment,
   type AttachmentKind,
 } from './sql';
+import { draftNoteIds } from './quick';
 import { changeNotes, notesDb } from './store';
 
 /** Photos are shrunk to this many pixels on the long side, unless originals are kept. */
@@ -321,6 +322,8 @@ export async function sweepFiles(): Promise<void> {
     const db = await notesDb();
     const all = await listAttachments(db);
     const notes = new Set((await db.all<{ id: string }>('SELECT id FROM notes')).map((r) => r.id));
+    // Voice notes in a quick note not sent yet: theirs is the id the note will have.
+    for (const id of draftNoteIds()) notes.add(id);
     const orphans = all.filter((a) => !notes.has(a.noteId) && Date.now() - a.createdAt > 10 * 60_000);
     if (orphans.length) {
       await changeNotes((d) => removeAttachments(d, orphans.map((a) => a.id)));

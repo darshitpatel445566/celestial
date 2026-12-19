@@ -168,22 +168,24 @@ export type TextLanguage = 'english' | 'hinglish';
 export const textTitle = (language: TextLanguage) =>
   `Text from voice note (${language === 'hinglish' ? 'Hinglish' : 'English'})`;
 
-/** Makes the text for a voice note and puts it under its card. Throws a Problem to show. */
-export async function makeText(a: Attachment, language: TextLanguage = 'english'): Promise<void> {
+/**
+ * The words in a recording (any audio the phone plays), as paragraphs: English, or Hinglish (Hindi
+ * with English words, in Roman letters). One at a time (speech recognition does one thing at a
+ * time); `job` says whose it is, for the progress pill. Throws a Problem to show.
+ */
+export async function wordsFrom(uri: string, language: TextLanguage, job: { attId: string; noteId: string }): Promise<string[]> {
   if (Platform.OS !== 'android' || Number(Platform.Version) < 33) {
     throw new Problem('Making text from a recording needs Android 13 or newer.');
   }
   if (!CelestialAudio) throw new Problem('This needs the newest Celestial app. Install the latest build.');
   if (useJob.getState().job) throw new Problem('Already making text from a voice note. Wait for it to finish.');
-  const src = fileOf(a);
-  if (!src.exists) throw new Problem('This voice note isn’t on this phone any more.');
-  useJob.setState({ job: { attId: a.id, noteId: a.noteId, status: 'Getting the recording ready…' } });
-  const wav = new File(Paths.cache, `make-text-${a.id}.wav`);
+  useJob.setState({ job: { ...job, status: 'Getting the recording ready…' } });
+  const wav = new File(Paths.cache, `make-text-${job.attId || 'rec'}.wav`);
   try {
     const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
     if (!perm.granted)
       throw new Problem('Celestial needs speech recognition for this. Allow it in the phone’s settings for Celestial.');
-    const { durationMs } = await CelestialAudio.toSpeechWav(src.uri, wav.uri);
+    const { durationMs } = await CelestialAudio.toSpeechWav(uri, wav.uri);
     const lang: Lang = language === 'hinglish' ? 'hi-IN' : 'en-IN';
     const local = await onPhone(lang);
     let mixing = lang === 'hi-IN' && appStorage.getItem(MIX_KEY) !== '0';
@@ -203,7 +205,7 @@ export async function makeText(a: Attachment, language: TextLanguage = 'english'
     }
     const paragraphs = paragraphsOf(heard.pieces, lang === 'hi-IN');
     if (!paragraphs.length) throw new Problem('No words were heard in this recording.');
-    deliver(a.noteId, { attId: a.id, title: textTitle(language), paragraphs });
+    return paragraphs;
   } catch (e) {
     if (!(e instanceof Problem)) logProblem('Making text from a voice note', e);
     throw e;
@@ -215,4 +217,12 @@ export async function makeText(a: Attachment, language: TextLanguage = 'english'
       // Cleared with the cache.
     }
   }
+}
+
+/** Makes the text for a voice note and puts it under its card. Throws a Problem to show. */
+export async function makeText(a: Attachment, language: TextLanguage = 'english'): Promise<void> {
+  const src = fileOf(a);
+  if (!src.exists) throw new Problem('This voice note isn’t on this phone any more.');
+  const paragraphs = await wordsFrom(src.uri, language, { attId: a.id, noteId: a.noteId });
+  deliver(a.noteId, { attId: a.id, title: textTitle(language), paragraphs });
 }

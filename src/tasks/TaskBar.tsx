@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
+import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
 
 import { Calendar } from '../editor/pickers';
 import { addDays, today as todayYmd } from '../lib/dates';
@@ -41,7 +41,8 @@ export function TaskComposer({
   const [text, setText] = useState('');
   const [day, setDay] = useState<string | null>(null);
   const [calendar, setCalendar] = useState(false);
-  const [timeKind, setTimeKind] = useState(false);
+  // Alarm or Reminder picked: Enter saves the task, then its editor opens for the time.
+  const [timeKind, setTimeKind] = useState<Kind | null>(null);
   // A note linked from the box: the task shows its name, the note shows the task.
   const [noteId, setNoteId] = useState<string | null>(null);
   const [pickingNote, setPickingNote] = useState(false);
@@ -53,9 +54,10 @@ export function TaskComposer({
     setShown(visible);
     if (visible) {
       setText(editing?.text ?? initial?.text ?? '');
-      setDay(editing?.day ?? null);
+      // A new task is for today unless you say otherwise (tap Today off: no day).
+      setDay(editing ? (editing.day ?? null) : todayYmd());
       setCalendar(false);
-      setTimeKind(false);
+      setTimeKind(null);
       setNoteId(editing ? (editing.noteId ?? null) : (initial?.noteId ?? null));
       setPickingNote(false);
     }
@@ -64,10 +66,42 @@ export function TaskComposer({
   const tomorrow = addDays(today, 1);
   const other = day && day !== today && day !== tomorrow ? day : null;
 
-  /** Saves the task; with a kind, then opens the alarm or reminder editor for its time. */
-  const save = (kind?: Kind) => {
+  // One back swipe puts the keyboard and the box away together (the box goes when the keyboard
+  // does), except when the keyboard went for something of the box's own (the note list over it).
+  const hold = useRef(false);
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
+  useEffect(() => {
+    if (!visible) return;
+    // Until its own keyboard is up, a keyboard going away (the note's, just before) is not a back swipe.
+    hold.current = true;
+    const hid = Keyboard.addListener('keyboardDidHide', () => {
+      if (!hold.current) closeRef.current();
+    });
+    const shown = Keyboard.addListener('keyboardDidShow', () => {
+      hold.current = false;
+    });
+    return () => {
+      hid.remove();
+      shown.remove();
+    };
+  }, [visible]);
+
+  /** Opens another screen once the box (a window over everything) has gone. */
+  const goAfterClose = (go: () => void) => {
+    hold.current = true;
+    onClose();
+    setTimeout(go, 320);
+  };
+
+  /** Saves the task; with Alarm or Reminder picked, then opens its editor for the time. */
+  const save = (kindNow?: Kind) => {
     const words = text.trim();
+    const kind = kindNow ?? timeKind ?? undefined;
     if (!words) {
+      if (kind) showToast('Write the task first, then press Enter.', undefined, 'pencil-outline');
       input.current?.focus();
       return;
     }
@@ -83,16 +117,16 @@ export function TaskComposer({
     }
     setText('');
     if (kind) {
-      onClose();
-      router.push({ pathname: '/edit', params: { kind, task: id, title: words, ...(day ? { date: day } : {}) } });
+      const params = { kind, task: id, title: words, ...(day ? { date: day } : {}) };
+      goAfterClose(() => router.push({ pathname: '/edit', params }));
       return;
     }
-    // Editing, or a task made from something: done. Adding: the box stays open for the next one, starting blank.
+    // Editing, or a task made from something: done. Adding: the box stays open for the next one, as new.
     if (editing || initial) onClose();
     else {
-      setDay(null);
+      setDay(todayYmd());
       setCalendar(false);
-      setTimeKind(false);
+      setTimeKind(null);
       setNoteId(null);
     }
   };
@@ -128,20 +162,29 @@ export function TaskComposer({
             icon={linked.kind === 'alarm' ? 'alarm' : 'bell-outline'}
             label={fmtTime(linked.time)}
             selected
-            onPress={() => {
-              onClose();
-              router.push({ pathname: '/edit', params: { id: linked.id } });
-            }}
+            onPress={() => goAfterClose(() => router.push({ pathname: '/edit', params: { id: linked.id } }))}
           />
         ) : (
-          <Chip small icon="clock-outline" label="Time" selected={timeKind} onPress={() => setTimeKind((v) => !v)} />
+          <>
+            <Chip small icon="alarm" label="Alarm" selected={timeKind === 'alarm'} onPress={() => setTimeKind((k) => (k === 'alarm' ? null : 'alarm'))} />
+            <Chip
+              small
+              icon="bell-outline"
+              label="Reminder"
+              selected={timeKind === 'reminder'}
+              onPress={() => setTimeKind((k) => (k === 'reminder' ? null : 'reminder'))}
+            />
+          </>
         )}
         <Chip
           small
           icon={noteId ? 'note-text-outline' : 'file-link-outline'}
           label={noteId ? (noteInfo && noteInfo.state !== 'gone' ? noteInfo.title || 'Untitled note' : 'Note') : 'Note'}
           selected={!!noteId}
-          onPress={() => setPickingNote(true)}
+          onPress={() => {
+            hold.current = true;
+            setPickingNote(true);
+          }}
         />
       </ScrollView>
       {calendar ? (
@@ -157,30 +200,34 @@ export function TaskComposer({
         </View>
       ) : null}
       {timeKind && !linked ? (
-        <View style={s.kinds}>
-          <T v="foot" c={color.ink2} style={s.flex}>
-            Ring at a time as
-          </T>
-          <Chip small icon="alarm" label="Alarm" onPress={() => save('alarm')} />
-          <Chip small icon="bell-outline" label="Reminder" onPress={() => save('reminder')} />
-        </View>
+        <T v="foot" c={color.ink2} style={s.kindHint}>
+          Enter saves the task, then its {timeKind} opens for the time.
+        </T>
       ) : null}
       <View style={s.inputRow}>
-        <Icon name="checkbox-blank-outline" size={22} c={color.ink2} />
+        <Icon name="checkbox-blank-outline" size={22} c={color.ink2} style={s.inputIcon} />
         <TextInput
           ref={input}
           value={text}
           onChangeText={setText}
           onSubmitEditing={() => save()}
+          // Long tasks wrap (up to about six lines, then it scrolls); Enter still adds the task.
+          multiline
           submitBehavior="submit"
           placeholder="Add a task"
           placeholderTextColor={color.ink3}
           returnKeyType="done"
+          textAlignVertical="center"
           style={s.input}
           accessibilityLabel="Task"
         />
-        <Pressable onPress={() => save()} style={s.send} hitSlop={6} accessibilityRole="button" accessibilityLabel={editing ? 'Save the task' : 'Add the task'}>
-          <Icon name={editing ? 'check' : 'arrow-up'} size={22} c={color.ink} />
+        <Pressable
+          onPress={() => save()}
+          style={s.send}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={editing ? 'Save the task' : timeKind ? `Add the task and set its ${timeKind}` : 'Add the task'}>
+          <Icon name={editing ? 'check' : timeKind === 'alarm' ? 'alarm' : timeKind === 'reminder' ? 'bell-outline' : 'arrow-up'} size={22} c={color.ink} />
         </Pressable>
       </View>
       <LinkNoteSheet
@@ -220,8 +267,8 @@ export function TaskComposer({
   );
 }
 
-/** The bottom of the Tasks tab: "Add a task…" on the left, a new task note on the right. */
-export function TaskBar({ bottom, onAdd }: { bottom: number; onAdd: () => void }) {
+/** The bottom of the Tasks tab: "Add a task…" on the left; a task said aloud, and a new task note, on the right. */
+export function TaskBar({ bottom, onAdd, onRecord }: { bottom: number; onAdd: () => void; onRecord: () => void }) {
   const warmUp = useQuick((st) => st.warmUp);
   const show = useQuick((st) => st.show);
   useEffect(() => {
@@ -241,6 +288,17 @@ export function TaskBar({ bottom, onAdd }: { bottom: number; onAdd: () => void }
         <T v="sub" c={color.ink2} style={s.flex}>
           Add a task…
         </T>
+      </Pressable>
+      <Pressable
+        onPress={() => {
+          tick();
+          onRecord();
+        }}
+        style={({ pressed }) => [s.noteBtn, pressed && s.pressed]}
+        accessibilityRole="button"
+        accessibilityLabel="Say a task"
+        accessibilityHint="Records it; its words become the task">
+        <Icon name="microphone-outline" size={21} c={color.ink} />
       </Pressable>
       <Pressable
         onPress={() => {
@@ -276,12 +334,13 @@ const s = StyleSheet.create({
   },
   barMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'stretch' },
   noteBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: color.fill, alignItems: 'center', justifyContent: 'center' },
-  inputRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: SIDE, paddingRight: 12, paddingTop: 4, paddingBottom: 10 },
-  input: { flex: 1, fontSize: 17, color: color.ink, paddingVertical: 6 },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 12, paddingLeft: SIDE, paddingRight: 12, paddingTop: 4, paddingBottom: 10 },
+  inputIcon: { marginBottom: 11 },
+  input: { flex: 1, fontSize: 17, lineHeight: 23, color: color.ink, paddingVertical: 10, minHeight: 44, maxHeight: 158 },
+  kindHint: { paddingHorizontal: SIDE, paddingBottom: 8 },
   // As on the quick note card.
   send: { width: 44, height: 44, borderRadius: 22, backgroundColor: color.yellow, alignItems: 'center', justifyContent: 'center' },
   chips: { paddingHorizontal: SIDE, gap: 8, paddingTop: 4, paddingBottom: 10 },
   calendar: { paddingHorizontal: SIDE, paddingBottom: 8 },
-  kinds: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: SIDE, paddingBottom: 12 },
   delete: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: SIDE, paddingVertical: 12 },
 });

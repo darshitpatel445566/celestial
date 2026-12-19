@@ -26,7 +26,11 @@ import { TabHeader } from '../ui/TabHeader';
 import { T } from '../ui/Text';
 import { accentFor, color, font, SIDE } from '../ui/theme';
 import { NoteTaskCard } from './NoteTaskCard';
+import { BusyPill } from '../notes/AttachmentUi';
+import { useMakingText } from '../notes/makeText';
+import { RecordSheet } from '../notes/RecordSheet';
 import { TaskBar, TaskComposer } from './TaskBar';
+import { VOICE_TASK, voiceTask } from './voiceTask';
 
 type Bucket = 'overdue' | 'today' | 'tomorrow' | 'week' | 'month' | 'later';
 const TITLES: Record<Bucket, string> = {
@@ -85,6 +89,9 @@ export function TasksPage() {
   const insets = useSafeAreaInsets();
   const items = useStore((st) => st.items);
   const quick = useStore((st) => st.tasks);
+  // A task said aloud: recording, then its words being made (the pill), then the task.
+  const [saying, setSaying] = useState(false);
+  const making = useMakingText(VOICE_TASK);
   // The notes your tasks link to: their names under the tasks' words (tap one to open it).
   const linkedIds = useMemo(() => [...new Set(quick.flatMap((t) => (t.noteId && !t.done ? [t.noteId] : [])))], [quick]);
   const linkedInfo = useNotesQuery(`task-notes:${linkedIds.join(',')}`, (db) => noteLinkInfo(db, linkedIds)).data;
@@ -156,14 +163,16 @@ export function TasksPage() {
   /** Ticks one of your tasks; one with a time also marks its alarm or reminder done for that day. */
   const tickQuick = (task: QuickTask, item: Item | null, day: string | null) => {
     tick();
+    // Its time repeats: done for this day only, it comes back for the next ring.
+    const forGood = !item || item.repeat === 'once';
     const st = useStore.getState();
-    st.setQuickTaskDone(task.id, true);
+    if (forGood) st.setQuickTaskDone(task.id, true);
     if (item && day) st.setDone(item.id, day, true);
     showToast(
-      `Done · ${task.text}`,
+      forGood ? `Done · ${task.text}` : `Done for today · ${task.text}`,
       () => {
         const back = useStore.getState();
-        back.setQuickTaskDone(task.id, false);
+        if (forGood) back.setQuickTaskDone(task.id, false);
         if (item && day) back.setDone(item.id, day, false);
       },
       'check'
@@ -422,7 +431,17 @@ export function TasksPage() {
           </T>
         ) : null}
       </ScrollView>
-      <TaskBar bottom={insets.bottom + BAR_HEIGHT + 12} onAdd={() => setComposer({ editing: null })} />
+      <TaskBar bottom={insets.bottom + BAR_HEIGHT + 12} onAdd={() => setComposer({ editing: null })} onRecord={() => setSaying(true)} />
+      {saying ? (
+        <RecordSheet
+          onSave={(uri, ms) => {
+            setSaying(false);
+            void voiceTask(uri, ms);
+          }}
+          onDiscard={() => setSaying(false)}
+        />
+      ) : null}
+      {making ? <BusyPill text={making.status} /> : null}
       <AddButton
         bottom={insets.bottom + BAR_HEIGHT + 16}
         onPick={(choice) => {

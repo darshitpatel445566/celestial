@@ -14,6 +14,7 @@ import { T } from '../ui/Text';
 import { color } from '../ui/theme';
 import { TASK_START } from './noteTasks';
 import { BAR_H, EditorBar, FormatPanel } from './EditorBar';
+import { useNoteAttachments } from './useNoteAttachments';
 import { celBridge, listenToNote, NOTE_DOC, type NoteEditor, type NoteEditorState } from './editor/bridge';
 import { editorHtml } from './editor/editorHtml';
 import {
@@ -36,6 +37,7 @@ import {
   isEmptyDraft,
   listFolders,
   listTemplates,
+  moveAttachments,
   purgeNotes,
   TASKS_ID,
   TEMPLATES_ID,
@@ -105,6 +107,8 @@ function QuickCard() {
   // This card's draft: Notes' or Tasks' (a card is made afresh when it changes).
   const [space] = useState(() => useQuick.getState().space);
   const [draft] = useState(() => readDraft(space));
+  // The id the note will have: voice notes recorded here are kept under it until Send.
+  const [noteId] = useState(() => draft?.noteId ?? uuid());
   const [picked, setPicked] = useState(draft?.folder);
   const [panel, setPanel] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -151,7 +155,7 @@ function QuickCard() {
       writeDraft(null, space);
       quick.setPreview('', space);
     } else {
-      writeDraft({ ...c, font: live.current.font, folder: live.current.picked }, space);
+      writeDraft({ ...c, font: live.current.font, folder: live.current.picked, noteId }, space);
       quick.setPreview(draftPreview(c), space);
     }
   };
@@ -183,7 +187,17 @@ function QuickCard() {
     useQuick.getState().hide();
   };
 
+  // Voice notes (the mic in the bar): recorded into the card, played, made into text, as in a note.
+  const att = useNoteAttachments({
+    noteId,
+    editor,
+    ready: state.isReady,
+    blur: stopTyping,
+    latestHtml: () => live.current.content?.html ?? draft?.html ?? '',
+  });
+
   const onMessage = (m: CelMessage) => {
+    if (att.handle(m)) return;
     switch (m.type) {
       case 'cel-content': {
         const { flushId, ...c } = m.payload;
@@ -271,7 +285,7 @@ function QuickCard() {
     editor.cel({ cmd: 'font', font: f });
     live.current.font = f;
     const c = live.current.content;
-    if (c && !isEmptyDraft(c)) writeDraft({ ...c, font: f, folder: live.current.picked }, space);
+    if (c && !isEmptyDraft(c)) writeDraft({ ...c, font: f, folder: live.current.picked, noteId }, space);
   };
 
   const pick = (id: string) => {
@@ -279,7 +293,7 @@ function QuickCard() {
     setPicked(id);
     live.current.picked = id;
     const c = live.current.content;
-    if (c && !isEmptyDraft(c)) writeDraft({ ...c, font: live.current.font, folder: id }, space);
+    if (c && !isEmptyDraft(c)) writeDraft({ ...c, font: live.current.font, folder: id, noteId }, space);
     editor.focus(null);
   };
 
@@ -314,7 +328,7 @@ function QuickCard() {
   const send = async () => {
     const c = await flush();
     if (!c || isEmptyDraft(c)) return;
-    const id = uuid();
+    const id = noteId;
     const target = folderId;
     const where = label;
     const font = live.current.font;
@@ -337,8 +351,13 @@ function QuickCard() {
     showToast(
       `Saved in ${where}`,
       () => {
-        changeNotes((db) => purgeNotes(db, [id])).catch((e) => logProblem('Undoing a quick note', e));
-        writeDraft({ ...c, font, folder: kept }, space);
+        // Back to a draft: its voice notes go with it (under a new id: the old one is erased).
+        const again = uuid();
+        changeNotes(async (db) => {
+          await moveAttachments(db, id, again);
+          await purgeNotes(db, [id]);
+        }).catch((e) => logProblem('Undoing a quick note', e));
+        writeDraft({ ...c, font, folder: kept, noteId: again }, space);
         quick.setPreview(draftPreview(c), space);
         quick.reset();
       },
@@ -357,7 +376,7 @@ function QuickCard() {
       router.push({ pathname: '/note', params: { folder: target, from: placeName } });
       return;
     }
-    const id = uuid();
+    const id = noteId;
     try {
       await changeNotes((db) => createNote(db, { id, folderId: target, font: live.current.font, ...c }));
     } catch (e) {
@@ -445,6 +464,7 @@ function QuickCard() {
           onChecklist={() => editor.cel({ cmd: 'list', kind: 'task' })}
           onQuote={() => editor.cel({ cmd: 'quote' })}
           onIndent={(dir) => editor.cel({ cmd: 'indent', dir })}
+          onRecord={() => att.start('record')}
           onTable={() => editor.cel({ cmd: 'table' })}
           onTemplate={() => {
             // The keyboard makes way for the sheet; the caret's place is kept for the part.
@@ -505,6 +525,7 @@ function QuickCard() {
         }}
       />
       <NewFolderSheet visible={naming} folders={folders ?? []} onCreate={makeFolder} onClose={() => setNaming(false)} />
+      {open ? att.ui : null}
     </View>
   );
 }
