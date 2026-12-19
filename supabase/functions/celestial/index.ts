@@ -5,11 +5,16 @@
 //   POST /celestial/mcp             Claude's custom connector (MCP over plain HTTP, no sessions)
 //   GET  /celestial/pages?after=ms&limit=n  the app: pages made after that time, oldest first (n ≤ 20)
 //   GET  /celestial/latest?after=ms the phone's background check: how many, and the newest title
+//   POST /celestial/sync            the phone's copy of its notes, folders, alarms, reminders and tasks
 //
-// Pages are JSON files in a private Storage bucket (made on first use), named by time.
+// Pages are JSON files in a private Storage bucket (made on first use), named by time. Notes are in
+// Postgres tables of their own (schema `celestial`, made on first use; see notes.ts).
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import postgres from 'npm:postgres@3.4.5';
 
 import { handleRpc, keyOf, sameKey, type PageStore, type StoredPage } from './mcp.ts';
+import { applySync, ensureSchema, makeNoteStore, type Sql } from './notes.ts';
+import { parseSync } from './sync.ts';
 
 const BUCKET = 'claude-pages';
 const KEY = Deno.env.get('CELESTIAL_KEY') ?? '';
@@ -26,6 +31,19 @@ function adminKey(): string {
 }
 
 const supabase = createClient(Deno.env.get('SUPABASE_URL') ?? '', adminKey(), { auth: { persistSession: false } });
+
+// The project's own database (Supabase gives every function its address).
+const pg = postgres(Deno.env.get('SUPABASE_DB_URL') ?? '', { prepare: false, max: 3, idle_timeout: 20, connect_timeout: 15 }) as unknown as Sql;
+let schema: Promise<void> | null = null;
+async function db(): Promise<Sql> {
+  schema ??= ensureSchema(pg).catch((e) => {
+    schema = null;
+    throw e;
+  });
+  await schema;
+  return pg;
+}
+const notes = makeNoteStore(db);
 
 let ready = false;
 async function bucket() {
@@ -90,8 +108,19 @@ Deno.serve(async (req) => {
       } catch {
         return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
       }
-      const out = await handleRpc(body, store);
+      const out = await handleRpc(body, store, Date.now, () => crypto.randomUUID(), notes);
       return out === null ? new Response(null, { status: 202 }) : json(out);
+    }
+    if (path === '/sync' && req.method === 'POST') {
+      let body: unknown;
+      try {
+        body = await req.json();
+      } catch {
+        return json({ error: 'Send JSON' }, 400);
+      }
+      const parsed = parseSync(body);
+      if (!parsed.ok) return json({ error: parsed.error }, 400);
+      return json(await applySync(await db(), parsed.value));
     }
     if (path === '/pages' && req.method === 'GET') {
       const after = afterOf(url);
@@ -108,6 +137,7 @@ Deno.serve(async (req) => {
     return json({ error: 'Not found' }, 404);
   } catch (e) {
     console.error(e);
-    return json({ error: 'Something went wrong' }, 500);
+    // Only someone with the key gets here: the reason helps them (and the deploy check) see what broke.
+    return json({ error: 'Something went wrong', detail: (e instanceof Error ? e.message : String(e)).slice(0, 300) }, 500);
   }
 });

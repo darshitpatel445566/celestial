@@ -4,11 +4,20 @@ import { StyleSheet, TextInput, View, type TextInputInstance } from 'react-nativ
 import { Button, Sheet } from '../ui/controls';
 import { T } from '../ui/Text';
 import { color, SIDE } from '../ui/theme';
+import { copyToServer, useServerCopy } from '../sync/serverCopy';
 import { canConnectClaude, connectorLive, setClaudeKey, syncClaude, useClaude } from './connector';
 
-/** Settings → Claude: the connector key (kept only on this phone) and how the connection is doing. */
+function when(at: number): string {
+  const d = new Date(at);
+  const today = new Date().toDateString() === d.toDateString();
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return today ? time : `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${time}`;
+}
+
+/** Settings → Claude: the connector key (kept only on this phone), the connection, and the notes' copy on the server. */
 export function ClaudeSettings() {
   const { key, error, checkedAt, syncing } = useClaude();
+  const copy = useServerCopy();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const input = useRef<TextInputInstance>(null);
@@ -25,11 +34,23 @@ export function ClaudeSettings() {
             ? 'Connected. New pages arrive in the Claude tab; while Celestial is closed, it checks about every 15 minutes and lets you know.'
             : 'Key saved.');
 
+  const copyLine = !key
+    ? 'With the key, every note, folder, alarm and task is also kept on your server, where Claude can read it.'
+    : copy.running
+      ? copy.waiting
+        ? `Copying… ${copy.waiting} ${copy.waiting === 1 ? 'note' : 'notes'} to go`
+        : 'Copying…'
+      : copy.error ||
+        (copy.at
+          ? `${copy.notes ?? 0} ${copy.notes === 1 ? 'note' : 'notes'} on your server · copied ${when(copy.at)}. Changes go up as you make them.`
+          : 'Not copied yet.');
+
   const save = () => {
     if (!draft.trim()) return;
     setClaudeKey(draft);
     setEditing(false);
     void syncClaude();
+    void copyToServer();
   };
 
   return (
@@ -53,6 +74,17 @@ export function ClaudeSettings() {
           }}
         />
       </View>
+      {connectorLive() ? (
+        <View style={s.row}>
+          <View style={s.flex}>
+            <T v="body">Notes on your server</T>
+            <T v="foot" c={copy.error ? color.red : color.ink2}>
+              {copyLine}
+            </T>
+          </View>
+          {key ? <Button label="Copy now" kind="secondary" onPress={() => void copyToServer()} /> : null}
+        </View>
+      ) : null}
       <Sheet visible={editing} onClose={() => setEditing(false)} title="Connector key" onShow={() => input.current?.focus()}>
         <T v="foot" c={color.ink2} style={s.pad}>
           The long password you saved on GitHub as CELESTIAL_KEY (the same one Claude’s connector sends). It stays on this phone.

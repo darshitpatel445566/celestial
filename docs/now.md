@@ -3,6 +3,44 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 19 Dec 16:50: Update 51 — notes on the server, Claude reads them. Status: PUSHED, checking both runs.
+His plan (16:12–16:26): revision works on whole notes, no flip cards, no revision screens for Claude;
+Claude finds its own way through notes (folders, links, connections, what is context). Everything is
+kept on the server; a note goes from it only when erased from Recently deleted. Order: server now →
+revision in the app → backup (photos, PDFs, voice files too) → WhatsApp + APK round → later full sync
+and login → iPhone, PC.
+1. Server (supabase/functions/celestial): notes.ts — schema `celestial` (folders, notes with Markdown
+   and a generated search column, items, tasks, revision_plans), made on first use (ensureSchema),
+   closed to anon/authenticated; applySync in one transaction (sent lists replace, notes upsert,
+   `removed` deleted); makeNoteStore (folders / find / read). sync.ts parseSync checks every field.
+   index.ts: POST /sync; Postgres through SUPABASE_DB_URL (npm:postgres, prepare:false); a 500 now
+   carries `detail` (only key holders see it). mcp.ts: list_folders, find_notes, read_notes (links to
+   and from, alarms and reminders, tasks).
+2. Phone: notes/markdown.ts (htmlToMarkdown); sync/copyRows.ts (pure: toNote, toFolder, webLinks,
+   stampOf); sync/serverCopy.ts (copies what changed: batches of 40 notes / 1.5M characters, progress
+   kept per batch, tombstones → removed, folders/items/tasks when their hash changes, HTML over 3.9M
+   characters goes as words only + a problem log). Started in _layout: 6 s after start, 10 s after
+   changes (notes/store onNotesChanged, store items/tasks), 3 s after coming back, at once when leaving.
+   Settings → Claude: "Notes on your server" line + Copy now.
+3. Checks: connector 9, markdown 21, serverCopy 20 (+ all others); tests/server/notesPg.ts 31 on a local
+   Postgres in C and C.UTF-8 (not in CI: needs PG_URL and the postgres package); connector.yml now
+   posts a self-test note, finds and reads it through MCP, then erases it.
+Gotchas: postgres.js wants raw values for ::jsonb (a JSON string becomes a jsonb string); \p{M} keeps
+Hindi vowel signs; a C-locale database does not split Devanagari words, so find falls back to ILIKE.
+
+### Next: revision in the app (agreed 16:26)
+- Saved plans, a few ready-made, editable and deletable; a change reaches every note on the plan:
+  N times every N days, or custom gaps (7, 14, 18…) then stop / keep doubling / every N days.
+- Per note: pick a plan or set a custom one. Notes migration v9 (revise columns).
+- Revision page (Notes side panel): Late / Today / Later; note, folder, a little content, its plan,
+  the next date.
+- Due-day reminders at 7, 10, 13, 16, 20 h (changeable), never on the Alarms screen. Snooze = quiet
+  till the next slot (after 20 h → 7 h next day); Done = the next date counts from that day; Skip =
+  this one does not happen, on to the next step. Not done → Late, and it keeps reminding.
+- Buttons on the notification itself: next APK; till then a tap opens the Revision page.
+- Server: plans and revise fields copied; a revision-due tool for Claude. Plus a + menu button and a
+  Home widget design (his rule).
+
 ## 19 Dec 15:50: Update 50 — SHIPPED (quick update, 8e3258d, run 50475244366). Reading distances are finger distances.
 pageScript rd: down 40 / up 150 are screen points: CSS px × visualViewport.scale (a zoomed-out desktop
 site, scale ≈ 0.4, needs 375 of its px up). Headless Chrome: desktop page 5/5, mobile 11/11, find 9/9.

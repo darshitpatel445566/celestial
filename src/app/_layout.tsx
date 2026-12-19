@@ -8,6 +8,7 @@ import { AppState, Platform, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { syncClaude } from '../claude/connector';
+import { startServerCopy } from '../sync/serverCopy';
 import { addPendingListener, addRingListener, getRingState, syncSchedule, takePendingActions } from '../lib/engine';
 import { installProblemHandlers, logProblem } from '../lib/problems';
 import { ensureViews, readWordsSoon, sweepFiles } from '../notes/files';
@@ -83,7 +84,10 @@ export default function RootLayout() {
     const first = setTimeout(openRingIfRinging, 50);
     // Pages Claude pushed while Celestial was closed.
     const pages = setTimeout(() => void syncClaude(), 2500);
+    // Notes, folders, alarms and tasks copied to the server as they change.
+    const offCopy = startServerCopy();
     return () => {
+      offCopy();
       sub.remove();
       offRing();
       offPending();

@@ -1,7 +1,8 @@
 /**
- * The Celestial connector's MCP side, with no Supabase or Deno in it (tests run it with an
- * in-memory store): JSON-RPC over plain HTTP POST, no sessions, no event streams. Claude adds it
- * as a custom connector and can then push HTML pages into Celestial's Claude tab.
+ * The Celestial connector's MCP side, with no Supabase or Deno in it (tests run it with in-memory
+ * stores): JSON-RPC over plain HTTP POST, no sessions, no event streams. Claude adds it as a custom
+ * connector and can then push HTML pages into Celestial's Claude tab, and read Darshit's notes (the
+ * phone keeps a copy of them on the server): folders, search, whole notes with their connections.
  */
 
 export type StoredPage = { id: string; title: string; html: string; createdAt: number };
@@ -11,6 +12,36 @@ export interface PageStore {
   add(page: StoredPage): Promise<void>;
   /** Newest first */
   recent(limit: number): Promise<Omit<StoredPage, 'html'>[]>;
+}
+
+export type FolderInfo = { id: string; name: string; parentId: string | null; notes: number };
+export type FoundNote = { id: string; title: string; folder: string; updatedAt: number | null; deleted: boolean; snippet: string };
+export type FullNote = {
+  id: string;
+  title: string;
+  folder: string;
+  folderId: string;
+  tags: string;
+  createdAt: number | null;
+  updatedAt: number | null;
+  /** In Recently deleted */
+  deleted: boolean;
+  markdown: string;
+  web: { url: string; title: string }[];
+  /** Notes this one links to (title '' when that note isn't on the server) */
+  linksTo: { id: string; title: string; folder: string; deleted: boolean }[];
+  linkedFrom: { id: string; title: string; folder: string }[];
+  items: { id: string; kind: string; title: string; label: string }[];
+  tasks: { id: string; text: string; label: string; done: boolean }[];
+};
+
+/** The notes the phone copied (Postgres in the function; lists in tests). */
+export interface NoteStore {
+  folders(): Promise<FolderInfo[]>;
+  /** By words (all of them, each the start of a word), or the latest when there are none */
+  find(q: { words: string[]; folderId: string | null; limit: number; deleted: boolean }): Promise<FoundNote[]>;
+  /** In the order asked */
+  read(ids: string[]): Promise<FullNote[]>;
 }
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
@@ -23,11 +54,19 @@ export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '202
 export const MAX_HTML = 2_000_000;
 export const MAX_TITLE = 120;
 
+export const MAX_READ = 10;
+/** A note's Markdown at most, and a read_notes answer at most (characters) */
+const NOTE_CAP = 60_000;
+const ANSWER_CAP = 250_000;
+
 const INSTRUCTIONS =
   "Celestial is Darshit's own notes-and-alarms app on his Android phone. push_page puts an HTML page " +
   'into its Claude tab and his phone gets a notification. Make each page one complete, self-contained ' +
   'HTML file (CSS inline, no outside scripts or fonts it cannot do without), easy to read on a phone ' +
-  'about 400 px wide. Give it a short title he will recognise in a list.';
+  'about 400 px wide. Give it a short title he will recognise in a list. ' +
+  'His notes are here too, as the phone last copied them: list_folders, find_notes (words or a folder) and ' +
+  'read_notes (whole notes as Markdown with their links, the notes they link to and from, and their alarms, ' +
+  'reminders and tasks). Follow the connections you need for context; nothing you read changes his notes.';
 
 export const TOOLS = [
   {
@@ -58,7 +97,84 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
+  {
+    name: 'list_folders',
+    title: "List Darshit's note folders",
+    description: 'His note folders (folders inside folders indented) with how many notes each holds, and their ids for find_notes.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'find_notes',
+    title: "Find Darshit's notes",
+    description:
+      'Notes whose title or text has all the words (each may be the start of a word: "grad" finds "graded"), ' +
+      'best first; with no words, the latest changed. Optionally in one folder (name or id). Gives ids, ' +
+      'titles, folders, dates and a few words around the match; read_notes gives the whole notes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        words: { type: 'string', description: 'What to look for (any language); leave out for the latest notes' },
+        folder: { type: 'string', description: 'A folder name or id, to look only there' },
+        limit: { type: 'integer', minimum: 1, maximum: 50, description: 'How many (default 15)' },
+        include_deleted: { type: 'boolean', description: 'Also notes in Recently deleted (default false)' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'read_notes',
+    title: "Read Darshit's notes",
+    description:
+      `Whole notes (up to ${MAX_READ}) by id, as Markdown, each with its folder, dates, web links, the notes it ` +
+      'links to and the notes that link to it (with ids, to read next), and its alarms, reminders and tasks.',
+    inputSchema: {
+      type: 'object',
+      properties: { ids: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: MAX_READ, description: 'Note ids' } },
+      required: ['ids'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
 ];
+
+const day = (t: number | null) => (t ? new Date(t).toISOString().slice(0, 10) : '?');
+
+function folderTree(list: FolderInfo[]): string {
+  const known = new Set(list.map((f) => f.id));
+  const lines: string[] = [];
+  const walk = (parent: string | null, depth: number) => {
+    for (const f of list.filter((x) => (x.parentId && known.has(x.parentId) ? x.parentId : null) === parent)) {
+      lines.push(`${'  '.repeat(depth)}- ${f.name || '(no name)'} (${f.notes}) — id ${f.id}`);
+      if (depth < 8) walk(f.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return lines.join('\n');
+}
+
+function fullNote(n: FullNote): string {
+  const head = [
+    `# ${n.title || '(untitled)'}`,
+    `id ${n.id} · folder: ${n.folder || '?'} · made ${day(n.createdAt)} · changed ${day(n.updatedAt)}${n.deleted ? ' · in Recently deleted' : ''}`,
+  ];
+  if (n.tags.trim()) head.push(`tags: ${n.tags.trim()}`);
+  const body = n.markdown.length > NOTE_CAP ? `${n.markdown.slice(0, NOTE_CAP)}\n\n…(the rest is cut: read this note alone for all of it)` : n.markdown;
+  const parts = [head.join('\n'), body.trim() || '(empty)'];
+  const list = (title: string, rows: string[]) => {
+    if (rows.length) parts.push(`${title}:\n${rows.map((r) => `- ${r}`).join('\n')}`);
+  };
+  list('Web links', n.web.map((w) => (w.title ? `${w.title} — ${w.url}` : w.url)));
+  list(
+    'Links to these notes',
+    n.linksTo.map((l) => (l.title || !l.deleted ? `${l.title || '(untitled)'} (${l.folder}) — id ${l.id}${l.deleted ? ', in Recently deleted' : ''}` : `id ${l.id} (not on the server)`))
+  );
+  list('Linked from', n.linkedFrom.map((l) => `${l.title || '(untitled)'} (${l.folder}) — id ${l.id}`));
+  list('Alarms and reminders', n.items.map((i) => `${i.kind === 'alarm' ? 'Alarm' : 'Reminder'}: ${i.title}${i.label ? ` — ${i.label}` : ''}`));
+  list('Tasks', n.tasks.map((t) => `[${t.done ? 'x' : ' '}] ${t.text}${t.label ? ` — ${t.label}` : ''}`));
+  return parts.join('\n\n');
+}
 
 const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: t }], isError });
 
@@ -71,7 +187,14 @@ class RpcError extends Error {
   }
 }
 
-async function callTool(name: unknown, args: Record<string, unknown>, store: PageStore, now: () => number, newId: () => string) {
+async function callTool(
+  name: unknown,
+  args: Record<string, unknown>,
+  store: PageStore,
+  now: () => number,
+  newId: () => string,
+  notes: NoteStore | null
+) {
   if (name === 'push_page') {
     const title = typeof args.title === 'string' ? args.title.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE) : '';
     const html = typeof args.html === 'string' ? args.html : '';
@@ -88,10 +211,46 @@ async function callTool(name: unknown, args: Record<string, unknown>, store: Pag
     if (!pages.length) return text('No pages yet.');
     return text(pages.map((p) => `${new Date(p.createdAt).toISOString().slice(0, 16).replace('T', ' ')} UTC  ${p.title}`).join('\n'));
   }
+  if (name === 'list_folders' || name === 'find_notes' || name === 'read_notes') {
+    if (!notes) return text('His notes are not on the server yet.', true);
+    if (name === 'list_folders') {
+      const list = await notes.folders();
+      return text(list.length ? `Folders (notes in each):\n${folderTree(list)}` : 'No folders copied yet.');
+    }
+    if (name === 'find_notes') {
+      const words = typeof args.words === 'string' ? args.words.split(/\s+/).filter(Boolean).slice(0, 12) : [];
+      const limit = Math.min(50, Math.max(1, Number(args.limit) || 15));
+      let folderId: string | null = null;
+      if (typeof args.folder === 'string' && args.folder.trim()) {
+        const want = args.folder.trim().toLowerCase();
+        const all = await notes.folders();
+        const f = all.find((x) => x.id === args.folder) ?? all.find((x) => x.name.toLowerCase() === want);
+        if (!f) return text(`No folder "${args.folder}". list_folders shows them.`, true);
+        folderId = f.id;
+      }
+      const found = await notes.find({ words, folderId, limit, deleted: args.include_deleted === true });
+      if (!found.length) return text(words.length ? `No notes with "${words.join(' ')}".` : 'No notes there.');
+      const rows = found.map(
+        (f) =>
+          `- ${f.title || '(untitled)'} — ${f.folder || '?'} · changed ${day(f.updatedAt)}${f.deleted ? ' · in Recently deleted' : ''} · id ${f.id}` +
+          (f.snippet ? `\n  “${f.snippet}”` : '')
+      );
+      return text(`${found.length} ${found.length === 1 ? 'note' : 'notes'}${words.length ? ', best first' : ', latest first'}:\n${rows.join('\n')}`);
+    }
+    const ids = Array.isArray(args.ids) ? [...new Set(args.ids.filter((x): x is string => typeof x === 'string'))] : [];
+    if (!ids.length) return text('Give the ids of the notes to read (find_notes shows them).', true);
+    if (ids.length > MAX_READ) return text(`At most ${MAX_READ} notes at a time.`, true);
+    const got = await notes.read(ids);
+    const missing = ids.filter((id) => !got.some((n) => n.id === id));
+    let out = got.map(fullNote).join('\n\n---\n\n');
+    if (out.length > ANSWER_CAP) out = `${out.slice(0, ANSWER_CAP)}\n\n…(cut: ask for fewer notes at a time)`;
+    if (missing.length) out += `${out ? '\n\n' : ''}Not found: ${missing.join(', ')}`;
+    return text(out || 'Not found.', !got.length);
+  }
   throw new RpcError(-32602, `Unknown tool: ${String(name)}`);
 }
 
-async function reply(msg: RpcMessage, store: PageStore, now: () => number, newId: () => string): Promise<unknown> {
+async function reply(msg: RpcMessage, store: PageStore, now: () => number, newId: () => string, notes: NoteStore | null): Promise<unknown> {
   switch (msg.method) {
     case 'initialize': {
       const asked = typeof msg.params?.protocolVersion === 'string' ? msg.params.protocolVersion : '';
@@ -108,7 +267,7 @@ async function reply(msg: RpcMessage, store: PageStore, now: () => number, newId
       return { tools: TOOLS };
     case 'tools/call': {
       const args = (msg.params?.arguments ?? {}) as Record<string, unknown>;
-      return callTool(msg.params?.name, args, store, now, newId);
+      return callTool(msg.params?.name, args, store, now, newId, notes);
     }
     default:
       throw new RpcError(-32601, `Method not found: ${String(msg.method)}`);
@@ -123,7 +282,8 @@ export async function handleRpc(
   body: unknown,
   store: PageStore,
   now: () => number = Date.now,
-  newId: () => string = () => crypto.randomUUID()
+  newId: () => string = () => crypto.randomUUID(),
+  notes: NoteStore | null = null
 ): Promise<RpcReply | RpcReply[] | null> {
   const batch = Array.isArray(body);
   const messages = (batch ? body : [body]) as RpcMessage[];
@@ -136,7 +296,7 @@ export async function handleRpc(
     // A notification (no id) gets no reply.
     if (msg.id === undefined || msg.id === null) continue;
     try {
-      replies.push({ jsonrpc: '2.0', id: msg.id, result: (await reply(msg, store, now, newId)) as Json });
+      replies.push({ jsonrpc: '2.0', id: msg.id, result: (await reply(msg, store, now, newId, notes)) as Json });
     } catch (e) {
       const code = e instanceof RpcError ? e.code : -32603;
       replies.push({ jsonrpc: '2.0', id: msg.id, error: { code, message: e instanceof Error ? e.message : 'Internal error' } });

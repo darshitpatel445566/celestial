@@ -60,3 +60,27 @@ jobs:
             -H 'Accept: application/json, text/event-stream' \
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "$base/mcp" | grep -q push_page
           echo "Connector live at $base/mcp"
+      # A test note goes in, Claude's tools find and read it, then it goes (folders, alarms and tasks
+      # are not sent, so the server keeps Darshit's own).
+      - name: Check notes go in and Claude can read them
+        if: steps.ready.outputs.go == 'yes'
+        run: |
+          base="https://$PROJECT_REF.supabase.co/functions/v1/celestial"
+          auth="Authorization: Bearer $CELESTIAL_KEY"
+          id="selftest-$GITHUB_RUN_ID"
+          word="celestialcheck$GITHUB_RUN_ID"
+          now=$(date +%s000)
+          note=$(jq -nc --arg id "$id" --arg w "$word" --argjson t "$now" \
+            '{notes: [{id: $id, folder_id: "selftest", title: ("Self-test " + $w), html: ("<p>" + $w + " paddy</p>"), text: ($w + " paddy"), markdown: ($w + " **paddy**"), created_at: $t, updated_at: $t}], removed: []}')
+          send() { curl -s -o /tmp/out -w '%{http_code}' -X POST -H "$auth" -H 'Content-Type: application/json' -d "$1" "$base/sync"; }
+          code=$(send "$note"); cat /tmp/out; echo
+          [ "$code" = "200" ] || { echo "::error::POST /sync answered $code: $(cat /tmp/out)"; exit 1; }
+          rpc() { curl -s -X POST -H "$auth" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$1" "$base/mcp"; }
+          rpc '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q read_notes || { echo "::error::read_notes is not listed"; exit 1; }
+          found=$(rpc "$(jq -nc --arg w "$word" '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "find_notes", arguments: {words: $w}}}')")
+          echo "$found" | grep -q "$id" || { echo "::error::find_notes did not find the test note: $found"; exit 1; }
+          read=$(rpc "$(jq -nc --arg id "$id" '{jsonrpc: "2.0", id: 3, method: "tools/call", params: {name: "read_notes", arguments: {ids: [$id]}}}')")
+          echo "$read" | grep -q 'paddy' || { echo "::error::read_notes did not give the note: $read"; exit 1; }
+          code=$(send "$(jq -nc --arg id "$id" '{removed: [$id]}')"); cat /tmp/out; echo
+          [ "$code" = "200" ] || { echo "::error::erasing the test note answered $code"; exit 1; }
+          echo "Notes go in, and Claude finds and reads them"

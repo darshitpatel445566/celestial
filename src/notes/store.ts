@@ -41,6 +41,14 @@ export function notesChanged(): void {
   listeners.forEach((l) => l());
 }
 
+/** Told after every change to notes or folders (the server copy follows them). */
+export function onNotesChanged(l: () => void): () => void {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+}
+
 /** Runs a change to notes or folders, then refreshes every list showing them. */
 export async function changeNotes<T>(fn: (db: SqlDb) => Promise<T>): Promise<T> {
   const db = await notesDb();

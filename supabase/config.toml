@@ -1,4 +1,5 @@
-# The Celestial connector only (no database of its own yet). Deployed by .github/workflows/connector.yml.
+# The Celestial connector: Claude's pages, and the phone's copy of its notes (Postgres schema `celestial`,
+# made by the function on first use). Deployed by .github/workflows/connector.yml.
 project_id = "celestial"
 
 [functions.celestial]
