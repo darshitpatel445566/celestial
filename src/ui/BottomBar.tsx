@@ -12,6 +12,8 @@ export type Tab<K extends string> = { key: K; label: string; icon: IconName; ico
 
 /** Height of the bar above the phone's own bottom inset. */
 export const BAR_HEIGHT = 62;
+/** How long the bar takes to slide away or back (the browser's row shrinks with it). */
+export const BAR_SLIDE = 240;
 
 /** Pages at the bottom of the screen: the open one sits on a soft yellow pill. */
 export function BottomBar<K extends string>({
@@ -33,7 +35,7 @@ export function BottomBar<K extends string>({
   const away = BAR_HEIGHT + insets.bottom + 2;
   const y = useSharedValue(0);
   useEffect(() => {
-    y.set(withTiming(hidden ? away : 0, { duration: 200, easing: Easing.out(Easing.cubic) }));
+    y.set(withTiming(hidden ? away : 0, { duration: BAR_SLIDE, easing: Easing.inOut(Easing.cubic) }));
   }, [hidden, away, y]);
   const slide = useAnimatedStyle(() => ({ transform: [{ translateY: y.get() }] }));
   return (

@@ -3,6 +3,19 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 19 Dec 15:50: Update 49 — the bars while reading (his check of 48, 15:26). Quick update.
+He: the bars hid fine but popped back when he stopped scrolling, and swapped with no animation.
+Wants: scroll down → a small animation into the site link; stay hidden after stopping; only a good
+scroll up (not a little one) or a tap on the link brings everything back.
+1. Cause: the app read the WebView's scroll position; the page shifting when it grew (bars gone) or
+   its own scripts read as "scrolled up". Now pageScript decides (rd): only the finger and its fling
+   count (touchstart…touchend + 160 ms per fling step), a resize quiets it 400 ms; down 40 CSS px in
+   one stretch → `web-reading` on; up 150 in one gesture (reset on each touch) or the page's top → off.
+   Tested in headless Chrome 11/11 (find still 9/9).
+2. BrowserRow PageBar (replaces PageRow + ReadingChip): one shape that narrows, lowers and turns grey
+   into the link (‹ and tabs fade and sink), BAR_SLIDE 240 ms inOut, the same as BottomBar's slide.
+3. WebTabPage: no onScroll; `roomy` gives the page its room back only after the bars are in place.
+
 ## 19 Dec 15:05: Update 48 — SHIPPED (quick update, ab24384, run 50471083230). Browser, the Safari way; he approved the canvas (14:40 "build this").
 Canvas "Celestial Notes wireframe", page v2, row "Browser, the Safari way" (y 11080).
 1. Browser tab ((tabs)/browser.tsx) = StartPage or WebTabPage of `browserPage` (store, persisted;

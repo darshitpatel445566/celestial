@@ -11,7 +11,7 @@ import { useKeyboardOverlap } from '../notes/keyboard';
 import { hostOf } from '../notes/linkMeta';
 import { PAGE_SCRIPT } from '../notes/web/pageScript';
 import { useWebPage, type NoteTarget } from '../notes/web/useWebPage';
-import { BAR_HEIGHT } from '../ui/BottomBar';
+import { BAR_HEIGHT, BAR_SLIDE } from '../ui/BottomBar';
 import { Sheet } from '../ui/controls';
 import { FindBar } from '../ui/FindBar';
 import { Icon, type IconName } from '../ui/Icon';
@@ -21,7 +21,7 @@ import { color, SIDE } from '../ui/theme';
 import { samePage } from './address';
 import { AddressTyping } from './AddressTyping';
 import { SavePageSheet } from './BookmarkSheets';
-import { PageRow, ReadingChip, ROW, ROW_GAP } from './BrowserRow';
+import { PageBar, ROW, ROW_GAP } from './BrowserRow';
 import { neighbourTab } from './lists';
 import { findTab, useBrowser, type WebTab } from './store';
 
@@ -32,9 +32,6 @@ const DOT: Record<string, string> = {
   pink: '#FF93C2',
   purple: '#B79BFF',
 };
-
-/** Scrolled this far down, or back up, while reading: the bars go, or come back. */
-const TURN = 40;
 
 type Props = {
   tab: WebTab;
@@ -58,9 +55,10 @@ type Props = {
 };
 
 /**
- * One tab's page, as in Safari: the page fills the screen and its row floats at the bottom (‹, the
- * site with ⋯ and ⟳, the tabs). While you read, the row shrinks to the site's name and, in the
- * Browser tab, the tabs at the bottom slide away; scroll back up a little or tap the name for both.
+ * One tab's page, as in Safari: the page fills the screen and its bar floats at the bottom (‹, the
+ * site with ⋯ and ⟳, the tabs). Scroll down and the bar shrinks into a small link with the site's
+ * name and, in the Browser tab, the tabs at the bottom slide away; they stay away until a good scroll
+ * back up (in one go), the top of the page, or a tap on the link (the page says when: pageScript).
  * Our menu for selected words, highlights and Add to note work as before (useWebPage).
  */
 export function WebTabPage({
@@ -94,7 +92,13 @@ export function WebTabPage({
   const [readingHere, setReadingHere] = useState(false);
   const barHidden = useUi((u) => u.barHidden);
   const reading = inTab ? barHidden : readingHere;
-  const scroll = useRef({ anchor: 0, last: 0, quietUntil: 0 });
+  // The page takes the whole screen as the bars go, and gives the room back once they are in again.
+  const [roomy, setRoomy] = useState(false);
+  useEffect(() => {
+    if (roomy === reading) return;
+    const t = setTimeout(() => setRoomy(reading), reading ? 0 : BAR_SLIDE);
+    return () => clearTimeout(t);
+  }, [reading, roomy]);
   const { box, overlap } = useKeyboardOverlap();
   const readingSpace = useReadingBarSpace();
   const {
@@ -114,8 +118,6 @@ export function WebTabPage({
 
   const read = (v: boolean) => {
     if (v === reading) return;
-    // The page changes size: its scrolling just after that isn't the reader's.
-    scroll.current.quietUntil = Date.now() + 450;
     if (inTab) useUi.getState().setBarHidden(v);
     else setReadingHere(v);
   };
@@ -175,25 +177,13 @@ export function WebTabPage({
     if (!n.loading && /^https?:\/\//i.test(n.url) && title) useBrowser.getState().visit(n.url, title);
   };
 
-  const onScroll = (e: { nativeEvent: { contentOffset: { y: number } } }) => {
-    if (finding || menu) return;
-    const y = e.nativeEvent.contentOffset.y;
-    const r = scroll.current;
-    if (Date.now() < r.quietUntil || y <= 30) {
-      r.anchor = y;
-      r.last = y;
-      if (y <= 30) read(false);
-      return;
-    }
-    // Turned round: count from where it turned.
-    if ((y - r.last) * (r.last - r.anchor) < 0) r.anchor = r.last;
-    r.last = y;
-    if (y - r.anchor > TURN) read(true);
-    else if (r.anchor - y > TURN) read(false);
-  };
-
   const onMsg = (e: WebViewMessageEvent) => {
     const data = e.nativeEvent.data;
+    // Scrolled down (away) or well back up (back): the page decides, from the reader's finger only.
+    if (data.startsWith('{"type":"web-reading"')) {
+      if (!finding) read(data.includes('"on":true'));
+      return;
+    }
     if (data.startsWith('{"type":"web-find"')) {
       try {
         const m = JSON.parse(data) as { index: number; count: number };
@@ -278,13 +268,14 @@ export function WebTabPage({
     { key: 'close', label: 'Close this tab', icon: 'close', danger: true },
   ];
 
-  // The row sits above the tabs at the bottom (in the Browser tab) or the screen's edge; the page
-  // stops above it, so nothing on the page hides behind it. Reading: the page takes the whole screen.
+  // The bar sits above the tabs at the bottom (in the Browser tab) or the screen's edge; the page
+  // stops above it, so nothing on the page hides behind it. Reading: the page takes the whole screen
+  // (and keeps it until the bars have slid back into place).
   const kb = active ? overlap : 0;
   const rowBottom = (inTab ? insets.bottom + BAR_HEIGHT : insets.bottom) + ROW_GAP + readingSpace;
   const controls = rowBottom + ROW + 8;
   const findBottom = kb > 0 ? kb : rowBottom;
-  const webBottom = finding ? Math.max(controls, kb + ROW + 12) : Math.max(reading ? 0 : controls, kb);
+  const webBottom = finding ? Math.max(controls, kb + ROW + 12) : Math.max(reading || roomy ? 0 : controls, kb);
 
   return (
     <View ref={box} style={[s.root, { paddingTop: insets.top }]}>
@@ -296,7 +287,6 @@ export function WebTabPage({
           injectedJavaScript={PAGE_SCRIPT}
           menuItems={Platform.OS === 'android' ? QUIET_MENU : undefined}
           onMessage={onMsg}
-          onScroll={onScroll}
           onLoadStart={() => {
             // A new page: the bars come back (and a search on the old one ends).
             read(false);
@@ -334,16 +324,11 @@ export function WebTabPage({
             onClose={stopFind}
           />
         </View>
-      ) : reading ? (
-        <ReadingChip
-          bottom={insets.bottom + 10}
-          host={host}
-          secure={page.url.startsWith('https:')}
-          onPress={() => read(false)}
-        />
       ) : (
-        <PageRow
-          bottom={rowBottom}
+        <PageBar
+          reading={reading}
+          rowBottom={rowBottom}
+          chipBottom={insets.bottom + 10}
           host={host}
           secure={page.url.startsWith('https:')}
           progress={progress}
@@ -355,6 +340,7 @@ export function WebTabPage({
           onReload={() => web.current?.reload()}
           onTabs={onTabs}
           onSwipe={swipeTo}
+          onShow={() => read(false)}
         />
       )}
 

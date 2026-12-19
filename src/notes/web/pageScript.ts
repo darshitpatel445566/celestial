@@ -575,6 +575,51 @@ export const PAGE_SCRIPT = String.raw`(function () {
     CSS.highlights.set('cel-flash', new Highlight(r));
     setTimeout(function () { CSS.highlights.delete('cel-flash'); }, 1400);
   }
+  // ── Reading: the reader's own scroll down tells the app to tuck its bars away; a good scroll back
+  // up in one go, or the top of the page, brings them back. Only a finger counts (and the fling after
+  // it): the page moving by itself (a resize, its own script) leaves the bars as they are, so they
+  // stay away when the scrolling stops. Each stretch says so once; the app keeps the bars' state.
+  var rd = { touching: false, flingUntil: 0, quietUntil: 0, last: null, turnAt: 0, dir: 0, el: null, said: 0 };
+  function rdPos(t) {
+    var root = document.scrollingElement || document.documentElement;
+    if (!t || t === document || t === root || t === document.body) return { el: null, y: root ? root.scrollTop : scrollY };
+    // A page that scrolls a big box of its own instead of itself (some web apps)
+    if (t.nodeType === 1 && t.clientHeight >= innerHeight * 0.5) return { el: t, y: t.scrollTop };
+    return null;
+  }
+  function rdTell(on, said) {
+    if (rd.said === said) return;
+    rd.said = said;
+    post({ type: 'web-reading', on: on });
+  }
+  addEventListener('touchstart', function () { rd.touching = true; rd.last = null; }, { passive: true, capture: true });
+  function rdLift(e) {
+    rd.touching = e.touches.length > 0;
+    if (!rd.touching) rd.flingUntil = Date.now() + 160;
+  }
+  addEventListener('touchend', rdLift, { passive: true, capture: true });
+  addEventListener('touchcancel', rdLift, { passive: true, capture: true });
+  addEventListener('resize', function () { rd.quietUntil = Date.now() + 400; rd.last = null; }, { passive: true });
+  addEventListener('scroll', function (e) {
+    var p = rdPos(e.target);
+    if (!p) return;
+    var now = Date.now();
+    var mine = rd.touching || now <= rd.flingUntil;
+    if (mine && !rd.touching) rd.flingUntil = now + 160;
+    if (!mine || now < rd.quietUntil || rd.last === null || p.el !== rd.el) {
+      rd.el = p.el; rd.last = p.y; rd.turnAt = p.y; rd.dir = 0; rd.said = 0;
+      return;
+    }
+    var d = p.y - rd.last;
+    if (!d) return;
+    var dir = d > 0 ? 1 : -1;
+    if (dir !== rd.dir) { rd.dir = dir; rd.turnAt = rd.last; rd.said = 0; }
+    rd.last = p.y;
+    if (!p.el && p.y <= 4) rdTell(false, -1);
+    else if (dir > 0 && p.y - rd.turnAt >= 40) rdTell(true, 1);
+    else if (dir < 0 && rd.turnAt - p.y >= 150) rdTell(false, -1);
+  }, { passive: true, capture: true });
+
   // ── Find on this page: every match painted (no selection, so no menu), the current one stronger ──
   var findHits = [], findAt = -1, findQ = '';
   function findClear() {
