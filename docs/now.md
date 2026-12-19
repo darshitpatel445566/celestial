@@ -3,7 +3,7 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
-## 19 Dec 15:55: Update 50 — the reading distances are finger distances (quick update).
+## 19 Dec 15:50: Update 50 — SHIPPED (quick update, 8e3258d, run 50475244366). Reading distances are finger distances.
 pageScript rd: down 40 / up 150 are screen points: CSS px × visualViewport.scale (a zoomed-out desktop
 site, scale ≈ 0.4, needs 375 of its px up). Headless Chrome: desktop page 5/5, mobile 11/11, find 9/9.
 
