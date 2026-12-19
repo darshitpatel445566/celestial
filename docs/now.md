@@ -3,7 +3,10 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
-## 19 Dec 16:50: Update 51 — notes on the server, Claude reads them. Status: PUSHED, checking both runs.
+## 19 Dec 16:50: Update 51 — SHIPPED (quick update, ca725c9, run 50480733549). Notes on the server, Claude reads them.
+Connector run 50480733539: deployed; self-test note saved (notes 1), found and read through MCP, erased
+(notes 0). Claude's connector shows the new tools (list_folders, find_notes, read_notes); the server is
+empty until his phone has Update 51 (open Celestial twice) and copies. Next: his check, then revision.
 His plan (16:12–16:26): revision works on whole notes, no flip cards, no revision screens for Claude;
 Claude finds its own way through notes (folders, links, connections, what is context). Everything is
 kept on the server; a note goes from it only when erased from Recently deleted. Order: server now →
