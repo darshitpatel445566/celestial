@@ -3,6 +3,33 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 19 Dec 18:30: Update 52 — revision in the app (+ Claude's revision_due). Status: PUSHED, checking both runs.
+His answers (17:19): ONE notification per reminder time listing every due note; tapping a note in it should
+open that note (needs the APK: for now a tap opens the note when one is due, else the Revision page). No
+ready-made plans: he makes his own and marks one default. Unanswered → my defaults: Skip counts from the day
+skipped; deleting a plan leaves its notes on their own copy; the first revision counts from the day it's set.
+1. src/notes/revision.ts (pure): Schedule {gaps, after stop|double|every, every}, Plan, Revise {plan|own,
+   step, from, done, skipped, last}; gapAt/dueOf/advance/describe/previewText/parseGaps/standingOf/dueLabel;
+   reminderSlots(notes, times, now, ahead, carry). tests/revision.test.ts 44.
+2. DB v11 (sql.ts): notes.revise (JSON), notes.revise_next (day), revision_plans. src/notes/revisionDb.ts:
+   listPlans/savePlan (moves its notes)/deletePlan (notes keep own)/setRevise/markRevision/listRevising/
+   dueNotes/revisionCounts. Revision is not an edit (updated_at stays). tests/revisionDb.test.ts 24.
+3. Reminders (src/notes/revisionReminders.ts): alarmId 'revision', style notify, blue; one per time
+   (DEFAULT_TIMES 7/10/13/16/20 h, changeable: appStorage revision.times) on days with due notes; 60 days
+   ahead, late ones carried 7 days; engine.setExtraTriggers adds them to syncSchedule (never on Alarms).
+   Snooze = native "Snooze N min" with N = minutes to the next time (counts from the press: can come back
+   a little after the next reminder; the APK fixes). Tap: +native-intent → revisionTapPath (one due → note).
+   Done/Skip/plan changes in the app → clearShownRevision (dismiss + cancel snooze).
+4. UI: (tabs)/notes/revision.tsx (Late / Today / Coming up / Finished; Done, Skip; hold → menu; Plans and
+   Reminder times chips). RevisionSheets.tsx: PlansSheet, ReviseSheet (note ⋯ → Revise…), TimesSheet.
+   Notes home row "Revision · N due" (count = under revision), side panel line.
+5. Server: notes carry revise (+ plan_name, text, next_label) and revise_next; plans list; tz → celestial.meta.
+   MCP revision_due {days}; read_notes shows a revision line. tests: connector 11, serverCopy 28,
+   notesPg 40 (both locales).
+Not yet: backup carrying plans and schedules (backup stage); + menu button and Home widget (proposed).
+APK round adds: tap one note inside the revision notification + Done / Skip / proper Snooze per note;
+the capture layer (Celestial as digital assistant: power long-press → screenshot + quick-note card).
+
 ## 19 Dec 16:50: Update 51 — SHIPPED (quick update, ca725c9, run 50480733549). Notes on the server, Claude reads them.
 Connector run 50480733539: deployed; self-test note saved (notes 1), found and read through MCP, erased
 (notes 0). Claude's connector shows the new tools (list_folders, find_notes, read_notes); the server is

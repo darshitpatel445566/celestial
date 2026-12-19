@@ -29,7 +29,7 @@ Run lint and typecheck before declaring any task done.
 - Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
 - Docs: https://docs.expo.dev/router/introduction.md
 - This app: the bottom bar is real tabs in `src/app/(tabs)/` (Alarms = `index`, Tasks, Notes with its
-  own stack: home → `folder` → `deleted`), drawn by our `BottomBar` via the tab bar adapter in
+  own stack: home → `folder` → `deleted`, `revision`), drawn by our `BottomBar` via the tab bar adapter in
   `(tabs)/_layout.tsx`. A note, the alarm editor, Settings, Scan to PDF (`pdf`), the photo viewer (`photo`) and the ring screen are
   root routes that open over the tabs. The quick note card, the web search sheet, Read aloud, Ask AI and the Notes
   side panel live over every screen in the root layout (`QuickNoteHost`, `WebSearchHost`,

@@ -43,6 +43,7 @@ import { GOLD_TEXT } from '../notes/rows';
 import { SidePanelButton } from '../notes/SidePanel';
 import { fillPart, fillTemplate, forNewNote, templateName } from '../notes/templates';
 import { TemplateChips, TemplatePartSheet, TemplatePickSheet } from '../notes/TemplateSheets';
+import { ReviseSheet } from '../notes/RevisionSheets';
 import { byUse, notePartUse, noteTemplateUse } from '../notes/templateUse';
 import {
   createFolder,
@@ -643,6 +644,19 @@ function NoteEditing({
   useEffect(() => {
     if (state.isReady) editor.cel({ cmd: 'tasksFlag', show: !readOnly && folderId !== TEMPLATES_ID, on: onTasks });
   }, [state.isReady, readOnly, folderId, onTasks, editor]);
+  const [revising, setRevising] = useState(false);
+  const openRevise = async () => {
+    // A new note is saved first, so there is something to revise.
+    await flush();
+    await writes.current;
+    if (!live.current.created) {
+      showToast('Write something first, then revise it');
+      return;
+    }
+    done();
+    setRevising(true);
+  };
+
   const toggleTasks = async () => {
     // A new note is saved first, so there is something to show.
     await flush();
@@ -1126,6 +1140,7 @@ function NoteEditing({
                   ? { key: 'tasks', label: 'Take off Tasks', icon: 'checkbox-blank-off-outline' as const }
                   : { key: 'tasks', label: 'Show in Tasks', icon: 'checkbox-marked-outline' as const },
               ]),
+          ...(folderId === TEMPLATES_ID ? [] : [{ key: 'revise', label: 'Revise…', icon: 'calendar-sync' as const }]),
           { key: 'share', label: 'Share', icon: 'share-variant-outline' },
           ...(folderId === TEMPLATES_ID
             ? []
@@ -1143,12 +1158,14 @@ function NoteEditing({
             else editor.cel({ cmd: 'read', all: true });
           } else if (k === 'move') openMove();
           else if (k === 'tasks') toggleTasks().catch((e) => logProblem('Showing a note on the Tasks page', e));
+          else if (k === 'revise') openRevise().catch((e) => logProblem('Opening revision', e));
           else if (k === 'share') share();
           else if (k === 'template') void saveAsTemplate();
           else del();
         }}
         onClose={menu.close}
       />
+      <ReviseSheet noteId={id} visible={revising} onClose={() => setRevising(false)} />
       <FolderSheet
         visible={moving}
         title={isNew && !created ? 'Save this note in' : 'Move this note'}

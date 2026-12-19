@@ -4,7 +4,8 @@
  *
  * - notes: notes that changed (each whole); `removed`: notes erased for good on the phone (out of
  *   Recently deleted), which go from the server too. Notes in Recently deleted stay, with deleted_at.
- * - folders, items (alarms and reminders), tasks: when sent, the whole list (the server's becomes it).
+ * - folders, items (alarms and reminders), tasks, plans (revision plans): when sent, the whole list
+ *   (the server's becomes it). tz: the phone's time zone, so the server knows which day it is.
  */
 
 export type WebLink = { url: string; title: string };
@@ -24,6 +25,10 @@ export type SyncNote = {
   links: NoteLinks;
   /** Anything else of the note's (pins, font, checklist counts…) */
   info: Record<string, unknown>;
+  /** Its revision (src/notes/revision.ts, plus the schedule in words), or null */
+  revise: Record<string, unknown> | null;
+  /** The day it is next due ("yyyy-mm-dd") */
+  revise_next: string | null;
   /** Times in ms */
   created_at: number;
   updated_at: number;
@@ -41,7 +46,16 @@ export type SyncFolder = {
 };
 export type SyncItem = { id: string; kind: string; title: string; label: string; note_ids: string[]; task_ids: string[]; info: Record<string, unknown> };
 export type SyncTask = { id: string; text: string; label: string; done: boolean; note_id: string | null; info: Record<string, unknown> };
-export type SyncPayload = { notes: SyncNote[]; removed: string[]; folders?: SyncFolder[]; items?: SyncItem[]; tasks?: SyncTask[] };
+export type SyncPlan = { id: string; name: string; plan: Record<string, unknown> };
+export type SyncPayload = {
+  notes: SyncNote[];
+  removed: string[];
+  folders?: SyncFolder[];
+  items?: SyncItem[];
+  tasks?: SyncTask[];
+  plans?: SyncPlan[];
+  tz?: string;
+};
 
 export const MAX_NOTES = 200;
 export const MAX_NOTE_HTML = 4_000_000;
@@ -96,6 +110,8 @@ export function parseSync(body: unknown): { ok: true; value: SyncPayload } | { o
               tags: str(o.tags, 2000),
               links: links(o.links),
               info: info(o.info),
+              revise: isObj(o.revise) ? o.revise : null,
+              revise_next: typeof o.revise_next === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.revise_next) ? o.revise_next : null,
               created_at: num(o.created_at),
               updated_at: num(o.updated_at),
               deleted_at: numOrNull(o.deleted_at),
@@ -133,6 +149,8 @@ export function parseSync(body: unknown): { ok: true; value: SyncPayload } | { o
         note_id: typeof o.note_id === 'string' && ID.test(o.note_id) ? o.note_id : null,
         info: info(o.info),
       }));
+    if (body.plans !== undefined) out.plans = list(body.plans, 'plans', (o) => ({ id: String(o.id), name: str(o.name, 200), plan: info(o.plan) }));
+    if (typeof body.tz === 'string' && /^[A-Za-z][\w+\-/]{0,63}$/.test(body.tz)) out.tz = body.tz;
     return { ok: true, value: out };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };

@@ -9,6 +9,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { syncClaude } from '../claude/connector';
 import { startServerCopy } from '../sync/serverCopy';
+import { startRevisionReminders } from '../notes/revisionReminders';
 import { addPendingListener, addRingListener, getRingState, syncSchedule, takePendingActions } from '../lib/engine';
 import { installProblemHandlers, logProblem } from '../lib/problems';
 import { ensureViews, readWordsSoon, sweepFiles } from '../notes/files';
@@ -86,8 +87,11 @@ export default function RootLayout() {
     const pages = setTimeout(() => void syncClaude(), 2500);
     // Notes, folders, alarms and tasks copied to the server as they change.
     const offCopy = startServerCopy();
+    // Revision reminders follow the notes (never on the Alarms screen).
+    const offRevision = startRevisionReminders();
     return () => {
       offCopy();
+      offRevision();
       sub.remove();
       offRing();
       offPending();

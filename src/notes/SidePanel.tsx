@@ -97,6 +97,7 @@ type Go =
   | { kind: 'tag'; tag: string }
   | { kind: 'search'; q: string }
   | { kind: 'deleted' }
+  | { kind: 'revision' }
   | { kind: 'settings' };
 
 /** Opens a place from the panel. From inside a note, the note closes first (it saves as it goes). */
@@ -107,6 +108,7 @@ function go(to: Go, path: string) {
     else if (to.kind === 'tag') router.push({ pathname: '/notes/tag', params: { tag: to.tag, from: 'Notes' } });
     else if (to.kind === 'search') router.push({ pathname: '/notes/search', params: { q: to.q } });
     else if (to.kind === 'deleted') router.push({ pathname: '/notes/deleted', params: { from: 'Notes' } });
+    else if (to.kind === 'revision') router.push({ pathname: '/notes/revision', params: { from: 'Notes' } });
     else router.push('/setup');
   };
   if (path === '/note' && to.kind !== 'note' && to.kind !== 'settings' && router.canGoBack()) {
@@ -320,6 +322,7 @@ function SidePanel({ onClose }: { onClose: () => void }) {
                   .map((l) => (
                     <FolderLine key={l.folder.id} folder={l.folder} depth={0} onPress={() => pick({ kind: 'folder', id: l.folder.id })} />
                   ))}
+                <Line icon="calendar-sync" label="Revision" onPress={() => pick({ kind: 'revision' })} />
                 <Line icon="trash-can-outline" label="Recently deleted" onPress={() => pick({ kind: 'deleted' })} />
               </>
             )}

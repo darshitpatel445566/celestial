@@ -21,10 +21,17 @@ function has<K extends string>(name: K): boolean {
   return Native != null && typeof (Native as unknown as Record<string, unknown>)[name] === 'function';
 }
 
+let extra: NativeTrigger[] = [];
+
+/** Reminders that belong to no alarm (revision): they go to the phone with the alarms' own. */
+export function setExtraTriggers(list: NativeTrigger[]): void {
+  extra = list;
+}
+
 export function syncSchedule(items: Item[]): number {
   if (!Native) return 0;
   try {
-    const n = Native.setSchedule(JSON.stringify(buildTriggers(items)));
+    const n = Native.setSchedule(JSON.stringify([...buildTriggers(items), ...extra]));
     if (useUi.getState().alarmError) useUi.getState().setAlarmError(null);
     return n;
   } catch (e) {

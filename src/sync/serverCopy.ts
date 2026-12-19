@@ -18,8 +18,9 @@ import { logProblem } from '../lib/problems';
 import { nextRing, titleOf } from '../lib/schedule';
 import { appStorage } from '../lib/storage';
 import { useStore } from '../lib/store';
+import { listPlans } from '../notes/revisionDb';
 import { notesDb, onNotesChanged } from '../notes/store';
-import { hash, stampOf, toFolder, toNote, type Row, type Stamp } from './copyRows';
+import { hash, stampOf, toFolder, toNote, toPlan, type Row, type Stamp } from './copyRows';
 
 export type CopyState = {
   running: boolean;
@@ -41,6 +42,7 @@ type Saved = {
   folders: string;
   items: string;
   tasks: string;
+  plans?: string;
   at: number | null;
   count: number | null;
 };
@@ -115,6 +117,15 @@ async function post(body: unknown): Promise<{ notes: number }> {
   return (await res.json()) as { notes: number };
 }
 
+/** The phone's time zone ("Asia/Kolkata"), so the server knows which day it is for you. */
+function timeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Notes in one request, at most (and about this many characters). */
 const BATCH = 40;
 const BATCH_CHARS = 1_500_000;
@@ -124,7 +135,7 @@ const MAX_HTML = 3_900_000;
 async function copyOnce(all: boolean): Promise<void> {
   const db = await notesDb();
   const saved = all ? { ...fresh(), erasedAt: load().erasedAt } : load();
-  const stamps = await db.all<Stamp>('SELECT id, folder_id, updated_at, deleted_at, pin_folder, pin_home, tags, length(html) AS len FROM notes');
+  const stamps = await db.all<Stamp>('SELECT id, folder_id, updated_at, deleted_at, pin_folder, pin_home, tags, length(html) AS len, revise FROM notes');
   const stampById = new Map(stamps.map((s) => [s.id, s]));
   const queue = stamps.filter((s) => saved.notes[s.id] !== stampOf(s)).map((s) => s.id);
   const erased = await db.all<{ id: string; deleted_at: number }>("SELECT id, deleted_at FROM tombstones WHERE kind = 'note' AND deleted_at > ? ORDER BY deleted_at", [
@@ -135,9 +146,17 @@ async function copyOnce(all: boolean): Promise<void> {
   const folders = (await db.all<Row>('SELECT * FROM folders')).map(toFolder);
   const items = itemRows();
   const tasks = taskRows();
-  const lists = { folders: hash(JSON.stringify(folders)), items: hash(JSON.stringify(items)), tasks: hash(JSON.stringify(tasks)) };
-  const lists0 = { folders: lists.folders !== saved.folders, items: lists.items !== saved.items, tasks: lists.tasks !== saved.tasks };
-  if (!queue.length && !erased.length && !lists0.folders && !lists0.items && !lists0.tasks) return;
+  const planList = await listPlans(db);
+  const planById = new Map(planList.map((p) => [p.id, p]));
+  const plans = planList.map(toPlan);
+  const lists = { folders: hash(JSON.stringify(folders)), items: hash(JSON.stringify(items)), tasks: hash(JSON.stringify(tasks)), plans: hash(JSON.stringify(plans)) };
+  const lists0 = {
+    folders: lists.folders !== saved.folders,
+    items: lists.items !== saved.items,
+    tasks: lists.tasks !== saved.tasks,
+    plans: lists.plans !== (saved.plans ?? ''),
+  };
+  if (!queue.length && !erased.length && !lists0.folders && !lists0.items && !lists0.tasks && !lists0.plans) return;
 
   let first = true;
   useServerCopy.setState({ waiting: queue.length });
@@ -155,7 +174,7 @@ async function copyOnce(all: boolean): Promise<void> {
         }
         const r = byId.get(ids[k]);
         if (!r) continue; // erased since
-        const n = toNote(r);
+        const n = toNote(r, planById);
         // Far too big for one request (no note is, unless pictures got into its HTML): its words and
         // Markdown still go, so the rest of the copy is not held up.
         if (n.html.length > MAX_HTML) {
@@ -168,7 +187,15 @@ async function copyOnce(all: boolean): Promise<void> {
       }
     }
     const body = first
-      ? { notes, removed, ...(lists0.folders ? { folders } : {}), ...(lists0.items ? { items } : {}), ...(lists0.tasks ? { tasks } : {}) }
+      ? {
+          notes,
+          removed,
+          tz: timeZone(),
+          ...(lists0.folders ? { folders } : {}),
+          ...(lists0.items ? { items } : {}),
+          ...(lists0.tasks ? { tasks } : {}),
+          ...(lists0.plans ? { plans } : {}),
+        }
       : { notes, removed: [] };
     const got = await post(body);
     // Kept as it goes: a copy cut short carries on from here next time.
@@ -182,6 +209,7 @@ async function copyOnce(all: boolean): Promise<void> {
       if (lists0.folders) saved.folders = lists.folders;
       if (lists0.items) saved.items = lists.items;
       if (lists0.tasks) saved.tasks = lists.tasks;
+      if (lists0.plans) saved.plans = lists.plans;
     }
     saved.at = Date.now();
     saved.count = got.notes;

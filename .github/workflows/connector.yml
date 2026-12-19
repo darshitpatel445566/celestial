@@ -76,7 +76,8 @@ jobs:
           code=$(send "$note"); cat /tmp/out; echo
           [ "$code" = "200" ] || { echo "::error::POST /sync answered $code: $(cat /tmp/out)"; exit 1; }
           rpc() { curl -s -X POST -H "$auth" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$1" "$base/mcp"; }
-          rpc '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q read_notes || { echo "::error::read_notes is not listed"; exit 1; }
+          tools=$(rpc '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
+          for t in read_notes revision_due; do echo "$tools" | grep -q "$t" || { echo "::error::$t is not listed"; exit 1; }; done
           found=$(rpc "$(jq -nc --arg w "$word" '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "find_notes", arguments: {words: $w}}}')")
           echo "$found" | grep -q "$id" || { echo "::error::find_notes did not find the test note: $found"; exit 1; }
           read=$(rpc "$(jq -nc --arg id "$id" '{jsonrpc: "2.0", id: 3, method: "tools/call", params: {name: "read_notes", arguments: {ids: [$id]}}}')")

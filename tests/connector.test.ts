@@ -50,6 +50,19 @@ function notesIn(list: FullNote[], folders = [{ id: 'f1', name: 'Mill', parentId
         .slice(0, limit)
         .map((n) => ({ id: n.id, title: n.title, folder: n.folder, updatedAt: n.updatedAt, deleted: n.deleted, snippet: n.markdown.slice(0, 40) })),
     read: async (ids) => ids.map((id) => list.find((n) => n.id === id)).filter((n): n is FullNote => !!n),
+    revisions: async (days) => {
+      const today = '2026-12-19';
+      const until = new Date(Date.parse(`${today}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+      const under = list.filter((n) => !n.deleted && n.revision);
+      return {
+        today,
+        total: under.length,
+        notes: under
+          .filter((n) => n.revision?.due && n.revision.due <= until)
+          .sort((a, b) => String(a.revision?.due).localeCompare(String(b.revision?.due)))
+          .map((n) => ({ id: n.id, title: n.title, folder: n.folder, ...(n.revision as NonNullable<FullNote['revision']>) })),
+      };
+    },
   };
 }
 const note = (o: Partial<FullNote> & { id: string }): FullNote => ({
@@ -66,6 +79,7 @@ const note = (o: Partial<FullNote> & { id: string }): FullNote => ({
   linkedFrom: [],
   items: [],
   tasks: [],
+  revision: null,
   ...o,
 });
 
@@ -82,7 +96,7 @@ async function main() {
     // The "initialized" notification gets no reply (HTTP 202).
     assert.equal(await handleRpc({ jsonrpc: '2.0', method: 'notifications/initialized' }, store), null);
     const tools = (await handleRpc({ jsonrpc: '2.0', id: 3, method: 'tools/list' }, store)) as Reply;
-    assert.deepEqual(tools.result?.tools?.map((t) => t.name), ['push_page', 'list_pages', 'list_folders', 'find_notes', 'read_notes']);
+    assert.deepEqual(tools.result?.tools?.map((t) => t.name), ['push_page', 'list_pages', 'list_folders', 'find_notes', 'read_notes', 'revision_due']);
     const ping = (await handleRpc({ jsonrpc: '2.0', id: 4, method: 'ping' }, store)) as Reply;
     assert.deepEqual(ping.result, {});
   });
@@ -224,6 +238,51 @@ async function main() {
     assert.equal(parseSync({ notes: [{ title: 'no id' }] }).ok, false);
     assert.equal(parseSync([]).ok, false);
     assert.equal(parseSync({ notes: Array.from({ length: 201 }, (_, i) => ({ id: `n${i}` })) }).ok, false);
+  });
+
+  await test('revision_due: late, today and coming up, with plans and ids; read_notes shows the revision', async () => {
+    const rev = (due: string | null, o: Partial<NonNullable<FullNote['revision']>> = {}) => ({ text: 'Every 10 days', plan: 'Principles', due, nextLabel: '3rd revision', done: 2, skipped: 0, ...o });
+    const lists = notesIn([
+      note({ id: 'a', title: 'Life principles', revision: rev('2026-12-19') }),
+      note({ id: 'b', title: 'Paddy grading', revision: rev('2026-12-17', { plan: '', text: 'After 7, 14 days, then stop' }) }),
+      note({ id: 'c', title: 'GST rules', revision: rev('2026-12-24') }),
+      note({ id: 'd', title: 'Far off', revision: rev('2027-03-01') }),
+      note({ id: 'e', title: 'Ended', revision: rev(null) }),
+      note({ id: 'f', title: 'Deleted', deleted: true, revision: rev('2026-12-18') }),
+    ]);
+    const r = (await handleRpc(call(30, 'revision_due', {}), memory(), Date.now, () => 'x', lists)) as Reply;
+    const out = r.result?.content?.[0].text ?? '';
+    assert.match(out, /^Today is 2026-12-19 \(his day\)\. 5 notes under revision; 3 due by 2026-12-26\./);
+    assert.match(out, /Late:\n- Paddy grading — Mill · due 2026-12-17, 2 days late · After 7, 14 days, then stop · 3rd revision · id b/);
+    assert.match(out, /Today:\n- Life principles — Mill · due today · Principles: Every 10 days · 3rd revision · id a/);
+    assert.match(out, /Coming up:\n- GST rules — Mill · due 2026-12-24/);
+    assert.doesNotMatch(out, /Far off|Ended|Deleted/);
+    const only = (await handleRpc(call(31, 'revision_due', { days: 0 }), memory(), Date.now, () => 'x', lists)) as Reply;
+    assert.doesNotMatch(only.result?.content?.[0].text ?? '', /GST rules/);
+    const read = (await handleRpc(call(32, 'read_notes', { ids: ['a', 'e'] }), memory(), Date.now, () => 'x', lists)) as Reply;
+    const text = read.result?.content?.[0].text ?? '';
+    assert.match(text, /revision: plan “Principles”: Every 10 days · next 2026-12-19 \(3rd revision\) · 2 done, 0 skipped/);
+    assert.match(text, /revision: plan “Principles”: Every 10 days · finished/);
+  });
+
+  await test('parseSync keeps revision fields, plans and the time zone; drops bad ones', () => {
+    const r = parseSync({
+      notes: [
+        { id: 'a', revise: { step: 2, from: '2026-12-10', text: 'Every 10 days' }, revise_next: '2026-12-20' },
+        { id: 'b', revise: 'nope', revise_next: '20 Dec' },
+      ],
+      plans: [{ id: 'p1', name: 'Principles', plan: { gaps: [10], after: 'every', every: 10 } }],
+      tz: 'Asia/Kolkata',
+    });
+    assert.ok(r.ok);
+    if (!r.ok) return;
+    assert.deepEqual([r.value.notes[0].revise?.step, r.value.notes[0].revise_next], [2, '2026-12-20']);
+    assert.deepEqual([r.value.notes[1].revise, r.value.notes[1].revise_next], [null, null]);
+    assert.deepEqual(r.value.plans, [{ id: 'p1', name: 'Principles', plan: { gaps: [10], after: 'every', every: 10 } }]);
+    assert.equal(r.value.tz, 'Asia/Kolkata');
+    const bad = parseSync({ tz: "UTC'; drop table x; --" });
+    assert.ok(bad.ok && bad.value.tz === undefined);
+    assert.equal(parseSync({ plans: [{ name: 'no id' }] }).ok, false);
   });
 
   console.log(`connector: ${passed} passed`);

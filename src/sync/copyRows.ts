@@ -5,6 +5,7 @@
 import { cardRefs, linkedNoteIds } from '../notes/links';
 import { linkBoxUrls } from '../notes/linkMeta';
 import { decodeEntities, htmlToMarkdown } from '../notes/markdown';
+import { describe, nextLabel, parseRevise, scheduleOf, type Plan } from '../notes/revision';
 
 /** A short fingerprint of a string (to see whether a list changed). */
 export function hash(s: string): string {
@@ -15,8 +16,20 @@ export function hash(s: string): string {
 
 export type Row = Record<string, unknown>;
 /** What says a note changed: its time, place, pins, tags and size. */
-export type Stamp = { id: string; folder_id: string; updated_at: number; deleted_at: number | null; pin_folder: number; pin_home: number; tags: string; len: number };
-export const stampOf = (r: Stamp) => [r.updated_at, r.deleted_at ?? '', r.folder_id, r.pin_folder, r.pin_home, r.tags, r.len].join('|');
+export type Stamp = {
+  id: string;
+  folder_id: string;
+  updated_at: number;
+  deleted_at: number | null;
+  pin_folder: number;
+  pin_home: number;
+  tags: string;
+  len: number;
+  revise?: string | null;
+};
+/** Notes not under revision keep the stamp they had before revision existed (so nothing is sent again). */
+export const stampOf = (r: Stamp) =>
+  [r.updated_at, r.deleted_at ?? '', r.folder_id, r.pin_folder, r.pin_home, r.tags, r.len].join('|') + (r.revise ? `|${r.revise}` : '');
 
 /** The web addresses a note links to: its link boxes and its links (with their words). */
 export function webLinks(html: string): { url: string; title: string }[] {
@@ -33,8 +46,16 @@ export function webLinks(html: string): { url: string; title: string }[] {
   return out;
 }
 
-export function toNote(r: Row) {
-  const { seq: _seq, id, folder_id, title, html, text, tags, created_at, updated_at, deleted_at, ...rest } = r;
+/** A note's revision for the server: its place, its schedule in words, its plan's name. */
+function reviseOf(raw: unknown, plans: ReadonlyMap<string, Plan>) {
+  const r = parseRevise(raw);
+  if (!r) return null;
+  const schedule = scheduleOf(r, plans);
+  return { ...r, plan_name: r.plan ? (plans.get(r.plan)?.name ?? '') : '', text: schedule ? describe(schedule) : '', next_label: nextLabel(r) };
+}
+
+export function toNote(r: Row, plans: ReadonlyMap<string, Plan> = new Map()) {
+  const { seq: _seq, id, folder_id, title, html, text, tags, created_at, updated_at, deleted_at, revise, revise_next, ...rest } = r;
   const h = String(html ?? '');
   const refs = cardRefs(h);
   const linked = [...new Set([...linkedNoteIds(h), ...refs.notes])].filter((x) => x !== id);
@@ -48,9 +69,20 @@ export function toNote(r: Row) {
     tags,
     links: { notes: linked, items: refs.items, tasks: refs.tasks, web: webLinks(h) },
     info: rest,
+    revise: reviseOf(revise, plans),
+    revise_next: typeof revise_next === 'string' ? revise_next : null,
     created_at,
     updated_at,
     deleted_at,
+  };
+}
+
+/** A saved plan for the server (with its schedule in words). */
+export function toPlan(p: Plan) {
+  return {
+    id: p.id,
+    name: p.name,
+    plan: { gaps: p.gaps, after: p.after, every: p.every, is_default: p.isDefault, text: describe(p), created_at: p.createdAt, updated_at: p.updatedAt },
   };
 }
 

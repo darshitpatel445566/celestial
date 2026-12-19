@@ -33,7 +33,23 @@ export type FullNote = {
   linkedFrom: { id: string; title: string; folder: string }[];
   items: { id: string; kind: string; title: string; label: string }[];
   tasks: { id: string; text: string; label: string; done: boolean }[];
+  /** Under revision: its schedule and where it stands */
+  revision: Revision | null;
 };
+
+export type Revision = {
+  /** Its schedule in words ("Every 10 days") */
+  text: string;
+  /** Its plan's name ('' for a schedule of its own) */
+  plan: string;
+  /** Next due "yyyy-mm-dd" (his day), or null when its schedule has ended */
+  due: string | null;
+  /** "3rd revision" */
+  nextLabel: string;
+  done: number;
+  skipped: number;
+};
+export type DueRevisions = { today: string; total: number; notes: ({ id: string; title: string; folder: string } & Revision)[] };
 
 /** The notes the phone copied (Postgres in the function; lists in tests). */
 export interface NoteStore {
@@ -42,6 +58,8 @@ export interface NoteStore {
   find(q: { words: string[]; folderId: string | null; limit: number; deleted: boolean }): Promise<FoundNote[]>;
   /** In the order asked */
   read(ids: string[]): Promise<FullNote[]>;
+  /** Notes due within `days` of his today (late ones too), soonest first */
+  revisions(days: number): Promise<DueRevisions>;
 }
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
@@ -66,7 +84,9 @@ const INSTRUCTIONS =
   'about 400 px wide. Give it a short title he will recognise in a list. ' +
   'His notes are here too, as the phone last copied them: list_folders, find_notes (words or a folder) and ' +
   'read_notes (whole notes as Markdown with their links, the notes they link to and from, and their alarms, ' +
-  'reminders and tasks). Follow the connections you need for context; nothing you read changes his notes.';
+  'reminders and tasks). Follow the connections you need for context; nothing you read changes his notes. ' +
+  'He revises whole notes on spaced plans: revision_due lists what is late, due today and coming up; read those ' +
+  'notes and make the revision the way he asks (you decide what in a note is the point and what is context).';
 
 export const TOOLS = [
   {
@@ -137,7 +157,45 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
+  {
+    name: 'revision_due',
+    title: "Darshit's notes due for revision",
+    description:
+      'Notes under revision that are late, due today, or due in the next days (default 7), each with its plan, ' +
+      'which revision is next, and its id for read_notes. Dates are his own days (his time zone).',
+    inputSchema: {
+      type: 'object',
+      properties: { days: { type: 'integer', minimum: 0, maximum: 365, description: 'How many days ahead (default 7; 0 = only late and today)' } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
 ];
+
+function revisionLine(r: Revision): string {
+  const what = [r.plan ? `plan “${r.plan}”` : '', r.text].filter(Boolean).join(': ') || 'its own schedule';
+  const where = r.due ? `next ${r.due}${r.nextLabel ? ` (${r.nextLabel})` : ''}` : 'finished';
+  return `revision: ${what} · ${where} · ${r.done} done, ${r.skipped} skipped`;
+}
+
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+
+function dueList(d: DueRevisions, days: number): string {
+  const until = new Date(Date.parse(`${d.today}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+  const head = `Today is ${d.today} (his day). ${d.total} ${d.total === 1 ? 'note' : 'notes'} under revision; ${d.notes.length} due by ${until}.`;
+  if (!d.notes.length) return head;
+  const row = (n: DueRevisions['notes'][number], when: string) =>
+    `- ${n.title || '(untitled)'} — ${n.folder || '?'} · ${when} · ${[n.plan, n.text].filter(Boolean).join(': ') || 'its own schedule'}` +
+    `${n.nextLabel ? ` · ${n.nextLabel}` : ''} · id ${n.id}`;
+  const late = d.notes.filter((n) => n.due && n.due < d.today);
+  const now = d.notes.filter((n) => n.due === d.today);
+  const soon = d.notes.filter((n) => n.due && n.due > d.today);
+  const parts = [head];
+  if (late.length) parts.push(`Late:\n${late.map((n) => row(n, `due ${n.due}, ${daysBetween(n.due as string, d.today)} days late`)).join('\n')}`);
+  if (now.length) parts.push(`Today:\n${now.map((n) => row(n, 'due today')).join('\n')}`);
+  if (soon.length) parts.push(`Coming up:\n${soon.map((n) => row(n, `due ${n.due}`)).join('\n')}`);
+  return parts.join('\n\n');
+}
 
 const day = (t: number | null) => (t ? new Date(t).toISOString().slice(0, 10) : '?');
 
@@ -160,6 +218,7 @@ function fullNote(n: FullNote): string {
     `id ${n.id} · folder: ${n.folder || '?'} · made ${day(n.createdAt)} · changed ${day(n.updatedAt)}${n.deleted ? ' · in Recently deleted' : ''}`,
   ];
   if (n.tags.trim()) head.push(`tags: ${n.tags.trim()}`);
+  if (n.revision) head.push(revisionLine(n.revision));
   const body = n.markdown.length > NOTE_CAP ? `${n.markdown.slice(0, NOTE_CAP)}\n\n…(the rest is cut: read this note alone for all of it)` : n.markdown;
   const parts = [head.join('\n'), body.trim() || '(empty)'];
   const list = (title: string, rows: string[]) => {
@@ -211,8 +270,12 @@ async function callTool(
     if (!pages.length) return text('No pages yet.');
     return text(pages.map((p) => `${new Date(p.createdAt).toISOString().slice(0, 16).replace('T', ' ')} UTC  ${p.title}`).join('\n'));
   }
-  if (name === 'list_folders' || name === 'find_notes' || name === 'read_notes') {
+  if (name === 'list_folders' || name === 'find_notes' || name === 'read_notes' || name === 'revision_due') {
     if (!notes) return text('His notes are not on the server yet.', true);
+    if (name === 'revision_due') {
+      const days = Math.min(365, Math.max(0, Number.isFinite(Number(args.days)) && args.days !== undefined ? Math.floor(Number(args.days)) : 7));
+      return text(dueList(await notes.revisions(days), days));
+    }
     if (name === 'list_folders') {
       const list = await notes.folders();
       return text(list.length ? `Folders (notes in each):\n${folderTree(list)}` : 'No folders copied yet.');

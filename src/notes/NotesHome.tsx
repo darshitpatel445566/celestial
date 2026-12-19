@@ -14,6 +14,7 @@ import { folderMenuOptions, useFolderActions, type FolderAction } from './folder
 import { NewFolderSheet } from './FolderSheet';
 import { favouriteFolders, folderPath, uuid } from './model';
 import { NoteListRow, PickHeader, useNoteActions } from './noteActions';
+import { revisionCounts } from './revisionDb';
 import { useOpenFolders, visibleTree } from './openFolders';
 import { folderIcon, FolderRow, folderTint, Group, GROUP_BG, PINNED_BG, SectionLabel } from './rows';
 import { SidePanelButton } from './SidePanel';
@@ -46,6 +47,7 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
     folders: await listFolders(db),
     counts: await folderCounts(db),
     deleted: (await listDeleted(db)).length,
+    revision: await revisionCounts(db),
     pinned: await listPinnedHome(db),
   }));
   const open = useOpenFolders((o) => o.folders);
@@ -153,6 +155,13 @@ export function NotesHome({ bottomSpace }: { bottomSpace: number }) {
             <View style={s.groupGap} />
             <Group>
               {fixedLines.map(folderLine)}
+              <FolderRow
+                icon="calendar-sync"
+                name={data?.revision.due ? `Revision · ${data.revision.due} due` : 'Revision'}
+                count={data?.revision.total ?? 0}
+                onPress={() => router.push({ pathname: '/notes/revision', params: { from: 'Notes' } })}
+                bg={GROUP_BG}
+              />
               <FolderRow
                 icon="trash-can-outline"
                 name="Recently deleted"

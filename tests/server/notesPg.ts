@@ -5,7 +5,8 @@ import postgres from 'postgres';
 
 import { applySync, ensureSchema, makeNoteStore, prefixQuery, type Sql } from '../../supabase/functions/celestial/notes';
 import { parseSync } from '../../supabase/functions/celestial/sync';
-import { toNote } from '../../src/sync/copyRows';
+import { toNote, toPlan } from '../../src/sync/copyRows';
+import { startRevise, advance, type Plan } from '../../src/notes/revision';
 
 const pg = postgres(process.env.PG_URL ?? '', { prepare: false, onnotice: () => {} }) as unknown as Sql & { end(): Promise<void> };
 let passed = 0;
@@ -100,6 +101,44 @@ async function main() {
   ok(() => assert.deepEqual(p1.items.map((i) => i.label), ['9:00 AM · Every 10 days']));
   const [n2back] = await store.read(['n2']);
   ok(() => assert.deepEqual(n2back.linkedFrom.map((l) => l.id).sort(), ['n1', 'p1']));
+
+  // Revision: the phone's plans, each note's place on its schedule, his day in his time zone.
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const shift = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const plan: Plan = { id: 'pl1', name: 'Principles', gaps: [10], after: 'every', every: 10, isDefault: true, createdAt: t0, updatedAt: t0 };
+  const plans = new Map([[plan.id, plan]]);
+  const onPlan = (id: string, title: string, due: string, r = startRevise(shift(due, -10), { plan: 'pl1' })) =>
+    toNote({ id, folder_id: 'f1', title, html: `<p>${title}</p>`, text: title, created_at: t0, updated_at: t0, deleted_at: null, revise: JSON.stringify(r), revise_next: due }, plans);
+  const own = advance(startRevise(shift(day, -9), { own: { gaps: [7, 14], after: 'stop', every: 0 } }), shift(day, -2), 'done');
+  await sync({
+    notes: [
+      onPlan('r1', 'Life principles', day),
+      onPlan('r2', 'Paddy moisture', shift(day, -2)),
+      onPlan('r3', 'GST rules', shift(day, 3)),
+      onPlan('r4', 'Far off', shift(day, 30)),
+      toNote({ id: 'r5', folder_id: 'f1', title: 'Own one', html: '', text: '', created_at: t0, updated_at: t0, deleted_at: null, revise: JSON.stringify(own), revise_next: shift(day, 12) }, plans),
+    ],
+    plans: [toPlan(plan)],
+    tz: 'Asia/Kolkata',
+  });
+  const due = await store.revisions(7);
+  ok(() => assert.equal(due.today, day));
+  ok(() => assert.equal(due.total, 5));
+  ok(() => assert.deepEqual(due.notes.map((x) => [x.id, x.due]), [['r2', shift(day, -2)], ['r1', day], ['r3', shift(day, 3)]]));
+  ok(() => assert.deepEqual([due.notes[1].plan, due.notes[1].text, due.notes[1].nextLabel], ['Principles', 'Every 10 days', '1st revision']));
+  const todayOnly = await store.revisions(0);
+  ok(() => assert.equal(todayOnly.notes.length, 2));
+  const [r5] = await store.read(['r5']);
+  ok(() => assert.deepEqual(r5.revision, { text: 'After 7, 14 days, then stop', plan: '', due: shift(day, 12), nextLabel: '2nd revision', done: 1, skipped: 0 }));
+  // Renaming the plan reaches its notes without sending them again
+  await sync({ notes: [], plans: [toPlan({ ...plan, name: 'Life rules' })] });
+  const renamed = await store.revisions(0);
+  ok(() => assert.equal(renamed.notes.find((x) => x.id === 'r1')?.plan, 'Life rules'));
+  ok(() => assert.equal(r5.title, 'Own one'));
+  // A bad time zone from somewhere falls back to UTC rather than failing
+  await pg.unsafe("update celestial.meta set value = 'Mars/Olympus' where key = 'tz'");
+  const mars = await store.revisions(1);
+  ok(() => assert.match(mars.today, /^\d{4}-\d{2}-\d{2}$/));
 
   ok(() => assert.equal(prefixQuery(["it's", 'GST-3B', '  ']), "'its':* & 'gst3b':*"));
   ok(() => assert.equal(prefixQuery(['!!', '']), null));

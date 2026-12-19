@@ -308,6 +308,26 @@ export async function migrate(db: SqlDb, now: number = Date.now()): Promise<void
       await db.exec('PRAGMA user_version = 10');
     });
   }
+  if (version < 11) {
+    // Revision: a note's place on its schedule and when it is next due; saved plans (src/notes/revisionDb.ts).
+    await db.tx(async () => {
+      const cols = await db.all<{ name: string }>('PRAGMA table_info(notes)');
+      if (!cols.some((c) => c.name === 'revise')) await db.exec('ALTER TABLE notes ADD COLUMN revise TEXT');
+      if (!cols.some((c) => c.name === 'revise_next')) await db.exec('ALTER TABLE notes ADD COLUMN revise_next TEXT');
+      await db.exec(`CREATE TABLE IF NOT EXISTS revision_plans (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL,
+        gaps TEXT NOT NULL,
+        after TEXT NOT NULL,
+        every INTEGER NOT NULL DEFAULT 0,
+        is_default INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`);
+      await db.exec('CREATE INDEX IF NOT EXISTS notes_by_revision ON notes (revise_next) WHERE revise_next IS NOT NULL');
+      await db.exec('PRAGMA user_version = 11');
+    });
+  }
   if (!(await hasSearchIndex(db))) {
     try {
       await db.exec(SEARCH_INDEX);

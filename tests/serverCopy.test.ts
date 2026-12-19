@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 
 import { parseSync } from '../supabase/functions/celestial/sync';
-import { hash, stampOf, toFolder, toNote, webLinks } from '../src/sync/copyRows';
+import { startRevise, type Plan } from '../src/notes/revision';
+import { hash, stampOf, toFolder, toNote, toPlan, webLinks } from '../src/sync/copyRows';
 
 let n = 0;
 const ok = (c: () => void) => (c(), n++);
@@ -44,5 +45,19 @@ for (const change of [{ updated_at: 2001 }, { deleted_at: 5 }, { folder_id: 'f2'
 ok(() => assert.equal(hash('abc'), hash('abc')));
 ok(() => assert.notEqual(hash('abc'), hash('abd')));
 ok(() => assert.deepEqual(webLinks('<a href="/local">x</a><a href="mailto:a@b.c">m</a>'), []));
+
+// Revision goes with the note (in words too), not into info; plans go as a list
+const plan: Plan = { id: 'pl1', name: 'Principles', gaps: [10], after: 'every', every: 10, isDefault: true, createdAt: 1, updatedAt: 2 };
+const revising = toNote({ ...row, revise: JSON.stringify(startRevise('2026-12-19', { plan: 'pl1' })), revise_next: '2026-12-29' }, new Map([['pl1', plan]]));
+ok(() => assert.deepEqual(revising.revise, { plan: 'pl1', step: 0, from: '2026-12-19', done: 0, skipped: 0, plan_name: 'Principles', text: 'Every 10 days', next_label: '1st revision' }));
+ok(() => assert.equal(revising.revise_next, '2026-12-29'));
+ok(() => assert.ok(!('revise' in revising.info) && !('revise_next' in revising.info)));
+ok(() => assert.equal(toNote({ ...row, revise: null, revise_next: null }).revise, null));
+ok(() => assert.deepEqual(toPlan(plan), { id: 'pl1', name: 'Principles', plan: { gaps: [10], after: 'every', every: 10, is_default: true, text: 'Every 10 days', created_at: 1, updated_at: 2 } }));
+const parsedRev = parseSync({ notes: [revising], plans: [toPlan(plan)] });
+ok(() => assert.ok(parsedRev.ok && parsedRev.value.notes[0].revise_next === '2026-12-29' && parsedRev.value.plans?.length === 1));
+// A note not under revision keeps its old stamp; starting one changes it
+ok(() => assert.equal(stampOf({ ...s, revise: null }), stampOf(s)));
+ok(() => assert.notEqual(stampOf({ ...s, revise: '{"step":0}' }), stampOf(s)));
 
 console.log(`serverCopy: ${n} passed`);
