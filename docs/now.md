@@ -3,7 +3,7 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
-## 19 Dec 15:30: Update 48 — browser, the Safari way (quick update). He approved the canvas (14:40 "build this").
+## 19 Dec 15:05: Update 48 — SHIPPED (quick update, ab24384, run 50471083230). Browser, the Safari way; he approved the canvas (14:40 "build this").
 Canvas "Celestial Notes wireframe", page v2, row "Browser, the Safari way" (y 11080).
 1. Browser tab ((tabs)/browser.tsx) = StartPage or WebTabPage of `browserPage` (store, persisted;
    setBrowserPage shows a tab). The page stays mounted on other tabs. ‹/Back on a tab's first page
