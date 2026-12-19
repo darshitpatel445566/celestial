@@ -89,11 +89,26 @@ function FolderChoices({ current, onPick }: { current: string | null | undefined
   );
 }
 
-/** The browser's ☆: bookmark the page (in the bar or a folder), or add its link at the end of a note. */
-export function SavePageSheet({ visible, onClose, url, title }: { visible: boolean; onClose: () => void; url: string; title: string }) {
+/**
+ * Bookmark the page (in the bar or a folder), or add its link at the end of a note. The page's ⋯ menu
+ * opens one `part`: Bookmark or Save to note.
+ */
+export function SavePageSheet({
+  visible,
+  onClose,
+  url,
+  title,
+  part = 'both',
+}: {
+  visible: boolean;
+  onClose: () => void;
+  url: string;
+  title: string;
+  part?: 'bookmark' | 'note' | 'both';
+}) {
   const showToast = useUi((st) => st.showToast);
   const saved = useBrowser((st) => st.bookmarks).find((b) => b.url === bookmarkOf(url)?.url) ?? null;
-  const [notes, setNotes] = useState<NoteItem[]>([]);
+  const [notes, setNotes] = useState<NoteItem[] | null>(null);
   useEffect(() => {
     if (!visible) return;
     // Notes open on screen now are left out: their open copy would write over the added link.
@@ -105,10 +120,13 @@ export function SavePageSheet({ visible, onClose, url, title }: { visible: boole
   }, [visible]);
 
   const name = title || hostOf(url);
+  const marks = part !== 'note';
+  const links = part !== 'bookmark';
+  const heading = part === 'note' ? 'Add the link to a note' : part === 'bookmark' ? (saved ? 'Bookmarked' : 'Bookmark this page') : 'Save this page';
   return (
-    <Sheet visible={visible} onClose={onClose} title="Save this page">
+    <Sheet visible={visible} onClose={onClose} title={heading}>
       <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled">
-        {saved ? (
+        {marks && saved ? (
           <Row
             icon="star-off-outline"
             label="Remove bookmark"
@@ -121,17 +139,26 @@ export function SavePageSheet({ visible, onClose, url, title }: { visible: boole
             }}
           />
         ) : null}
-        <Label text={saved ? 'Move to' : 'Bookmark in'} />
-        <FolderChoices
-          current={saved ? (saved.folder ?? null) : undefined}
-          onPick={(folder) => {
-            useBrowser.getState().bookmark(url, name, folder);
-            showToast(`Saved to ${folderName(folder)}`, undefined, 'star');
-            onClose();
-          }}
-        />
-        {notes.length ? <Label text="Or add the link at the end of a note" /> : null}
-        {notes.map((n) => (
+        {marks ? (
+          <>
+            <Label text={saved ? 'Move to' : 'Bookmark in'} />
+            <FolderChoices
+              current={saved ? (saved.folder ?? null) : undefined}
+              onPick={(folder) => {
+                useBrowser.getState().bookmark(url, name, folder);
+                showToast(`Saved to ${folderName(folder)}`, undefined, 'star');
+                onClose();
+              }}
+            />
+          </>
+        ) : null}
+        {links && notes?.length ? <Label text={marks ? 'Or add the link at the end of a note' : 'At the end of'} /> : null}
+        {links && notes && !notes.length ? (
+          <T v="foot" c={color.ink2} style={s.empty}>
+            No notes to add it to yet.
+          </T>
+        ) : null}
+        {(links ? (notes ?? []) : []).map((n) => (
           <Row
             key={n.id}
             icon="note-text-outline"
@@ -186,7 +213,7 @@ export function BookmarkSheet({ state, onChange, onOpen }: { state: BookmarkShee
               ))}
             {bookmarks.some((b) => b.folder === folder.id) ? null : (
               <T v="foot" c={color.ink2} style={s.empty}>
-                Empty. Save a page here with ☆ at the top of the page.
+                Empty. Save a page here from its ⋯ menu: Bookmark.
               </T>
             )}
             <Label text="Folder" />

@@ -301,8 +301,9 @@ function useKeyboardUp() {
   return up;
 }
 
-/** Pages with the bottom bar (Alarms, Tasks, Notes): the reading bar sits just above it. */
-const hasTabs = (path: string) => path === '/' || path === '/tasks' || path === '/notes' || path.startsWith('/notes/');
+/** Pages with the bottom bar (Alarms, Tasks, Notes, Claude, Browser): the reading bar sits just above it. */
+const hasTabs = (path: string) =>
+  path === '/' || path === '/tasks' || path === '/notes' || path.startsWith('/notes/') || path === '/claude' || path === '/browser';
 
 /** The reading bar's height and the gap above it. */
 const BAR = 52;

@@ -13,7 +13,7 @@ export function openBrowser(o: { url: string; from?: string; noteId?: string; an
   // Each page opens in a new tab of the group in use (Safari's way); a full group says so.
   const tab = useBrowser.getState().openTab(o.url);
   if (!tab) {
-    useUi.getState().showToast(`This tab group has ${MAX_TABS} tabs. Close some, or start a new group.`, undefined, 'tab');
+    groupFull();
     return;
   }
   router.push({
@@ -26,6 +26,24 @@ export function openBrowser(o: { url: string; from?: string; noteId?: string; an
       ...(o.hl ? { hl: o.hl } : {}),
     },
   });
+}
+
+const groupFull = () =>
+  useUi.getState().showToast(`This tab group has ${MAX_TABS} tabs. Close some, or start a new group.`, undefined, 'tab');
+
+/**
+ * Opens a page in a new tab shown inside the Browser tab itself (from its start page or address box);
+ * pages opened from anywhere else open on top with openBrowser.
+ */
+export function openInBrowserTab(url: string): boolean {
+  if (!/^https?:\/\//i.test(url)) return false;
+  const tab = useBrowser.getState().openTab(url);
+  if (!tab) {
+    groupFull();
+    return false;
+  }
+  useBrowser.getState().setBrowserPage(tab);
+  return true;
 }
 
 /** A quote's source line for a web highlight: `web:<highlight id>:<address>` (the address encoded). */

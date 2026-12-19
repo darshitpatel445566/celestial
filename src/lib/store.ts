@@ -155,6 +155,9 @@ type Ui = {
   alarmError: string | null;
   showToast: (text: string, undo?: () => void, icon?: IconName) => void;
   hideToast: () => void;
+  /** The tabs at the bottom slide away while a page is read in the Browser tab */
+  barHidden: boolean;
+  setBarHidden: (v: boolean) => void;
   setUpdateReady: (v: boolean) => void;
   setAlarmError: (v: string | null) => void;
 };
@@ -167,6 +170,8 @@ export const useUi = create<Ui>()((set) => ({
   alarmError: null,
   showToast: (text, undo, icon) => set({ toast: { text, undo, icon, id: Date.now() } }),
   hideToast: () => set({ toast: null }),
+  barHidden: false,
+  setBarHidden: (v) => set((s) => (s.barHidden === v ? s : { barHidden: v })),
   setUpdateReady: (v) => set({ updateReady: v }),
   setAlarmError: (v) => set({ alarmError: v }),
 }));

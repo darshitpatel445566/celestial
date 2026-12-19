@@ -29,7 +29,9 @@ export const PAGE_SCRIPT = String.raw`(function () {
 
   // ── Drawing highlights ─────────────────────────────────────────────────────
   var css = NAMES.map(function (c) { return '::highlight(cel-' + c + '){background-color:' + PAINT[c] + ';color:inherit;}'; }).join('') +
-    '::highlight(cel-flash){background-color:rgba(255,150,0,0.7);}';
+    '::highlight(cel-flash){background-color:rgba(255,150,0,0.7);}' +
+    '::highlight(cel-find){background-color:rgba(255,201,61,0.5);color:inherit;}' +
+    '::highlight(cel-find-on){background-color:rgba(255,140,0,0.8);color:inherit;}';
   try {
     var page = new CSSStyleSheet();
     page.replaceSync(css);
@@ -573,9 +575,65 @@ export const PAGE_SCRIPT = String.raw`(function () {
     CSS.highlights.set('cel-flash', new Highlight(r));
     setTimeout(function () { CSS.highlights.delete('cel-flash'); }, 1400);
   }
+  // ── Find on this page: every match painted (no selection, so no menu), the current one stronger ──
+  var findHits = [], findAt = -1, findQ = '';
+  function findClear() {
+    findHits = []; findAt = -1; findQ = '';
+    if (canPaint) { CSS.highlights.delete('cel-find'); CSS.highlights.delete('cel-find-on'); }
+  }
+  function findAll(q) {
+    var needle = q.toLowerCase(), hits = [];
+    var walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        var p = n.parentElement;
+        if (!p || /^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA)$/.test(p.tagName)) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    var n;
+    while ((n = walker.nextNode()) && hits.length < 1000) {
+      var t = n.nodeValue.toLowerCase(), i = t.indexOf(needle);
+      while (i >= 0 && hits.length < 1000) {
+        var r = document.createRange();
+        r.setStart(n, i); r.setEnd(n, i + needle.length);
+        if (r.getClientRects().length) hits.push(r);
+        i = t.indexOf(needle, i + needle.length);
+      }
+    }
+    return hits;
+  }
+  function findRun(q, step) {
+    q = String(q || '');
+    if (!q.trim()) { findClear(); post({ type: 'web-find', index: 0, count: 0 }); return; }
+    if (q !== findQ) {
+      findQ = q;
+      findHits = findAll(q);
+      // Start at the first match on screen or below it.
+      findAt = 0;
+      for (var k = 0; k < findHits.length; k++) { if (findHits[k].getBoundingClientRect().bottom >= 0) { findAt = k; break; } }
+      step = 0;
+    }
+    if (findHits.length) findAt = (findAt + step + findHits.length) % findHits.length;
+    if (canPaint) {
+      var all = new Highlight();
+      findHits.forEach(function (h) { all.add(h); });
+      CSS.highlights.set('cel-find', all);
+      if (findHits[findAt]) CSS.highlights.set('cel-find-on', new Highlight(findHits[findAt]));
+      else CSS.highlights.delete('cel-find-on');
+    }
+    var on = findHits[findAt];
+    if (on) {
+      var b = on.getBoundingClientRect();
+      if (b.top < 60 || b.bottom > innerHeight - 160) scrollBy({ top: b.top - innerHeight / 3, behavior: 'smooth' });
+    }
+    post({ type: 'web-find', index: findHits.length ? findAt : 0, count: findHits.length });
+  }
+
   window.celWeb = function (c) {
     try {
-      if (c.cmd === 'marks') {
+      if (c.cmd === 'find') {
+        findRun(c.q, c.step || 0);
+      } else if (c.cmd === 'marks') {
         marks = {};
         (c.items || []).forEach(function (m) {
           marks[m.id] = { id: m.id, quote: m.quote, prefix: m.prefix || '', suffix: m.suffix || '', color: m.color || 'yellow', note: !!m.note, range: null };

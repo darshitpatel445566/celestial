@@ -55,6 +55,13 @@ type Browser = {
   switchGroup: (id: string) => void;
   /** False when that group is full */
   moveTab: (id: string, groupId: string) => boolean;
+  /** A new group holding all the tabs of another (moved there), made the active one; its id */
+  addGroupWith: (name: string, fromId: string) => string;
+
+  /** The tab the Browser tab shows (null: its start page). Pages opened from a note show on top instead. */
+  browserPage: string | null;
+  /** Shows a tab in the Browser tab (it becomes the one looked at last), or its start page (null) */
+  setBrowserPage: (id: string | null) => void;
 };
 
 /** A tab and the group it is in. */
@@ -177,6 +184,21 @@ export const useBrowser = create<Browser>()(
         set({ groups });
         return true;
       },
+      addGroupWith: (name, fromId) => {
+        const id = newId('g');
+        set((s) => {
+          const from = s.groups.find((g) => g.id === fromId);
+          const emptied = withGroup(s.groups, fromId, (g) => ({ ...g, tabs: [], current: null }));
+          return { active: id, groups: [...emptied, { id, name: name.trim() || 'New group', tabs: from?.tabs ?? [], current: from?.current ?? null }] };
+        });
+        return id;
+      },
+
+      browserPage: null,
+      setBrowserPage: (id) => {
+        if (id) get().showTab(id);
+        set({ browserPage: id });
+      },
     }),
     {
       name: 'celestial-browser',
@@ -187,7 +209,7 @@ export const useBrowser = create<Browser>()(
         const o = (old ?? {}) as Partial<Browser>;
         return version < 2 ? { ...o, groups: [FIRST_GROUP], active: FIRST_GROUP.id } : o;
       },
-      partialize: (s) => ({ bookmarks: s.bookmarks, folders: s.folders, history: s.history, groups: s.groups, active: s.active }),
+      partialize: (s) => ({ bookmarks: s.bookmarks, folders: s.folders, history: s.history, groups: s.groups, active: s.active, browserPage: s.browserPage }),
     }
   )
 );

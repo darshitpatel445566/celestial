@@ -3,23 +3,29 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
-## 19 Dec 14:45: Browser, the Safari way — DESIGN on the canvas, waiting for his OK to build
-Canvas "Celestial Notes wireframe", page v2, row "Browser, the Safari way" (y 11080): BrowserTab
-(start page), BrowserTyping, BrowserPage, BrowserFromNote, BrowserReading, BrowserMenu, BrowserTabs,
-BrowserGroups. He approved everything except "two bars" (14:29); fixed like this:
-1. Browser tab = start page OR the current tab's page, inside (tabs)/browser (stays mounted, so
-   Notes → Browser returns to the page as left). One floating row just above the app's tab bar:
-   page = ‹ (round 52) · pill [⋯ | lock + site | ⟳] · tabs square (round 52); start page =
-   [Search or type an address] · tabs square (square moved out of the header).
-2. Reading: scroll down → row shrinks to the site chip and the app's tab bar slides down; tap the
-   chip / scroll up → both back. Tap Browser in the tab bar while on a page → start page.
-3. ⋯ menu: top row Forward (dim if none), Bookmark, Save to note, Share; then Highlights on this
-   page, Find on this page, Copy link, Open in the phone's browser, Close this tab (red).
-4. Page opened from a note (any pushed screen): stays /browse on top (covers the tab bar), same
-   row at the bottom; ‹ on its first page → back to the note.
-5. Proposed, ask: swipe the row sideways → next/previous tab. Tab pictures → APK round.
-Build notes: reuse TabPage + TabSwitcher; tab bar needs hide/show driven by WebView onScroll;
-BackHandler: page back first, then start page; hide the tab bar with the keyboard. Quick update.
+## 19 Dec 15:30: Update 48 — browser, the Safari way (quick update). He approved the canvas (14:40 "build this").
+Canvas "Celestial Notes wireframe", page v2, row "Browser, the Safari way" (y 11080).
+1. Browser tab ((tabs)/browser.tsx) = StartPage or WebTabPage of `browserPage` (store, persisted;
+   setBrowserPage shows a tab). The page stays mounted on other tabs. ‹/Back on a tab's first page
+   or a re-tap of Browser (TabBar) → start page. Pages from notes etc. still push /browse (same
+   WebTabPage, inTab=false, ‹ → router.back(); menu Close → back, `leaving` stops a fallback load).
+2. BrowserRow.tsx: StartRow [address · tabs] and PageRow [‹ · pill ⋯/lock site/⟳ · tabs], floating
+   ROW_GAP above the tab bar; swipe the pill = neighbourTab (opening order). ReadingChip.
+3. Reading (onScroll, TURN 40, quiet 450 ms after a change): row → chip; in the Browser tab
+   useUi.barHidden slides BottomBar away (TabBar: only on the browser route; blur/unmount reset).
+   The WebView stops above the controls (and above the keyboard: useKeyboardOverlap), full when reading.
+4. ⋯ menu: Forward/Bookmark/Save to note/Share on top (SavePageSheet part), then Highlights,
+   Find on this page (pageScript `find` + CSS highlights, FindBar reused), Copy link, Open in
+   phone's browser, Close this tab (Undo).
+5. AddressTyping (full-screen, suggestions from lists.suggestionsFor): start page, the site name on
+   a page (loads in the same tab), and + in the tabs view. TabSwitcher: Search tabs, tinted cards
+   (siteTint), yellow edge on the current one, bottom + / group / Done; groups sheet adds New group
+   with these N tabs (addGroupWith) and Close all.
+6. ReadAloud's bar sits above the tab bar on Claude and Browser too.
+Checks: tsc, eslint, all unit tests (new browserLists 16), find 9/9 in headless Chrome, Android
+export. Not checkable here: swipe feel, reading toggle, keyboard spacing on his phone.
+Next: his check of 48; then the APK round (Dismiss, pre-alarm Mark done, WhatsApp, ring screen
+linked items, tab pictures) or revision/energy/export (asked, unanswered).
 
 ## 19 Dec 14:40: Update 47 — SHIPPED (quick update). Plan (his msg 13:53):
 1. Tasks cards: in_tasks tri-state (1 shown, 0 default, -1 taken off): listTaskNotes = in_tasks=1 OR

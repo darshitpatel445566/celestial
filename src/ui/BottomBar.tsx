@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { tick } from '../lib/haptics';
@@ -17,16 +19,28 @@ export function BottomBar<K extends string>({
   value,
   onChange,
   onReselect,
+  hidden = false,
 }: {
   tabs: Tab<K>[];
   value: K;
   onChange: (key: K) => void;
   /** Tapping the tab that is already lit (e.g. Notes inside a folder goes back to Notes home) */
   onReselect?: (key: K) => void;
+  /** Slid down out of the way (the Browser tab, while a page is being read) */
+  hidden?: boolean;
 }) {
   const insets = useSafeAreaInsets();
+  const away = BAR_HEIGHT + insets.bottom + 2;
+  const y = useSharedValue(0);
+  useEffect(() => {
+    y.set(withTiming(hidden ? away : 0, { duration: 200, easing: Easing.out(Easing.cubic) }));
+  }, [hidden, away, y]);
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateY: y.get() }] }));
   return (
-    <View style={[s.bar, { paddingBottom: insets.bottom }]} accessibilityRole="tablist">
+    <Animated.View
+      style={[s.bar, { paddingBottom: insets.bottom }, slide]}
+      accessibilityRole="tablist"
+      pointerEvents={hidden ? 'none' : 'auto'}>
       {tabs.map((t) => {
         const on = t.key === value;
         return (
@@ -55,7 +69,7 @@ export function BottomBar<K extends string>({
           </Pressable>
         );
       })}
-    </View>
+    </Animated.View>
   );
 }
 

@@ -9,7 +9,8 @@ import { Sheet } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { T } from '../ui/Text';
 import { color, font, SIDE } from '../ui/theme';
-import { addressOf } from './address';
+import { AddressTyping } from './AddressTyping';
+import { findTabs, siteTint } from './lists';
 import { SiteIcon } from './SiteIcon';
 import { MAX_TABS, useBrowser, type TabGroup, type WebTab } from './store';
 
@@ -25,9 +26,9 @@ export function TabsCount({ count }: { count: number }) {
 }
 
 /**
- * All the tabs of a group as cards, as in Safari: the last looked at first; tap one to show it, × to
- * close it, hold it to move it to another group. The group's name at the top opens the groups (switch,
- * new, rename, delete); + opens a new tab. Up to 400 tabs a group.
+ * All the tabs of a group as cards, as in Safari: the last looked at first; search them at the top,
+ * tap one to show it, × to close it, hold it to move it to another group. At the bottom: + for a new
+ * tab, the group's name for the groups (switch, new, rename, delete, close all), Done. Up to 400 tabs a group.
  */
 export function TabSwitcher({
   visible,
@@ -46,14 +47,22 @@ export function TabSwitcher({
   const groups = useBrowser((st) => st.groups);
   const active = useBrowser((st) => st.active);
   const group = groups.find((g) => g.id === active) ?? groups[0];
-  const tabs = useMemo(() => [...(group?.tabs ?? [])].sort((a, b) => b.at - a.at), [group]);
+  const [query, setQuery] = useState('');
+  const tabs = useMemo(
+    () =>
+      findTabs(
+        [...(group?.tabs ?? [])].sort((a, b) => b.at - a.at),
+        query,
+      ),
+    [group, query],
+  );
+  const all = group?.tabs.length ?? 0;
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [groupMenu, setGroupMenu] = useState<TabGroup | null>(null);
-  const [naming, setNaming] = useState<{ id: string | null; name: string } | null>(null);
+  const [naming, setNaming] = useState<{ id: string | null; name: string; withTabs?: boolean } | null>(null);
   const [holding, setHolding] = useState<WebTab | null>(null);
   const [moving, setMoving] = useState(false);
   const [newTab, setNewTab] = useState(false);
-  const [typed, setTyped] = useState('');
 
   /** Undo puts the tabs and groups back as they were. */
   const undoable = (text: string, icon: 'close' | 'tab' | 'folder-outline') => {
@@ -77,12 +86,9 @@ export function TabSwitcher({
     toast();
   };
 
-  const openNew = () => {
-    const url = addressOf(typed);
-    if (!url) return;
-    const id = useBrowser.getState().openTab(url);
+  const openNew = (url: string) => {
     setNewTab(false);
-    setTyped('');
+    const id = useBrowser.getState().openTab(url);
     if (!id) {
       showToast(`This group has ${MAX_TABS} tabs. Close some, or start a new group.`, undefined, 'tab');
       return;
@@ -94,12 +100,14 @@ export function TabSwitcher({
     if (!naming) return;
     const name = naming.name.trim();
     if (naming.id) useBrowser.getState().renameGroup(naming.id, name);
+    else if (naming.withTabs && group) useBrowser.getState().addGroupWith(name, group.id);
     else useBrowser.getState().addGroup(name);
     setNaming(null);
   };
 
   const card = ({ item: t }: { item: WebTab }) => {
     const on = t.id === currentId;
+    const tone = siteTint(t.url);
     return (
       <Pressable
         onPress={() => {
@@ -114,18 +122,23 @@ export function TabSwitcher({
         accessibilityRole="button"
         accessibilityLabel={`${t.title || hostOf(t.url)}${on ? ', on screen now' : ''}`}
         accessibilityHint="Shows this tab. Hold to move it to another group">
-        <View style={s.cardHead}>
-          <SiteIcon url={t.url} size={18} />
-          <T v="cap" c={color.ink2} numberOfLines={1} style={s.flex}>
+        <View style={[s.preview, { backgroundColor: tone.bg }]}>
+          <SiteIcon url={t.url} size={34} />
+          <T v="cap" c={color.ink2} numberOfLines={1} style={s.previewHost}>
             {hostOf(t.url)}
           </T>
-          <Pressable onPress={() => closeOne(t)} hitSlop={10} style={s.x} accessibilityRole="button" accessibilityLabel="Close this tab">
-            <Icon name="close" size={18} c={color.ink2} />
-          </Pressable>
         </View>
-        <T v="sub" numberOfLines={3}>
+        <T v="footMedium" numberOfLines={2} style={s.cardTitle}>
           {t.title || t.url}
         </T>
+        <Pressable
+          onPress={() => closeOne(t)}
+          hitSlop={8}
+          style={s.x}
+          accessibilityRole="button"
+          accessibilityLabel="Close this tab">
+          <Icon name="close" size={16} c={color.ink2} />
+        </Pressable>
       </Pressable>
     );
   };
@@ -134,26 +147,25 @@ export function TabSwitcher({
   return (
     <Modal visible={visible} animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <View style={[s.root, { paddingTop: insets.top }]}>
-        <Pressable
-          onPress={() => {
-            tick();
-            setGroupsOpen(true);
-          }}
-          style={({ pressed }) => [s.head, pressed && s.pressed]}
-          accessibilityRole="button"
-          accessibilityHint="Your tab groups: switch, make a new one, rename or delete">
-          <Icon name="tab" size={22} c={color.ink} />
-          <View style={s.flex}>
-            <T v="headline" numberOfLines={1}>
-              {group?.name ?? 'Tabs'}
-            </T>
-            <T v="foot" c={color.ink2}>
-              {tabs.length} {tabs.length === 1 ? 'tab' : 'tabs'}
-              {groups.length > 1 ? ` · ${groups.length} groups` : ''}
-            </T>
-          </View>
-          <Icon name="chevron-down" size={24} c={color.ink2} />
-        </Pressable>
+        <View style={s.search}>
+          <Icon name="magnify" size={20} c={color.ink2} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search tabs"
+            placeholderTextColor={color.ink3}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            style={s.searchInput}
+            accessibilityLabel="Search tabs"
+          />
+          {query ? (
+            <Pressable onPress={() => setQuery('')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear">
+              <Icon name="close-circle" size={18} c={color.ink3} />
+            </Pressable>
+          ) : null}
+        </View>
         {tabs.length ? (
           <FlatList
             data={tabs}
@@ -162,22 +174,18 @@ export function TabSwitcher({
             numColumns={2}
             columnWrapperStyle={s.colGap}
             contentContainerStyle={s.grid}
-            initialNumToRender={16}
+            keyboardShouldPersistTaps="handled"
+            initialNumToRender={12}
             windowSize={7}
           />
         ) : (
           <View style={s.empty}>
             <T v="sub" c={color.ink2}>
-              No tabs in this group.
+              {query.trim() ? 'No tab has these words.' : 'No tabs here. Tap + to open one.'}
             </T>
           </View>
         )}
         <View style={[s.bottom, { paddingBottom: insets.bottom + 8 }]}>
-          <Pressable onPress={closeAll} disabled={!tabs.length} style={({ pressed }) => [s.bottomBtn, pressed && s.pressed]} accessibilityRole="button">
-            <T v="body" c={tabs.length ? color.red : color.ink3}>
-              Close all
-            </T>
-          </Pressable>
           <Pressable
             onPress={() => {
               tick();
@@ -188,39 +196,66 @@ export function TabSwitcher({
             accessibilityLabel="New tab">
             <Icon name="plus" size={28} c={color.ink} />
           </Pressable>
-          <Pressable onPress={onClose} style={({ pressed }) => [s.bottomBtn, s.right, pressed && s.pressed]} accessibilityRole="button">
+          <View style={s.middle}>
+            <Pressable
+              onPress={() => {
+                tick();
+                setGroupsOpen(true);
+              }}
+              style={({ pressed }) => [s.groupBtn, pressed && s.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel={`Tab group: ${group?.name ?? 'Tabs'}, ${all} ${all === 1 ? 'tab' : 'tabs'}`}
+              accessibilityHint="Your tab groups: switch, make a new one, rename, delete, close all">
+              <T v="headline" numberOfLines={1} style={s.groupName}>
+                {group?.name ?? 'Tabs'}
+              </T>
+              <T v="sub" c={color.ink2}>
+                {all}
+              </T>
+              <Icon name="chevron-down" size={18} c={color.ink2} />
+            </Pressable>
+          </View>
+          <Pressable
+            onPress={onClose}
+            style={({ pressed }) => [s.done, pressed && s.pressed]}
+            accessibilityRole="button">
             <T v="headline">Done</T>
           </Pressable>
         </View>
       </View>
 
       <Sheet visible={groupsOpen} onClose={() => setGroupsOpen(false)} title="Tab groups">
-        {groups.map((g) => (
-          <Pressable
-            key={g.id}
-            onPress={() => {
-              tick();
-              useBrowser.getState().switchGroup(g.id);
-              setGroupsOpen(false);
-            }}
-            onLongPress={() => {
-              tick();
-              setGroupsOpen(false);
-              setGroupMenu(g);
-            }}
-            style={({ pressed }) => [s.row, pressed && s.pressed]}
-            accessibilityRole="button"
-            accessibilityState={{ selected: g.id === group?.id }}
-            accessibilityHint="Hold to rename or delete">
-            <Icon name={g.id === group?.id ? 'check' : 'tab'} size={22} c={color.ink} />
-            <T v="body" numberOfLines={1} style={s.flex}>
-              {g.name}
-            </T>
-            <T v="foot" c={color.ink2}>
-              {g.tabs.length}
-            </T>
-          </Pressable>
-        ))}
+        {groups.map((g) => {
+          const on = g.id === group?.id;
+          return (
+            <Pressable
+              key={g.id}
+              onPress={() => {
+                tick();
+                useBrowser.getState().switchGroup(g.id);
+                setGroupsOpen(false);
+              }}
+              onLongPress={() => {
+                tick();
+                setGroupsOpen(false);
+                setGroupMenu(g);
+              }}
+              style={({ pressed }) => [s.row, on && s.rowOn, pressed && s.pressed]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              accessibilityHint="Hold to rename or delete">
+              <Icon name="tab" size={22} c={color.ink} />
+              <T v={on ? 'headline' : 'body'} numberOfLines={1} style={s.flex}>
+                {g.name}
+              </T>
+              <T v="foot" c={color.ink2}>
+                {g.tabs.length} {g.tabs.length === 1 ? 'tab' : 'tabs'}
+              </T>
+              {on ? <Icon name="check" size={22} c={color.ink} /> : null}
+            </Pressable>
+          );
+        })}
+        <View style={s.rule} />
         <Pressable
           onPress={() => {
             setGroupsOpen(false);
@@ -229,8 +264,39 @@ export function TabSwitcher({
           style={({ pressed }) => [s.row, pressed && s.pressed]}
           accessibilityRole="button">
           <Icon name="plus" size={22} c={color.ink} />
-          <T v="body">New group</T>
+          <T v="body">New empty group</T>
         </Pressable>
+        {all ? (
+          <Pressable
+            onPress={() => {
+              setGroupsOpen(false);
+              setNaming({ id: null, name: '', withTabs: true });
+            }}
+            style={({ pressed }) => [s.row, pressed && s.pressed]}
+            accessibilityRole="button">
+            <Icon name="tab-plus" size={22} c={color.ink} />
+            <T v="body">
+              New group with these {all} {all === 1 ? 'tab' : 'tabs'}
+            </T>
+          </Pressable>
+        ) : null}
+        {all ? (
+          <Pressable
+            onPress={() => {
+              setGroupsOpen(false);
+              closeAll();
+            }}
+            style={({ pressed }) => [s.row, pressed && s.pressed]}
+            accessibilityRole="button">
+            <Icon name="close" size={22} c={color.red} />
+            <T v="body" c={color.red}>
+              Close all {all} {all === 1 ? 'tab' : 'tabs'}
+            </T>
+          </Pressable>
+        ) : null}
+        <T v="foot" c={color.ink2} style={s.note}>
+          Hold a group to rename or delete it. Up to {MAX_TABS} tabs in each.
+        </T>
       </Sheet>
 
       <Sheet visible={!!groupMenu} onClose={() => setGroupMenu(null)} title={groupMenu?.name}>
@@ -250,7 +316,10 @@ export function TabSwitcher({
             const g = groupMenu;
             setGroupMenu(null);
             if (!g) return;
-            const toast = undoable(`Group deleted (${g.tabs.length} ${g.tabs.length === 1 ? 'tab' : 'tabs'})`, 'folder-outline');
+            const toast = undoable(
+              `Group deleted (${g.tabs.length} ${g.tabs.length === 1 ? 'tab' : 'tabs'})`,
+              'folder-outline',
+            );
             useBrowser.getState().deleteGroup(g.id);
             toast();
           }}
@@ -263,7 +332,16 @@ export function TabSwitcher({
         </Pressable>
       </Sheet>
 
-      <Sheet visible={!!naming} onClose={() => setNaming(null)} title={naming?.id ? 'Rename the group' : 'New group'}>
+      <Sheet
+        visible={!!naming}
+        onClose={() => setNaming(null)}
+        title={
+          naming?.id
+            ? 'Rename the group'
+            : naming?.withTabs
+              ? `New group with these ${all} ${all === 1 ? 'tab' : 'tabs'}`
+              : 'New group'
+        }>
         <TextInput
           value={naming?.name ?? ''}
           onChangeText={(name) => setNaming((n) => (n ? { ...n, name } : n))}
@@ -275,7 +353,10 @@ export function TabSwitcher({
           style={s.input}
           accessibilityLabel="Group name"
         />
-        <Pressable onPress={saveName} style={({ pressed }) => [s.save, pressed && s.pressed]} accessibilityRole="button">
+        <Pressable
+          onPress={saveName}
+          style={({ pressed }) => [s.save, pressed && s.pressed]}
+          accessibilityRole="button">
           <T v="headline">{naming?.id ? 'Rename' : 'Make the group'}</T>
         </Pressable>
       </Sheet>
@@ -313,12 +394,15 @@ export function TabSwitcher({
             ))
           ) : (
             <T v="foot" c={color.ink2} style={s.note}>
-              No other group yet: make one from the groups at the top.
+              No other group yet: make one from the group button at the bottom.
             </T>
           )
         ) : (
           <>
-            <Pressable onPress={() => setMoving(true)} style={({ pressed }) => [s.row, pressed && s.pressed]} accessibilityRole="button">
+            <Pressable
+              onPress={() => setMoving(true)}
+              style={({ pressed }) => [s.row, pressed && s.pressed]}
+              accessibilityRole="button">
               <Icon name="tab-plus" size={22} c={color.ink} />
               <T v="body">Move to another group</T>
             </Pressable>
@@ -339,61 +423,105 @@ export function TabSwitcher({
         )}
       </Sheet>
 
-      <Sheet visible={newTab} onClose={() => setNewTab(false)} title="New tab">
-        <View style={s.box}>
-          <Icon name="magnify" size={22} c={color.ink2} />
-          <TextInput
-            value={typed}
-            onChangeText={setTyped}
-            onSubmitEditing={openNew}
-            placeholder="Search or type an address"
-            placeholderTextColor={color.ink3}
-            returnKeyType="go"
-            keyboardType="web-search"
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoFocus
-            style={s.boxInput}
-            accessibilityLabel="Search or type an address"
-          />
-        </View>
-      </Sheet>
+      {newTab ? <AddressTyping initial="" onGo={openNew} onClose={() => setNewTab(false)} /> : null}
     </Modal>
   );
 }
 
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.fill },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: SIDE, paddingVertical: 12 },
-  grid: { paddingHorizontal: 12, paddingBottom: 16, gap: 10 },
-  colGap: { gap: 10 },
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 12,
+    marginBottom: 10,
+    paddingHorizontal: 12,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: color.bg,
+  },
+  searchInput: { flex: 1, minWidth: 0, fontFamily: font.regular, fontSize: 15, color: color.ink, paddingVertical: 0 },
+  grid: { paddingHorizontal: 12, paddingBottom: 16, gap: 12 },
+  colGap: { gap: 12 },
   card: {
     flex: 1,
-    minHeight: 112,
     maxWidth: '50%',
     borderRadius: 16,
-    padding: 10,
-    gap: 6,
+    overflow: 'hidden',
     backgroundColor: color.bg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: color.line,
   },
-  cardOn: { borderWidth: 2, borderColor: color.blue },
-  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  x: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center', marginRight: -4 },
+  // The tab on screen: the yellow edge.
+  cardOn: { borderWidth: 2.5, borderColor: color.yellow },
+  preview: { height: 104, alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 10 },
+  previewHost: { maxWidth: '100%' },
+  cardTitle: { paddingHorizontal: 10, paddingTop: 8, paddingBottom: 10, minHeight: 54 },
+  x: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.92)',
+  },
   pressed: { opacity: 0.6 },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  bottom: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 8, backgroundColor: color.bg },
-  bottomBtn: { flex: 1, minHeight: 48, justifyContent: 'center', paddingHorizontal: 12 },
-  right: { alignItems: 'flex-end' },
-  plus: { width: 56, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24 },
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SIDE },
+  bottom: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingTop: 8,
+    backgroundColor: color.bg,
+  },
+  plus: { width: 64, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24 },
+  middle: { flex: 1, alignItems: 'center' },
+  groupBtn: {
+    maxWidth: '100%',
+    height: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    borderRadius: 20,
+    backgroundColor: color.fill,
+  },
+  groupName: { flexShrink: 1 },
+  done: { width: 72, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 52 },
-  input: { fontSize: 17, color: color.ink, borderBottomWidth: 1, borderBottomColor: color.line, paddingVertical: 10, marginBottom: 12 },
-  save: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24, backgroundColor: color.yellow },
+  rowOn: { backgroundColor: color.yellowSoft, marginHorizontal: -SIDE, paddingHorizontal: SIDE },
+  rule: { height: StyleSheet.hairlineWidth, backgroundColor: color.line, marginVertical: 6 },
+  input: {
+    fontSize: 17,
+    color: color.ink,
+    borderBottomWidth: 1,
+    borderBottomColor: color.line,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  save: {
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 24,
+    backgroundColor: color.yellow,
+  },
   note: { paddingVertical: 12 },
-  box: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 24, backgroundColor: color.fill, paddingHorizontal: 14, minHeight: 48 },
-  boxInput: { flex: 1, fontSize: 17, color: color.ink },
-  count: { minWidth: 22, height: 22, paddingHorizontal: 3, borderRadius: 6, borderWidth: 2, borderColor: color.ink, alignItems: 'center', justifyContent: 'center' },
+  count: {
+    minWidth: 22,
+    height: 22,
+    paddingHorizontal: 3,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: color.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   countText: { fontSize: 11, lineHeight: 13, fontFamily: font.semibold },
   flex: { flex: 1 },
 });

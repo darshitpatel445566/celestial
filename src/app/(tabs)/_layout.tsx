@@ -1,6 +1,8 @@
 import { Tabs, type BottomTabBarProps } from 'expo-router/js-tabs';
 
+import { useBrowser } from '../../browser/store';
 import { HOME_PAGES } from '../../lib/pages';
+import { useUi } from '../../lib/store';
 import { usePickingNotes } from '../../notes/noteActions';
 import type { HomePage } from '../../lib/store';
 import { BottomBar } from '../../ui/BottomBar';
@@ -19,15 +21,19 @@ function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const current = state.routes[state.index];
   // Picking several notes puts Move, Pin and Delete where the tabs are.
   const picking = usePickingNotes((p) => p.active);
+  // The Browser tab slides the bar away while a page is being read.
+  const away = useUi((u) => u.barHidden) && current.name === 'browser';
   const press = (page: HomePage) => {
     const route = state.routes.find((r) => pageOf(r.name) === page);
     if (!route) return;
     // On the tab you're on, this same event takes its pages back to the first one.
     const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+    // The Browser tab's first page is its start page (the page stays open in its tab).
+    if (route.key === current.key && page === 'browser') useBrowser.getState().setBrowserPage(null);
     if (route.key !== current.key && !event.defaultPrevented) navigateToTab(route.key);
   };
   if (picking) return null;
-  return <BottomBar tabs={HOME_PAGES} value={pageOf(current.name)} onChange={press} onReselect={press} />;
+  return <BottomBar tabs={HOME_PAGES} value={pageOf(current.name)} onChange={press} onReselect={press} hidden={away} />;
 }
 
 export default function TabsLayout() {
