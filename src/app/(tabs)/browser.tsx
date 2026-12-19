@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -5,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { addressOf } from '../../browser/address';
 import { BookmarkSheet, type BookmarkSheetState } from '../../browser/BookmarkSheets';
 import { SiteIcon } from '../../browser/SiteIcon';
+import { TabsCount } from '../../browser/TabSwitcher';
 import { useBrowser, type WebPage } from '../../browser/store';
 import { useUi } from '../../lib/store';
 import { hostOf } from '../../notes/linkMeta';
@@ -58,6 +60,7 @@ export default function BrowserTab() {
   const onBar = bookmarks.filter((b) => !b.folder || !folders.some((f) => f.id === b.folder));
   const showToast = useUi((st) => st.showToast);
   const [typed, setTyped] = useState('');
+  const tabCount = useBrowser((st) => (st.groups.find((g) => g.id === st.active) ?? st.groups[0])?.tabs.length ?? 0);
   useRefreshOnFocus();
   const { data: marked } = useNotesQuery('web-highlight-pages', (db) => webHighlightPages(db, 20));
 
@@ -74,7 +77,19 @@ export default function BrowserTab() {
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
-      <TabHeader title="Browser" />
+      <TabHeader
+        title="Browser"
+        actions={
+          <Pressable
+            onPress={() => router.push({ pathname: '/browse', params: { view: 'tabs', from: 'Browser' } })}
+            hitSlop={6}
+            style={({ pressed }) => [s.tabsBtn, pressed && s.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel={`${tabCount} tabs: show them all`}>
+            <TabsCount count={tabCount} />
+          </Pressable>
+        }
+      />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + BAR_HEIGHT + 40 }}>
         <View style={s.box}>
           <Icon name="magnify" size={22} c={color.ink2} />
@@ -217,4 +232,5 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 12 },
   rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line },
   pressed: { backgroundColor: color.fill },
+  tabsBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
 });

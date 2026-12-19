@@ -3,6 +3,22 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 19 Dec 14:40: Update 47 — SHIPPED (quick update). Plan (his msg 13:53):
+1. Tasks cards: in_tasks tri-state (1 shown, 0 default, -1 taken off): listTaskNotes = in_tasks=1 OR
+   (folder tasks AND in_tasks<>-1); setInTasks(false) → -1; NoteRow.inTasks = effective; note.tsx
+   onTasks = inTasks (Tasks-folder notes can be taken off too). Cards with checklist all done hidden.
+2. Notes pill mic: quick.show(folder, from, {record:true}) → recordSoon → card skips focus, att.start.
+3. Browser tabs + groups (Safari): store v2 {groups:[{id,name,tabs:[{id,url,title,at}],current}],
+   active}; MAX 400/group; openBrowser → openTab → /browse?tab=; browse = container + TabPage(key=tab)
+   (only current tab live); TabSwitcher (grid, ×, +, groups sheet, hold → move/close); Browser tab
+   header tabs button (/browse?view=tabs).
+4. ring.tsx: Mark done also on pre-alarms (canMarkDone || isPre).
+APK round (later): notification Dismiss; pre-alarm notification Mark done; WhatsApp; ring screen links.
+Built: sql onTasks()/setInTasks(-1)/listTaskNotes; TasksPage hides all-done cards; ring.tsx canMarkDone
+|| pre; quick.ts recordSoon + QuickPill mic; browser/store.ts v2 (groups/active/openTab…, MAX_TABS 400),
+browser/TabSwitcher.tsx (TabsCount, grid, groups sheet, hold → move/close, + new tab, Close all + Undo),
+browse.tsx = container (shown tab = tab param, else group's current) + TabPage(key=tab).
+
 ## 19 Dec 11:45: Update 46 — SHIPPED (quick update). Plan (his answers 11:03):
 1. Task box (TaskBar.tsx): Today chip on by default (tap off = no day; reset to Today after add);
    text wraps (multiline, submitBehavior submit, max ~6 lines); one back closes keyboard + box

@@ -637,16 +637,13 @@ function NoteEditing({
   }, [allTasks, allItems, state.isReady, readOnly, editor, initial.html]);
 
   // "Show in Tasks" above its checklists: shown on the page once it is ready, and kept up to date.
-  const [inTasks, setInTasksOn] = useState(!!initial.inTasks);
-  const onTasks = inTasks || folderId === TASKS_ID;
+  // On the Tasks page: put there, or in the Tasks folder (a new note there too) and not taken off.
+  const [inTasks, setInTasksOn] = useState(() => !!initial.inTasks || (isNew && folderId === TASKS_ID));
+  const onTasks = inTasks;
   useEffect(() => {
     if (state.isReady) editor.cel({ cmd: 'tasksFlag', show: !readOnly && folderId !== TEMPLATES_ID, on: onTasks });
   }, [state.isReady, readOnly, folderId, onTasks, editor]);
   const toggleTasks = async () => {
-    if (folderId === TASKS_ID) {
-      showToast('Notes in the Tasks folder always show on the Tasks page.', undefined, 'checkbox-marked-outline');
-      return;
-    }
     // A new note is saved first, so there is something to show.
     await flush();
     await writes.current;
@@ -1122,7 +1119,7 @@ function NoteEditing({
             : { key: 'read', label: 'Read aloud', icon: 'volume-high' },
           { key: 'find', label: 'Find in note', icon: 'magnify' },
           { key: 'move', label: 'Move to folder', icon: 'folder-move-outline' },
-          ...(folderId === TEMPLATES_ID || folderId === TASKS_ID
+          ...(folderId === TEMPLATES_ID
             ? []
             : [
                 onTasks

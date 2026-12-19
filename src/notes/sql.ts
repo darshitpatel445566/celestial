@@ -392,7 +392,7 @@ function toItem(r: NoteSql): NoteItem {
     checked: r.checked,
     pinnedIn: r.pins ? r.pins.split(' ').filter(Boolean) : [],
     pinHome: !!r.pin_home,
-    inTasks: !!r.in_tasks,
+    inTasks: onTasks(r.in_tasks, r.folder_id),
     taskColor: r.task_color ?? '',
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -689,9 +689,15 @@ export async function ensureTasksFolder(db: SqlDb, now: number = Date.now()): Pr
   );
 }
 
+/**
+ * Whether a note is on the Tasks page: put there ("Show in Tasks": in_tasks 1), or in the Tasks folder
+ * and not taken off (in_tasks -1: "Take it off Tasks", which works for those too).
+ */
+export const onTasks = (inTasks: number | null | undefined, folderId: string) => inTasks === 1 || (folderId === TASKS_ID && inTasks !== -1);
+
 /** Puts a note on the Tasks page, or takes it off (not an edit: its date stays). */
 export async function setInTasks(db: SqlDb, id: string, on: boolean): Promise<void> {
-  await db.run('UPDATE notes SET in_tasks = ? WHERE id = ?', [on ? 1 : 0, id]);
+  await db.run('UPDATE notes SET in_tasks = ? WHERE id = ?', [on ? 1 : -1, id]);
 }
 
 export type TaskNote = { id: string; title: string; html: string; text: string; folderId: string; inTasks: boolean; color: string; createdAt: number };
@@ -699,7 +705,7 @@ export type TaskNote = { id: string; title: string; html: string; text: string; 
 /** The notes on the Tasks page (shown there, or in the Tasks folder), newest first. */
 export async function listTaskNotes(db: SqlDb): Promise<TaskNote[]> {
   const rows = await db.all<{ id: string; title: string; html: string; text: string; folder_id: string; in_tasks: number; task_color: string; created_at: number }>(
-    'SELECT id, title, html, text, folder_id, in_tasks, task_color, created_at FROM notes WHERE deleted_at IS NULL AND (in_tasks = 1 OR folder_id = ?) ORDER BY created_at DESC',
+    'SELECT id, title, html, text, folder_id, in_tasks, task_color, created_at FROM notes WHERE deleted_at IS NULL AND (in_tasks = 1 OR (folder_id = ? AND in_tasks <> -1)) ORDER BY created_at DESC',
     [TASKS_ID]
   );
   return rows.map((r) => ({
@@ -708,7 +714,7 @@ export async function listTaskNotes(db: SqlDb): Promise<TaskNote[]> {
     html: r.html,
     text: r.text,
     folderId: r.folder_id,
-    inTasks: !!r.in_tasks,
+    inTasks: true,
     color: r.task_color ?? '',
     createdAt: r.created_at,
   }));
@@ -725,7 +731,7 @@ export async function notesByIds(db: SqlDb, ids: string[]): Promise<(TaskNote & 
   return ids.flatMap((id) => {
     const r = byId.get(id);
     if (!r) return [];
-    return [{ id, title: r.title, html: r.html, text: r.text, folderId: r.folder_id, inTasks: !!r.in_tasks, color: r.task_color ?? '', createdAt: r.created_at, deleted: r.deleted_at !== null }];
+    return [{ id, title: r.title, html: r.html, text: r.text, folderId: r.folder_id, inTasks: onTasks(r.in_tasks, r.folder_id), color: r.task_color ?? '', createdAt: r.created_at, deleted: r.deleted_at !== null }];
   });
 }
 
@@ -1648,7 +1654,7 @@ export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number>
           n.checks,
           n.checked,
           n.pinHome ? 1 : 0,
-          n.inTasks ? 1 : 0,
+          n.inTasks ? 1 : folderId === TASKS_ID ? -1 : 0,
           n.taskColor,
           n.createdAt,
           n.updatedAt,

@@ -25,6 +25,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import { TabHeader } from '../ui/TabHeader';
 import { T } from '../ui/Text';
 import { accentFor, color, font, SIDE } from '../ui/theme';
+import { noteTasks } from '../notes/noteTasks';
 import { NoteTaskCard } from './NoteTaskCard';
 import { BusyPill } from '../notes/AttachmentUi';
 import { useMakingText } from '../notes/makeText';
@@ -376,7 +377,11 @@ export function TasksPage() {
     );
   };
 
-  const list = notes ?? [];
+  // A card whose checklist is all ticked is done: it goes (and comes back with a new open item).
+  const list = (notes ?? []).filter((n) => {
+    const all = noteTasks(n.html);
+    return !all.length || all.some((t) => !t.checked);
+  });
   const columns: TaskNote[][] = [list.filter((_, i) => i % 2 === 0), list.filter((_, i) => i % 2 === 1)];
   const nothing = (Object.keys(rows) as Bucket[]).every((b) => rows[b].length === 0) && undated.length === 0;
 

@@ -7,7 +7,8 @@ import { WebView, type WebViewNavigation } from 'react-native-webview';
 
 import { samePage } from '../browser/address';
 import { SavePageSheet } from '../browser/BookmarkSheets';
-import { useBrowser } from '../browser/store';
+import { findTab, useBrowser, type WebTab } from '../browser/store';
+import { TabsCount, TabSwitcher } from '../browser/TabSwitcher';
 import { useUi } from '../lib/store';
 import { QUIET_MENU } from '../notes/editor/protocol';
 import { hostOf } from '../notes/linkMeta';
@@ -19,7 +20,10 @@ import { T } from '../ui/Text';
 import { color, SIDE } from '../ui/theme';
 
 type Params = {
-  url?: string;
+  /** The tab to show (openBrowser opens each page in a new one) */
+  tab?: string;
+  /** `tabs`: open with the list of tabs showing (the Browser tab's tabs button) */
+  view?: string;
   /** What Back goes to */
   from?: string;
   /** The note this page was opened from (Add to note puts quotes there) */
@@ -44,22 +48,79 @@ const DOT: Record<string, string> = { yellow: '#FFD640', green: '#7ED37A', blue:
  */
 export default function Browse() {
   const params = useLocalSearchParams<Params>();
+  const [tabId, setTabId] = useState<string | null>(() => params.tab ?? null);
+  const [switcher, setSwitcher] = useState(params.view === 'tabs');
+  const [target] = useState(() => (params.note ? { noteId: params.note, anchor: params.anchor ?? null } : null));
+  const groups = useBrowser((st) => st.groups);
+  const active = useBrowser((st) => st.active);
+  const group = groups.find((g) => g.id === active) ?? groups[0];
+  // The tab asked for; once it is closed, the one its group shows now. Only this one is loaded.
+  const shown = findTab(groups, tabId) ?? findTab(groups, group?.current);
+  const shownId = shown?.tab.id ?? null;
+  useEffect(() => {
+    if (shownId) useBrowser.getState().showTab(shownId);
+  }, [shownId]);
+  return (
+    <View style={s.root}>
+      {shown ? (
+        <TabPage
+          key={shown.tab.id}
+          tab={shown.tab}
+          from={params.from ?? 'Back'}
+          // Quotes from this page go to the note it was opened from (only the tab opened from there).
+          target={shown.tab.id === params.tab ? target : null}
+          hl={shown.tab.id === params.tab ? (params.hl ?? null) : null}
+          count={group?.tabs.length ?? 0}
+          onTabs={() => setSwitcher(true)}
+        />
+      ) : null}
+      <TabSwitcher
+        visible={switcher}
+        currentId={shownId}
+        onPick={(id) => {
+          setTabId(id);
+          setSwitcher(false);
+        }}
+        onClose={() => {
+          setSwitcher(false);
+          if (!shown) router.back();
+        }}
+      />
+    </View>
+  );
+}
+
+/** One tab's page: the page itself, and its bar (close, title, bookmark, tabs, more). */
+function TabPage({
+  tab,
+  from,
+  target,
+  hl,
+  count,
+  onTabs,
+}: {
+  tab: WebTab;
+  from: string;
+  target: { noteId: string; anchor: string | null } | null;
+  hl: string | null;
+  count: number;
+  onTabs: () => void;
+}) {
   const insets = useSafeAreaInsets();
   const showToast = useUi((u) => u.showToast);
   const web = useRef<WebView<object>>(null);
-  const [first] = useState(() => params.url ?? 'about:blank');
-  const [nav, setNav] = useState({ url: params.url ?? '', title: '', canGoBack: false });
+  const [first] = useState(() => tab.url || 'about:blank');
+  const [nav, setNav] = useState({ url: tab.url, title: tab.title, canGoBack: false });
   const bookmarks = useBrowser((st) => st.bookmarks);
   const [save, setSave] = useState(false);
   const [progress, setProgress] = useState(0);
   const [menu, setMenu] = useState(false);
   const [listOpen, setListOpen] = useState(false);
-  const [target] = useState(() => (params.note ? { noteId: params.note, anchor: params.anchor ?? null } : null));
   const { page: told, live, marks, missing, onMessage, send, addQuote, sheets } = useWebPage({
     web,
     target,
-    hl: params.hl ?? null,
-    url: params.url ?? '',
+    hl,
+    url: tab.url,
   });
   // What the page says about itself (pages that change without loading too), else the navigation's.
   const page = { url: told.url || nav.url, title: told.title || nav.title };
@@ -78,6 +139,8 @@ export default function Browse() {
 
   const onNav = (n: WebViewNavigation) => {
     setNav((p) => ({ ...p, canGoBack: n.canGoBack, url: n.url || p.url, title: n.title && !/^https?:/.test(n.title) ? n.title : p.title }));
+    // The tab remembers the page it is on (for the list of tabs, and to open it again).
+    if (/^https?:\/\//i.test(n.url)) useBrowser.getState().setTabPage(tab.id, n.url, n.title && !/^https?:/.test(n.title) ? n.title : nav.title);
     // A page that finished loading, with its own title: the Browser tab's Recent.
     if (!n.loading && /^https?:\/\//i.test(n.url) && n.title && !/^https?:/.test(n.title)) useBrowser.getState().visit(n.url, n.title);
   };
@@ -124,7 +187,7 @@ export default function Browse() {
           style={s.iconBtn}
           hitSlop={6}
           accessibilityRole="button"
-          accessibilityLabel={`Close, back to ${params.from || 'the note'}`}>
+          accessibilityLabel={`Close, back to ${from || 'the note'}`}>
           <Icon name="close" size={26} c={color.ink} />
         </Pressable>
         <View style={s.titleBox}>
@@ -146,6 +209,9 @@ export default function Browse() {
           accessibilityRole="button"
           accessibilityLabel={marked ? 'Bookmarked: move it, or save the link to a note' : 'Bookmark this page or save it to a note'}>
           <Icon name={marked ? 'star' : 'star-outline'} size={24} c={marked ? color.yellowDeep : color.ink} />
+        </Pressable>
+        <Pressable onPress={onTabs} style={s.iconBtn} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${count} tabs: show them all`}>
+          <TabsCount count={count} />
         </Pressable>
         <Pressable onPress={() => setMenu(true)} style={s.iconBtn} hitSlop={6} accessibilityRole="button" accessibilityLabel="More">
           <Icon name="dots-horizontal" size={24} c={color.ink} />

@@ -1,5 +1,8 @@
 import { router } from 'expo-router';
 
+import { MAX_TABS, useBrowser } from '../../browser/store';
+import { useUi } from '../../lib/store';
+
 /**
  * Opens a web page in Celestial's browser. `noteId` and `anchor`: the note it was opened from and
  * where in it its quotes go (`lb:<address>` under a link box, `link:<address>` under the line with
@@ -7,10 +10,16 @@ import { router } from 'expo-router';
  */
 export function openBrowser(o: { url: string; from?: string; noteId?: string; anchor?: string | null; hl?: string }) {
   if (!/^https?:\/\//i.test(o.url)) return;
+  // Each page opens in a new tab of the group in use (Safari's way); a full group says so.
+  const tab = useBrowser.getState().openTab(o.url);
+  if (!tab) {
+    useUi.getState().showToast(`This tab group has ${MAX_TABS} tabs. Close some, or start a new group.`, undefined, 'tab');
+    return;
+  }
   router.push({
     pathname: '/browse',
     params: {
-      url: o.url,
+      tab,
       from: o.from ?? 'Back',
       ...(o.noteId ? { note: o.noteId } : {}),
       ...(o.anchor ? { anchor: o.anchor } : {}),

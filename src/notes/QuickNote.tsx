@@ -75,6 +75,18 @@ export function QuickPill({ bottom: base, folderId, from }: { bottom: number; fo
       <T v="sub" c={preview ? color.ink : color.ink2} numberOfLines={1} style={s.flex}>
         {preview || 'Write a quick note…'}
       </T>
+      <Pressable
+        onPress={() => {
+          tick();
+          show(folderId, from, { record: true });
+        }}
+        hitSlop={10}
+        style={({ pressed }) => [s.pillMic, pressed && s.pillPressed]}
+        accessibilityRole="button"
+        accessibilityLabel="Record a voice note"
+        accessibilityHint="Opens the quick note and records; it is saved when you press Send">
+        <Icon name="microphone-outline" size={21} c={color.ink} />
+      </Pressable>
     </Pressable>
   );
 }
@@ -238,9 +250,18 @@ function QuickCard() {
   });
   useEffect(() => listenToNote(editor, (m) => onMessageRef.current(m)), [editor]);
 
+  // Opened with the pill's mic: recording starts at once (no keyboard first); the voice note then
+  // waits in the card with everything else until Send.
+  const recordSoon = useQuick((s) => s.recordSoon);
+  useEffect(() => {
+    if (!open || !state.isReady || !recordSoon) return;
+    useQuick.setState({ recordSoon: false });
+    att.start('record');
+  }, [open, state.isReady, recordSoon, att]);
+
   // Opening puts the caret in: the title of a new note, or the end of a draft. The keyboard follows.
   useEffect(() => {
-    if (!open || !state.isReady) return;
+    if (!open || !state.isReady || useQuick.getState().recordSoon) return;
     const c = live.current.content;
     const id = setTimeout(() => editor.focus(c && !isEmptyDraft(c) ? 'end' : 'start'), 60);
     return () => clearTimeout(id);
@@ -549,6 +570,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 18,
   },
   pillPressed: { backgroundColor: color.fillStrong },
+  pillMic: { width: 40, height: 40, marginRight: -8, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   dim: { backgroundColor: 'rgba(29,27,58,0.28)' },
   card: {
     position: 'absolute',

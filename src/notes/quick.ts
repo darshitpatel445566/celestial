@@ -78,7 +78,10 @@ type Quick = {
   /** A new card (after Send, or when Undo brings a draft back) */
   session: number;
   warmUp: () => void;
-  show: (folder: string, from: string) => void;
+  /** record: opened with the pill's mic — recording starts at once (no keyboard) */
+  show: (folder: string, from: string, o?: { record?: boolean }) => void;
+  /** The card starts recording as soon as it is ready (then clears this) */
+  recordSoon: boolean;
   hide: () => void;
   setPreview: (preview: string, space: QuickSpace) => void;
   reset: () => void;
@@ -97,7 +100,8 @@ export const useQuick = create<Quick>()((set) => ({
   session: 0,
   warmUp: () =>
     set((s) => (s.warm ? s : { warm: true, previews: { notes: draftPreview(readDraft('notes')), tasks: draftPreview(readDraft('tasks')) } })),
-  show: (folder, from) => {
+  recordSoon: false,
+  show: (folder, from, o) => {
     if (soonTimer) clearTimeout(soonTimer);
     // If the keyboard hasn't come up by then, the card settles at the bottom.
     soonTimer = setTimeout(() => set({ keyboardSoon: false }), 900);
@@ -107,11 +111,12 @@ export const useQuick = create<Quick>()((set) => ({
       open: true,
       folder,
       from,
-      keyboardSoon: true,
+      keyboardSoon: !o?.record,
+      recordSoon: !!o?.record,
       ...(spaceOf(folder) !== s.space ? { space: spaceOf(folder), session: s.session + 1 } : {}),
     }));
   },
-  hide: () => set({ open: false, keyboardSoon: false }),
+  hide: () => set({ open: false, keyboardSoon: false, recordSoon: false }),
   setPreview: (preview, space) => set((s) => ({ previews: { ...s.previews, [space]: preview } })),
   reset: () => set((s) => ({ session: s.session + 1 })),
 }));

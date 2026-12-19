@@ -161,7 +161,8 @@ export default function RingScreen() {
   const tasks = item ? tasksOf(item, occurrence) : [];
   const notes = item ? item.lines.filter((l) => l.type === 'text' && l.text.trim()) : [];
   const hasMission = !isPre && !!item && item.mission.type !== 'none';
-  const canMarkDone = !!item && !!occurrence && tracksDone(item);
+  // Reminders, alarms that ring until done, and any pre-alarm (done early: the rest of its rings don't come).
+  const canMarkDone = !!item && !!occurrence && (tracksDone(item) || trigger?.style === 'pre');
 
   const refresh = useCallback((st: RingState | null) => {
     setState(st);
