@@ -13,6 +13,7 @@ export type NotePlusChoice =
   | 'alarm'
   | 'link'
   | 'noteLink'
+  | 'task'
   | 'template'
   | 'camera'
   | 'photo'
@@ -41,6 +42,7 @@ const GROUPS: Row[][] = [
   [
     { key: 'reminder', label: 'Reminder', icon: 'bell-plus-outline', kind: 'time', say: 'About this note, linked to it' },
     { key: 'alarm', label: 'Alarm', icon: 'alarm-plus', kind: 'time', say: 'About this note, always rings' },
+    { key: 'task', label: 'Task', icon: 'checkbox-marked-outline', kind: 'time', say: 'This paragraph, this whole note, or one of your tasks' },
   ],
   [
     { key: 'record', label: 'Voice note', icon: 'microphone-outline', kind: 'note', say: 'Keeps recording with the screen off' },

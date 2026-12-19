@@ -12,6 +12,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import type { CelMessage } from '../../src/notes/editor/protocol';
 import { edgeScroller } from './edgeScroll';
 import { addHighlight, openHighlightMenu } from './highlight';
+import { taskFrom } from './taskMark';
 import { place } from './menuPlace';
 import { markLookup } from './quotes';
 import { startReading } from './read';
@@ -237,6 +238,10 @@ const ITEMS: Record<string, MenuItem> = {
   },
   paste: { label: 'Paste', icon: ICON(CLIPBOARD) },
   pastePlain: { label: 'Paste without formatting', icon: ICON(`${CLIPBOARD}<path d="M9.5 10.5h5M12 10.5V17"/>`) },
+  task: {
+    label: 'Add to Tasks',
+    icon: ICON('<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>'),
+  },
   highlight: {
     label: 'Highlight',
     icon: ICON('<path d="M15 4l5 5-8.5 8.5H7v-4.5z"/><path d="M13.5 5.5l5 5"/><path d="M4 20h9"/>'),
@@ -267,7 +272,7 @@ const FORMAT_KEYS = ['bold', 'italic', 'underline', 'strike', 'quote'] as const;
 
 /** The menu for selected words, row by row; '|' is a divider. */
 const SELECTION_ROWS = [
-  ['highlight', '|', 'cut', 'copy', 'paste', 'pastePlain', 'selectAll'],
+  ['highlight', 'task', '|', 'cut', 'copy', 'paste', 'pastePlain', 'selectAll'],
   ['bold', 'italic', 'underline', 'strike', 'quote', '|', 'search', 'read', 'ask'],
 ];
 
@@ -300,7 +305,7 @@ function buildMenu(rows: string[][], label: string, onPress: (key: string) => vo
       b.className = item.text ? 'sel-btn text' : 'sel-btn';
       b.setAttribute('aria-label', item.label);
       // The quick card is for jotting: Read aloud and Highlight live in the note's own page.
-      if (key === 'read' || key === 'highlight') b.dataset.notInQuick = '';
+      if (key === 'read' || key === 'highlight' || key === 'task') b.dataset.notInQuick = '';
       if (item.text) b.textContent = item.text;
       else b.innerHTML = item.icon ?? '';
       // A finger that slid away (scrolling) doesn't press the button.
@@ -428,6 +433,13 @@ export function selectionMenuPlugin(editor: () => Editor, post: (m: CelMessage) 
               post({ type: 'cel-haptic' });
               setTimeout(() => openHighlightMenu(id), 30);
             }
+            return;
+          }
+          case 'task': {
+            // The selected words as a task: the app opens the task box with them.
+            const t = taskFrom(ed);
+            hideAll();
+            if (t.text) post({ type: 'cel-task-from', payload: { ...t, direct: true } });
             return;
           }
           case 'search': {

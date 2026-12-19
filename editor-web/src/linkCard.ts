@@ -12,7 +12,7 @@ import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 
-import type { CardItem, CardNote, CelMessage, LinkCardAttrs } from '../../src/notes/editor/protocol';
+import type { CardItem, CardNote, CardTask, CelMessage, LinkCardAttrs } from '../../src/notes/editor/protocol';
 import { everFocused } from './attachments';
 
 const SVG = (path: string, size = 20) =>
@@ -30,31 +30,45 @@ const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 let postOut: (m: CelMessage) => void = () => {};
 const notes = new Map<string, CardNote>();
 const items = new Map<string, CardItem>();
+const tasks = new Map<string, CardTask>();
 const asked = new Set<string>();
 const shown = new Set<{ render: () => void }>();
+/** Others drawing from the same news (a paragraph's Task mark) */
+const listeners = new Set<() => void>();
+export const onCardData = (fn: () => void) => {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+};
+/** A task as the app last said it is (undefined: not asked yet — asks now) */
+export function taskInfo(id: string): CardTask | undefined {
+  const t = tasks.get(id);
+  if (!t) ask('task', id);
+  return t;
+}
 /** Where each card's block starts (for its ⋯), by its element */
 const posOf = new WeakMap<HTMLElement, () => number | undefined>();
 let askTimer: ReturnType<typeof setTimeout> | null = null;
-const wanted = { notes: new Set<string>(), items: new Set<string>() };
+const wanted = { notes: new Set<string>(), items: new Set<string>(), tasks: new Set<string>() };
 
-/** One ask for every card drawn in this moment that has nothing to show yet. */
+/** One ask for every card (and Task mark) drawn in this moment that has nothing to show yet. */
 function ask(kind: LinkCardAttrs['kind'], ref: string) {
-  const key = `${kind === 'note' ? 'n' : 'i'}:${ref}`;
+  const key = `${kind === 'note' ? 'n' : kind === 'task' ? 't' : 'i'}:${ref}`;
   if (asked.has(key)) return;
   asked.add(key);
-  (kind === 'note' ? wanted.notes : wanted.items).add(ref);
+  (kind === 'note' ? wanted.notes : kind === 'task' ? wanted.tasks : wanted.items).add(ref);
   if (askTimer) return;
   askTimer = setTimeout(() => {
     askTimer = null;
-    const payload = { notes: [...wanted.notes], items: [...wanted.items] };
+    const payload = { notes: [...wanted.notes], items: [...wanted.items], tasks: [...wanted.tasks] };
     wanted.notes.clear();
     wanted.items.clear();
+    wanted.tasks.clear();
     postOut({ type: 'cel-card-need', payload });
   }, 0);
 }
 
 /** The app's answer (or fresh news when the note comes back into view): the cards redraw. */
-export function setCardData(n: CardNote[], i: CardItem[]) {
+export function setCardData(n: CardNote[], i: CardItem[], t: CardTask[] = []) {
   for (const x of n) {
     notes.set(x.id, x);
     asked.delete(`n:${x.id}`);
@@ -63,11 +77,20 @@ export function setCardData(n: CardNote[], i: CardItem[]) {
     items.set(x.id, x);
     asked.delete(`i:${x.id}`);
   }
+  for (const x of t) {
+    tasks.set(x.id, x);
+    asked.delete(`t:${x.id}`);
+  }
   for (const c of shown) c.render();
+  for (const fn of listeners) fn();
 }
 
 /** The name a card goes by now: the note's or the alarm's name, else the one saved with it. */
 export function cardName(a: LinkCardAttrs): string {
+  if (a.kind === 'task') {
+    const t = tasks.get(a.ref);
+    return t && t.state === 'ok' ? t.text || 'Task' : a.label || 'Task';
+  }
   if (a.kind === 'note') {
     const n = notes.get(a.ref);
     return n && n.state !== 'gone' ? n.title || 'Untitled note' : a.label || 'Note';
@@ -104,6 +127,21 @@ function draw(dom: HTMLElement, a: LinkCardAttrs) {
     dom.innerHTML = `<div class="lc-head"><span class="lc-icon">${NOTE_ICON}</span><b>${esc(cardName(a))}</b>${more}</div>${body}`;
     return;
   }
+  if (a.kind === 'task') {
+    // A task: its box to tick, its words, its day (and time).
+    const t = tasks.get(a.ref);
+    if (!t) ask('task', a.ref);
+    const gone = t?.state === 'gone';
+    const done = !!t?.done;
+    dom.className = `lc lc-taskcard${gone ? ' lc-off' : ''}${done ? ' lc-tdone' : ''}`;
+    dom.style.background = '';
+    dom.style.borderColor = '';
+    const sub = gone ? 'Deleted task' : done ? 'Done' : (t?.when ?? '');
+    dom.innerHTML =
+      `<div class="lc-head">${gone ? '' : `<span class="lc-check lc-tcheck" role="checkbox" aria-checked="${done}" aria-label="${done ? 'Not done' : 'Done'}"></span>`}` +
+      `<span class="lc-text"><span class="lc-tw">${esc(cardName(a))}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${more}</div>`;
+    return;
+  }
   const it = items.get(a.ref);
   if (!it) ask(a.kind, a.ref);
   const kind = it && it.state !== 'gone' ? it.kind : a.kind;
@@ -138,13 +176,14 @@ export function linkCardNode(post: (m: CelMessage) => void) {
           default: 'note',
           parseHTML: (el: HTMLElement) => {
             const k = el.getAttribute('data-link-card');
-            return k === 'alarm' || k === 'reminder' ? k : 'note';
+            return k === 'alarm' || k === 'reminder' || k === 'task' ? k : 'note';
           },
           renderHTML: () => ({}),
         },
         ref: {
           default: '',
-          parseHTML: (el: HTMLElement) => el.getAttribute('data-note-link') ?? el.getAttribute('data-item-link') ?? '',
+          parseHTML: (el: HTMLElement) =>
+            el.getAttribute('data-note-link') ?? el.getAttribute('data-item-link') ?? el.getAttribute('data-task-link') ?? '',
           renderHTML: () => ({}),
         },
         label: {
@@ -159,7 +198,7 @@ export function linkCardNode(post: (m: CelMessage) => void) {
     },
     renderHTML({ node }) {
       const a = attrsOf(node);
-      const ref = a.kind === 'note' ? { 'data-note-link': a.ref } : { 'data-item-link': a.ref };
+      const ref = a.kind === 'note' ? { 'data-note-link': a.ref } : a.kind === 'task' ? { 'data-task-link': a.ref } : { 'data-item-link': a.ref };
       return ['div', mergeAttributes({ 'data-link-card': a.kind }, ref, { 'data-label': a.label })];
     },
     addNodeView() {
@@ -204,6 +243,15 @@ export function linkCardTapPlugin() {
         const ref = card?.dataset.ref;
         const kind = card?.dataset.kind as LinkCardAttrs['kind'] | undefined;
         if (!card || !ref || !kind) return false;
+        const box = target?.closest('.lc-tcheck') as HTMLElement | null;
+        if (box && kind === 'task') {
+          // Ticked (or unticked) at once; the app's news then confirms it.
+          const done = !card.classList.contains('lc-tdone');
+          card.classList.toggle('lc-tdone', done);
+          box.setAttribute('aria-checked', String(done));
+          postOut({ type: 'cel-task-tick', payload: { id: ref, done } });
+          return true;
+        }
         const check = target?.closest('.lc-task') as HTMLElement | null;
         if (check && kind === 'note') {
           if (check.classList.contains('lc-done')) return true;

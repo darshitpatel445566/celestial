@@ -1238,3 +1238,55 @@ html.quick [data-not-in-quick] {
 .ProseMirror .lc-off .lc-text b {
   color: #6b6a80;
 }
+
+/* A paragraph made a task: a small mark at its end (✓ Done when done). */
+.ProseMirror .tk {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  padding: 1px 8px 1px 6px;
+  border-radius: 10px;
+  background: #e8f0ff;
+  color: #2f6fe8;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  vertical-align: 1px;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  position: relative;
+}
+.ProseMirror .tk::after {
+  content: '';
+  position: absolute;
+  inset: -9px -4px;
+}
+.ProseMirror .tk.tk-done {
+  background: #e3f4e8;
+  color: #1f8a46;
+}
+/* A task as a card: its box, words and day. */
+.ProseMirror .lc-taskcard .lc-head {
+  align-items: flex-start;
+}
+.ProseMirror .lc-taskcard .lc-tcheck {
+  margin-top: 3px;
+}
+.ProseMirror .lc-tw {
+  font-size: 16px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.ProseMirror .lc-tdone .lc-tw {
+  color: #6b6982;
+  text-decoration: line-through;
+}
+.ProseMirror .lc-tdone .lc-tcheck {
+  border: 0;
+  background: #ffc93d
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231D1B3A' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E")
+    center / 13px no-repeat;
+}

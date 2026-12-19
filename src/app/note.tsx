@@ -9,9 +9,11 @@ import { logProblem } from '../lib/problems';
 import { useStore, useUi } from '../lib/store';
 import type { QuickTask } from '../lib/types';
 import { CardMenu, type CardAt } from '../notes/CardMenu';
-import { itemCards, linkedToNote } from '../notes/cards';
+import { itemCards, linkedToNote, taskCards } from '../notes/cards';
 import { noteTasks, TASK_START } from '../notes/noteTasks';
 import { TaskComposer } from '../tasks/TaskBar';
+import { TaskFromSheet, type TaskFrom } from '../tasks/TaskFromSheet';
+import { tickTask } from '../tasks/tick';
 import { BAR_H, DeletedBar, EditorBar, FormatPanel, ReadButtons } from '../notes/EditorBar';
 import { celBridge, listenToNote, NOTE_DOC, type NoteEditor, type NoteEditorState } from '../notes/editor/bridge';
 import { editorHtml } from '../notes/editor/editorHtml';
@@ -31,7 +33,7 @@ import { FolderSheet, NewFolderSheet, rememberFolder } from '../notes/FolderShee
 import { lastKeyboardHeight, useKeyboardOverlap } from '../notes/keyboard';
 import { HighlightNoteSheet } from '../notes/HighlightNoteSheet';
 import { LinkNoteSheet } from '../notes/LinkNoteSheet';
-import { cardRefs, linkedNoteIds } from '../notes/links';
+import { cardRefs, linkedNoteIds, noteName } from '../notes/links';
 import { LinkSheet } from '../notes/LinkSheet';
 import { displayTitle, folderPath, headerDate, uuid } from '../notes/model';
 import { dropUnused, eraseFilesOf } from '../notes/files';
@@ -102,6 +104,8 @@ type Params = {
   section?: string;
   // tasks=1: opened from the Tasks page, so it shows its first checklist.
   tasks?: string;
+  // task=<id>: opened from a task made from one of its paragraphs (or shown here as a card): shows it.
+  task?: string;
   link?: string;
 };
 
@@ -165,6 +169,7 @@ export default function NoteScreen() {
       spotSection={params.section}
       spotLink={params.link}
       spotTasks={params.tasks === '1'}
+      spotTask={params.task}
     />
   );
 }
@@ -197,6 +202,7 @@ function NoteEditing({
   spotSection,
   spotLink,
   spotTasks,
+  spotTask,
 }: {
   id: string;
   isNew: boolean;
@@ -219,6 +225,8 @@ function NoteEditing({
   spotLink?: string;
   /** Opened from the Tasks page: show the first checklist */
   spotTasks?: boolean;
+  /** Opened from a task made from one of its paragraphs: show that paragraph */
+  spotTask?: string;
 }) {
   const readOnly = deletedAt !== null;
   const insets = useSafeAreaInsets();
@@ -236,6 +244,11 @@ function NoteEditing({
   // A card's ⋯; a task linked to this note (its chip beside the folder), opened in its box.
   const [cardMenu, setCardMenu] = useState<CardAt | null>(null);
   const [taskOpen, setTaskOpen] = useState<QuickTask | null>(null);
+  // + → Task: what the cursor is on (its words, its paragraph's place) and the note's name; then a new
+  // task from it (the paragraph gets its Task mark once the task is added), or one of the tasks as a card.
+  const [taskFrom, setTaskFrom] = useState<{ words: string; pos: number; name: string } | null>(null);
+  const [taskNew, setTaskNew] = useState<{ text: string; pos: number } | null>(null);
+  const [pickingTask, setPickingTask] = useState(false);
   const [hlNote, setHlNote] = useState<HighlightNote | null>(null);
   // Templates: the list to start from (From template), and the one to put a part in from (+).
   const [pickingTemplate, setPickingTemplate] = useState(pickTemplate);
@@ -427,8 +440,35 @@ function NoteEditing({
         else router.push({ pathname: '/edit', params: { id: m.payload, fromNote: '1' } });
         return;
       }
+      case 'cel-task-from': {
+        const { text, pos, direct } = m.payload;
+        done();
+        // From the text menu: the task box opens with the selected words. From + → Task: the choices.
+        if (direct) setTaskNew({ text, pos });
+        else {
+          const c = latest.current;
+          setTaskFrom({ words: text, pos, name: noteName({ title: c?.title ?? initial.title ?? '', text: c?.text ?? '' }) });
+        }
+        return;
+      }
+      case 'cel-task-mark': {
+        done();
+        const task = useStore.getState().tasks.find((t) => t.id === m.payload.id);
+        setCardMenu({ kind: 'task', ref: m.payload.id, label: task?.text || 'Task', pos: m.payload.pos, mark: true, done: !!task?.done });
+        return;
+      }
+      case 'cel-task-tick':
+        tickTask(m.payload.id, m.payload.done);
+        return;
       case 'cel-card-open': {
         const { kind, ref } = m.payload;
+        if (kind === 'task') {
+          done();
+          const task = useStore.getState().tasks.find((t) => t.id === ref);
+          if (task) setTaskOpen(task);
+          else showToast('That task was deleted.', undefined, 'delete-outline');
+          return;
+        }
         if (kind === 'note') {
           void flush().then(() => openNoteLink(ref, {}, here()));
           return;
@@ -446,7 +486,7 @@ function NoteEditing({
         return;
       case 'cel-card-more':
         done();
-        setCardMenu(m.payload);
+        setCardMenu({ ...m.payload, done: m.payload.kind === 'task' && !!useStore.getState().tasks.find((t) => t.id === m.payload.ref)?.done });
         return;
       case 'cel-search':
         // The keyboard makes way for the sheet. Add to note in it puts the words under the line they
@@ -528,7 +568,10 @@ function NoteEditing({
         const [items, info, notes] = await Promise.all([backlinksOf(db, id), noteLinkInfo(db, ids), noteCards(db, cards.notes)]);
         editor.cel({ cmd: 'backlinks', items });
         if (info.length) editor.cel({ cmd: 'nlData', items: info });
-        if (notes.length || cards.items.length) editor.cel({ cmd: 'cardData', notes, items: itemCards(cards.items, useStore.getState().items) });
+        if (notes.length || cards.items.length || cards.tasks.length) {
+          const st = useStore.getState();
+          editor.cel({ cmd: 'cardData', notes, items: itemCards(cards.items, st.items), tasks: taskCards(cards.tasks, st.tasks, st.items) });
+        }
       })
       .catch((e) => logProblem('Reading the links to a note', e));
   };
@@ -576,10 +619,22 @@ function NoteEditing({
   // Opened from a link: once the page is ready it shows that part (or that link), unfolded and flashed.
   const spotShown = useRef(false);
   useEffect(() => {
-    if (!state.isReady || spotShown.current || (!spotSection && !spotLink && !spotTasks)) return;
+    if (!state.isReady || spotShown.current || (!spotSection && !spotLink && !spotTasks && !spotTask)) return;
     spotShown.current = true;
-    setTimeout(() => editor.cel({ cmd: 'goTo', section: spotSection ?? null, link: spotLink ?? null, tasks: !!spotTasks }), 150);
-  }, [state.isReady, spotSection, spotLink, spotTasks, editor]);
+    setTimeout(
+      () => editor.cel({ cmd: 'goTo', section: spotSection ?? null, link: spotLink ?? null, tasks: !!spotTasks, task: spotTask ?? null }),
+      150
+    );
+  }, [state.isReady, spotSection, spotLink, spotTasks, spotTask, editor]);
+
+  // Tasks or alarms changed (ticked, renamed, deleted) while this note is open: its cards and Task marks follow.
+  useEffect(() => {
+    if (!state.isReady || readOnly) return;
+    const refs = cardRefs(latest.current?.html ?? initial.html);
+    if (!refs.tasks.length && !refs.items.length) return;
+    const st = useStore.getState();
+    editor.cel({ cmd: 'cardData', notes: [], items: itemCards(refs.items, st.items), tasks: taskCards(refs.tasks, st.tasks, st.items) });
+  }, [allTasks, allItems, state.isReady, readOnly, editor, initial.html]);
 
   // "Show in Tasks" above its checklists: shown on the page once it is ready, and kept up to date.
   const [inTasks, setInTasksOn] = useState(!!initial.inTasks);
@@ -860,6 +915,12 @@ function NoteEditing({
   const pickPlus = (choice: NotePlusChoice) => {
     if (choice === 'link') {
       setLinking(true);
+      return;
+    }
+    if (choice === 'task') {
+      // The page says what the cursor is on; the choices open with it.
+      done();
+      editor.cel({ cmd: 'taskFrom' });
       return;
     }
     if (choice === 'noteLink') {
@@ -1156,6 +1217,16 @@ function NoteEditing({
         card={cardMenu}
         onClose={() => setCardMenu(null)}
         onAct={(act, c) => {
+          if (c.kind === 'task') {
+            const task = useStore.getState().tasks.find((t) => t.id === c.ref);
+            if (act === 'done') tickTask(c.ref, !c.done);
+            else if (act === 'open') {
+              if (task) setTaskOpen(task);
+              else showToast('That task was deleted.', undefined, 'delete-outline');
+            } else if (c.mark) editor.cel({ cmd: 'unmarkTask', id: c.ref });
+            else editor.cel({ cmd: 'cardRemove', ref: c.ref, pos: c.pos });
+            return;
+          }
           if (act === 'open') {
             if (c.kind === 'note') void flush().then(() => openNoteLink(c.ref, {}, here()));
             else if (useStore.getState().items.some((i) => i.id === c.ref)) router.push({ pathname: '/edit', params: { id: c.ref, fromNote: '1' } });
@@ -1164,7 +1235,47 @@ function NoteEditing({
           else editor.cel({ cmd: 'cardRemove', ref: c.ref, pos: c.pos });
         }}
       />
-      <TaskComposer visible={!!taskOpen} editing={taskOpen} onClose={() => setTaskOpen(null)} />
+      <TaskComposer
+        visible={!!taskOpen || !!taskNew}
+        editing={taskOpen}
+        initial={taskNew ? { text: taskNew.text, noteId: id } : null}
+        onAdded={(tid) => {
+          // A paragraph's task: the paragraph gets its Task mark.
+          if (taskNew && taskNew.pos >= 0) editor.cel({ cmd: 'markTask', id: tid, pos: taskNew.pos });
+        }}
+        onClose={() => {
+          setTaskOpen(null);
+          setTaskNew(null);
+        }}
+      />
+      <TaskFromSheet
+        visible={!!taskFrom}
+        words={taskFrom?.words ?? ''}
+        noteName={taskFrom?.name ?? ''}
+        onClose={() => setTaskFrom(null)}
+        onChoose={(what: TaskFrom) => {
+          const from = taskFrom;
+          if (!from) return;
+          if (what === 'paragraph') setTaskNew({ text: from.words, pos: from.pos });
+          else if (what === 'note') setTaskNew({ text: from.name, pos: -1 });
+          else setPickingTask(true);
+        }}
+      />
+      <LinkNoteSheet
+        visible={pickingTask}
+        noteId={id}
+        tabs={['task']}
+        title="A task from Tasks"
+        onPick={() => setPickingTask(false)}
+        onTask={(t) => {
+          setPickingTask(false);
+          editor.cel({ cmd: 'linkCard', card: { kind: 'task', ref: t.id, label: t.text } });
+          // A task with no note yet: this one (its row on the Tasks page shows this note).
+          if (!t.noteId) useStore.getState().updateQuickTask(t.id, { noteId: id });
+          editor.focus(null);
+        }}
+        onClose={() => setPickingTask(false)}
+      />
       <LinkSheet
         visible={linking}
         withText={!state.celHasSelection}

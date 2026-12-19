@@ -9,7 +9,7 @@ import { openAskAi } from '../../ui/AskAi';
 import { readAloud } from '../../ui/ReadAloud';
 import { openWebSearch } from '../../ui/WebSearch';
 import { openLinkBoxSheet } from '../LinkBoxSheet';
-import { itemCards } from '../cards';
+import { itemCards, taskCards } from '../cards';
 import { noteCards, noteLinkInfo } from '../sql';
 import { notesDb } from '../store';
 import { boxPreview, previewFor } from '../linkPreview';
@@ -70,10 +70,13 @@ export function handleSharedMessage(m: CelMessage, editor: CelInstance, from?: {
     }
     case 'cel-card-need': {
       // Cards: what their notes (name, colour, open tasks) and alarms (time, when) are now.
-      const { notes, items } = m.payload;
+      const { notes, items, tasks } = m.payload;
       void notesDb()
         .then((db) => noteCards(db, notes))
-        .then((n) => editor.cel({ cmd: 'cardData', notes: n, items: itemCards(items, useStore.getState().items) }))
+        .then((n) => {
+          const st = useStore.getState();
+          editor.cel({ cmd: 'cardData', notes: n, items: itemCards(items, st.items), tasks: taskCards(tasks, st.tasks, st.items) });
+        })
         .catch((e) => logProblem('Reading what cards show', e));
       return true;
     }

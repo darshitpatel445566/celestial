@@ -89,6 +89,12 @@ export function TasksPage() {
   const linkedIds = useMemo(() => [...new Set(quick.flatMap((t) => (t.noteId && !t.done ? [t.noteId] : [])))], [quick]);
   const linkedInfo = useNotesQuery(`task-notes:${linkedIds.join(',')}`, (db) => noteLinkInfo(db, linkedIds)).data;
   const noteOf = useMemo(() => new Map((linkedInfo ?? []).map((n) => [n.id, n])), [linkedInfo]);
+  // Alarms and reminders linked to a task from their editor: shown under the task.
+  const alarmsOf = useMemo(() => {
+    const m = new Map<string, Item[]>();
+    for (const i of items) for (const tid of i.taskIds ?? []) m.set(tid, [...(m.get(tid) ?? []), i]);
+    return m;
+  }, [items]);
   const toggleTask = useStore((st) => st.toggleTask);
   const showToast = useUi((st) => st.showToast);
   const [now, setNow] = useState(() => Date.now());
@@ -193,14 +199,18 @@ export function TasksPage() {
   const when = (day: string | null, minutes: number) =>
     !day || day === today || day === addDays(today, 1) ? fmtTime(minutes) : `${fmtDate(day)} · ${fmtTime(minutes)}`;
 
-  /** The note a task links to: its name, tap to open it. */
-  const taskNote = (noteId: string) => {
+  /** The note a task links to: its name, tap to open it (at the task's paragraph, if made from one). */
+  const taskNote = (noteId: string, taskId: string) => {
     const n = noteOf.get(noteId);
     const gone = n?.state === 'gone';
     const name = !n ? 'Note' : gone ? 'Deleted note' : n.title || 'Untitled note';
     return (
       <Pressable
-        onPress={gone ? undefined : () => router.push({ pathname: '/note', params: { id: noteId, from: 'Tasks', ...(n?.state === 'deleted' ? { deleted: '1' } : {}) } })}
+        onPress={
+          gone
+            ? undefined
+            : () => router.push({ pathname: '/note', params: { id: noteId, from: 'Tasks', task: taskId, ...(n?.state === 'deleted' ? { deleted: '1' } : {}) } })
+        }
         hitSlop={6}
         style={({ pressed }) => [s.taskNote, pressed && s.pressed]}
         accessibilityRole="button"
@@ -227,7 +237,22 @@ export function TasksPage() {
             {fmtDate(day)}
           </T>
         ) : null}
-        {t.noteId ? taskNote(t.noteId) : null}
+        {t.noteId ? taskNote(t.noteId, t.id) : null}
+        {(alarmsOf.get(t.id) ?? []).map((i) => (
+          <Pressable
+            key={i.id}
+            onPress={() => router.push({ pathname: '/edit', params: { id: i.id } })}
+            hitSlop={6}
+            style={({ pressed }) => [s.taskNote, pressed && s.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${titleOf(i)}`}>
+            <Icon name={i.kind === 'alarm' ? 'alarm' : 'bell-outline'} size={14} c={i.kind === 'alarm' ? color.ink2 : color.blue} />
+            <T v="cap" c={color.ink2} numberOfLines={1} style={s.labelText}>
+              {titleOf(i)} · {fmtTime(i.time)}
+              {i.enabled ? '' : ' · Off'}
+            </T>
+          </Pressable>
+        ))}
       </Pressable>
     </View>
   );

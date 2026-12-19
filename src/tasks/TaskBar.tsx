@@ -21,7 +21,21 @@ import { color, SIDE } from '../ui/theme';
  * Writing a single-line task (or changing one): its words, a day (none: no day), and a time, which
  * is an alarm or reminder made in the usual editor, with the task's words as its name.
  */
-export function TaskComposer({ visible, editing, onClose }: { visible: boolean; editing: QuickTask | null; onClose: () => void }) {
+export function TaskComposer({
+  visible,
+  editing,
+  initial,
+  onAdded,
+  onClose,
+}: {
+  visible: boolean;
+  editing: QuickTask | null;
+  /** A new task made from something (a note's paragraph, a whole note): its words and note to start with */
+  initial?: { text: string; noteId: string | null } | null;
+  /** That task, once added (the box then closes) */
+  onAdded?: (id: string) => void;
+  onClose: () => void;
+}) {
   const showToast = useUi((st) => st.showToast);
   const linked = useStore((st) => (editing ? st.items.find((i) => i.taskId === editing.id) : undefined));
   const [text, setText] = useState('');
@@ -38,11 +52,11 @@ export function TaskComposer({ visible, editing, onClose }: { visible: boolean; 
   if (visible !== shown) {
     setShown(visible);
     if (visible) {
-      setText(editing?.text ?? '');
+      setText(editing?.text ?? initial?.text ?? '');
       setDay(editing?.day ?? null);
       setCalendar(false);
       setTimeKind(false);
-      setNoteId(editing?.noteId ?? null);
+      setNoteId(editing ? (editing.noteId ?? null) : (initial?.noteId ?? null));
       setPickingNote(false);
     }
   }
@@ -65,6 +79,7 @@ export function TaskComposer({ visible, editing, onClose }: { visible: boolean; 
       id = editing.id;
     } else {
       id = store.addQuickTask(words, day, noteId);
+      onAdded?.(id);
     }
     setText('');
     if (kind) {
@@ -72,8 +87,8 @@ export function TaskComposer({ visible, editing, onClose }: { visible: boolean; 
       router.push({ pathname: '/edit', params: { kind, task: id, title: words, ...(day ? { date: day } : {}) } });
       return;
     }
-    // Editing: done. Adding: the box stays open for the next one, starting blank.
-    if (editing) onClose();
+    // Editing, or a task made from something: done. Adding: the box stays open for the next one, starting blank.
+    if (editing || initial) onClose();
     else {
       setDay(null);
       setCalendar(false);

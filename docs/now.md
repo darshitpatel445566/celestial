@@ -3,6 +3,22 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 18 Dec 21:45: Update 45 — PLAN (his OK 21:43; building)
+His answers: paragraph stays normal text (small Task mark at its end); ring screen shows linked things
+LATER with the WhatsApp APK round; don't change what exists (checklist "Show in Tasks" pill stays);
+alarm editor: ONE "Link" button → sheet with Notes | Tasks (like the note's Link sheet), one "Linked" part.
+1. Link sheet Alarms/Reminders: active only (schedule.listEntries group != 'off').
+2. Note + menu row "Task" → TaskFromSheet: This paragraph (caret's paragraph or selected words) /
+   This whole note / A task from Tasks (task card). Text menu: "Add to Tasks" (selected words).
+   Paragraph/whole-note → TaskComposer prefilled (initial {text, noteId}, onAdded → markTask pos).
+3. Page: global attr data-task on paragraph/heading (keepOnSplit false) + mark widget at its end
+   (☐ Task / ✓ Done; tap → cel-task-mark → CardMenu task rows: done/not done, open, remove mark);
+   linkCard kind 'task' (data-task-link; box ticks → cel-task-tick). cardData gets tasks (CardTask).
+   Chip row skips tasks anchored in the doc. goTo {task}.
+4. Item.taskIds (alarm editor "Linked": notes + tasks, one Link button, tabs note|task). Tasks page
+   row: linked alarms line + note opens at its paragraph (param task).
+5. src/tasks/tick.ts tickTask(id, done) (+ its time item's day, Undo).
+
 ## 18 Dec ~20:30: Update 44 — linking (round 2, approved plan)
 Cards in a note's text (editor-web/src/linkCard.ts, node `linkCard`, atom block):
 `<div data-link-card="note" data-note-link="ID" data-label>` (Linked from + chip names find it;

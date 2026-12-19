@@ -184,9 +184,11 @@ export function normalizeItem(v: unknown): Item | null {
   if (isStr(v.tasksFor)) item.tasksFor = v.tasksFor;
   if (isStr(v.noteId) && v.noteId) item.noteId = v.noteId;
   if (isStr(v.taskId) && v.taskId) item.taskId = v.taskId;
-  if (Array.isArray(v.noteIds)) {
-    const ids = v.noteIds.filter((k): k is string => isStr(k) && !!k).slice(0, 50);
-    if (ids.length) item.noteIds = [...new Set(ids)];
+  for (const key of ['noteIds', 'taskIds'] as const) {
+    const list = v[key];
+    if (!Array.isArray(list)) continue;
+    const ids = list.filter((k): k is string => isStr(k) && !!k).slice(0, 50);
+    if (ids.length) item[key] = [...new Set(ids)];
   }
   if (Array.isArray(v.skip)) {
     const skip = v.skip.filter((k): k is string => isStr(k) && isYmd(k.slice(0, 10))).slice(-40);

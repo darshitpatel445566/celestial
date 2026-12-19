@@ -40,7 +40,7 @@ export type LinkedItem = {
 
 /** A card in a note's text: another note (live: its open tasks can be ticked there) or an alarm or reminder. */
 export type LinkCardAttrs = {
-  kind: 'note' | 'alarm' | 'reminder';
+  kind: 'note' | 'alarm' | 'reminder' | 'task';
   /** The note's or the alarm's id */
   ref: string;
   /** Its name when the card was made: shown until the app sends what it is now, or once it is gone */
@@ -63,6 +63,16 @@ export type CardNote = {
   preview: string;
   /** 'deleted': in Recently deleted; 'gone': deleted for good */
   state: 'ok' | 'deleted' | 'gone';
+};
+
+/** What a task card, or a paragraph's Task mark, shows now. */
+export type CardTask = {
+  id: string;
+  text: string;
+  done: boolean;
+  /** "Today · 7:00 AM", "Sat 19 Dec", or '' (no day) */
+  when: string;
+  state: 'ok' | 'gone';
 };
 
 /** What an alarm or reminder card shows now. */
@@ -180,7 +190,7 @@ export type CelCommand =
   /** What the link chips show for their notes (answer to `cel-nl-need`, or fresh when the note is back in view). */
   | { cmd: 'nlData'; items: NoteLinkInfo[] }
   /** Show a part (heading link id) or the first link to a note: unfolded, scrolled to, flashed. */
-  | { cmd: 'goTo'; section?: string | null; link?: string | null; tasks?: boolean }
+  | { cmd: 'goTo'; section?: string | null; link?: string | null; tasks?: boolean; task?: string | null }
   /** The "Show in Tasks" taps above checklists: shown or not, and whether the note is on the Tasks page */
   | { cmd: 'tasksFlag'; show: boolean; on: boolean }
   /** The notes that link to this one ("Linked from" at the bottom; none: hidden). */
@@ -188,7 +198,13 @@ export type CelCommand =
   /** A card at the caret (on its own line): a note, or an alarm or reminder */
   | { cmd: 'linkCard'; card: LinkCardAttrs }
   /** What the cards show (answer to `cel-card-need`, or fresh when the note is back in view) */
-  | { cmd: 'cardData'; notes: CardNote[]; items: CardItem[] }
+  | { cmd: 'cardData'; notes: CardNote[]; items: CardItem[]; tasks: CardTask[] }
+  /** Asks for the words to make a task from (answer: `cel-task-from`) */
+  | { cmd: 'taskFrom' }
+  /** A paragraph made a task: its Task mark (pos: where it is) */
+  | { cmd: 'markTask'; id: string; pos: number }
+  /** The Task marks of this task taken off (the task stays) */
+  | { cmd: 'unmarkTask'; id: string }
   /** A note card back to a link in a line; a card taken out (pos: where it is, else the first for ref) */
   | { cmd: 'cardToLink'; ref: string; pos: number }
   | { cmd: 'cardRemove'; ref: string; pos: number };
@@ -287,11 +303,20 @@ export type CelMessage =
   /** A link chip was tapped while reading (or Open in its bar): open that note, at the part. */
   | { type: 'cel-nl-open'; payload: { note: string; section: string | null } }
   /** `goTo` found nothing: the part (heading) or the link is no longer in the note. */
-  | { type: 'cel-goto-missing'; payload: 'section' | 'link' | 'tasks' }
+  | { type: 'cel-goto-missing'; payload: 'section' | 'link' | 'tasks' | 'task' }
   /** "Show in Tasks" (or "In Tasks") above a checklist was tapped. */
   | { type: 'cel-tasks-toggle' }
   /** Cards whose notes or alarms the page doesn't know yet */
-  | { type: 'cel-card-need'; payload: { notes: string[]; items: string[] } }
+  | { type: 'cel-card-need'; payload: { notes: string[]; items: string[]; tasks: string[] } }
+  /**
+   * Words to make a task from: the selected words, else the caret's paragraph (pos: that paragraph,
+   * -1 in the title). direct: from the text menu's "Add to Tasks" (the task box opens at once).
+   */
+  | { type: 'cel-task-from'; payload: { text: string; pos: number; direct: boolean } }
+  /** A paragraph's Task mark was tapped */
+  | { type: 'cel-task-mark'; payload: { id: string; pos: number } }
+  /** A task card's box was ticked (or unticked) */
+  | { type: 'cel-task-tick'; payload: { id: string; done: boolean } }
   /** A card was tapped: open its note, or its alarm or reminder */
   | { type: 'cel-card-open'; payload: { kind: LinkCardAttrs['kind']; ref: string } }
   /** A task on a note card was ticked */
@@ -327,6 +352,9 @@ export const CEL_MESSAGES = [
   'cel-goto-missing',
   'cel-tasks-toggle',
   'cel-card-need',
+  'cel-task-from',
+  'cel-task-mark',
+  'cel-task-tick',
   'cel-card-open',
   'cel-card-tick',
   'cel-card-more',

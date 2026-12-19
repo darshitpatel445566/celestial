@@ -25,6 +25,7 @@ import BridgeExtension from '@tentap/bridges/base';
 import { sendMessage } from '@tentap/webEditorUtils/useTenTap';
 
 import { Indent, indentParagraphs, TABLE_EXTENSIONS, tableControlsPlugin } from './blocks';
+import { markTask, taskFrom, TaskMarkAttr, taskMarkPlugin, tasksHere, unmarkTask } from './taskMark';
 import { FoldHeading, foldPlugin, selectionMenuPlugin, tagPlugin, tagsIn } from './extras';
 import {
   attachmentLine,
@@ -570,9 +571,12 @@ function chipPlugin(initial: string) {
         const title = state.doc.firstChild;
         if (!title || title.type.name !== 'noteTitle') return null;
         const tags = tagsIn(state.doc);
-        const itemsKey = items.map((i) => `${i.id}=${i.label}`).join(',');
+        // A task marked on a paragraph, or shown as a card, is seen there; the rest beside the folder.
+        const here = items.some((i) => i.kind === 'task') ? tasksHere(state.doc) : null;
+        const shown = here ? items.filter((i) => i.kind !== 'task' || !here.has(i.id)) : items;
+        const itemsKey = shown.map((i) => `${i.id}=${i.label}`).join(',');
         return DecorationSet.create(state.doc, [
-          Decoration.widget(title.nodeSize, () => chipDom(label, tags, items), {
+          Decoration.widget(title.nodeSize, () => chipDom(label, tags, shown), {
             side: -1,
             key: `chip:${label}:${tags.join(' ')}:${itemsKey}`,
             ignoreSelection: true,
@@ -743,6 +747,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
         HTMLAttributes: { target: null, rel: 'noopener noreferrer nofollow' },
       }),
       Indent,
+      TaskMarkAttr,
       ...TABLE_EXTENSIONS,
       UndoRedo.configure({ depth: 300, newGroupDelay: 600 }),
       Placeholder.configure({
@@ -782,7 +787,7 @@ export const NoteKit = Extension.create<KitOptions, KitStorage>({
       noteLinkBarPlugin(() => this.editor, post),
       noteLinkNeedPlugin(post),
       goToFlashPlugin(),
-      ...(this.options.mode === 'note' ? [backlinksPlugin(post), tasksPillPlugin(post)] : []),
+      ...(this.options.mode === 'note' ? [backlinksPlugin(post), tasksPillPlugin(post), taskMarkPlugin(post)] : []),
       dictatePlugin(),
       tableControlsPlugin(() => this.editor, () => post({ type: 'cel-haptic' })),
       ...(this.options.mode === 'quick' ? [heightPlugin(() => kitStorage(this.editor).room)] : []),
@@ -1029,7 +1034,7 @@ function run(editor: Editor, command: CelCommand) {
       setNoteLinkData(command.items);
       return;
     case 'goTo':
-      goTo(editor.view, { section: command.section, link: command.link, tasks: command.tasks }, post);
+      goTo(editor.view, { section: command.section, link: command.link, tasks: command.tasks, task: command.task }, post);
       return;
     case 'tasksFlag':
       setTasksFlag(editor.view, { show: command.show, on: command.on });
@@ -1042,7 +1047,16 @@ function run(editor: Editor, command: CelCommand) {
       insertCard(editor, command.card);
       return;
     case 'cardData':
-      setCardData(command.notes, command.items);
+      setCardData(command.notes, command.items, command.tasks);
+      return;
+    case 'taskFrom':
+      post({ type: 'cel-task-from', payload: { ...taskFrom(editor), direct: false } });
+      return;
+    case 'markTask':
+      if (editor.isEditable) markTask(editor, command.id, command.pos);
+      return;
+    case 'unmarkTask':
+      if (editor.isEditable) unmarkTask(editor, command.id);
       return;
     case 'cardToLink':
       cardToLink(editor, command.ref, command.pos);

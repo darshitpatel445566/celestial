@@ -432,7 +432,11 @@ export function goToFlashPlugin() {
  * Shows a part (`section`: a heading's link id) or the first link to a note (`link`): unfolds what
  * hides it, scrolls to it and flashes it. Nothing there: the app is told (it says so).
  */
-export function goTo(view: EditorView, target: { section?: string | null; link?: string | null; tasks?: boolean }, post: (m: CelMessage) => void) {
+export function goTo(
+  view: EditorView,
+  target: { section?: string | null; link?: string | null; tasks?: boolean; task?: string | null },
+  post: (m: CelMessage) => void
+) {
   let pos = -1;
   if (target.section) {
     view.state.doc.forEach((node, offset) => {
@@ -447,6 +451,16 @@ export function goTo(view: EditorView, target: { section?: string | null; link?:
       }
       return true;
     });
+  } else if (target.task) {
+    // A task made from a paragraph (its mark), or shown here as a card.
+    view.state.doc.descendants((node, p) => {
+      if (pos >= 0) return false;
+      if ((node.isTextblock && node.attrs.task === target.task) || (node.type.name === 'linkCard' && node.attrs.kind === 'task' && node.attrs.ref === target.task)) {
+        pos = p;
+        return false;
+      }
+      return !node.isTextblock;
+    });
   } else if (target.link) {
     view.state.doc.descendants((node, p) => {
       if (pos >= 0) return false;
@@ -458,7 +472,7 @@ export function goTo(view: EditorView, target: { section?: string | null; link?:
     });
   }
   if (pos < 0) {
-    post({ type: 'cel-goto-missing', payload: target.section ? 'section' : target.tasks ? 'tasks' : 'link' });
+    post({ type: 'cel-goto-missing', payload: target.section ? 'section' : target.tasks ? 'tasks' : target.task ? 'task' : 'link' });
     return;
   }
   unfoldAround(view, pos, !!target.section);

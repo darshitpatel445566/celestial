@@ -49,7 +49,9 @@ import { openNoteScreens } from '../notes/openNote';
 import { notesByIds, notesWithItemCard, tickNoteTask, unlinkItemCards } from '../notes/sql';
 import { changeNotes, useNotesQuery } from '../notes/store';
 import { logProblem } from '../lib/problems';
+import { taskWhen } from '../notes/cards';
 import { NoteTaskCard } from '../tasks/NoteTaskCard';
+import { tickTask } from '../tasks/tick';
 import { Button, Checkbox, Divider, Row } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { Popover, useAnchor } from '../ui/popups';
@@ -248,6 +250,14 @@ export default function EditScreen() {
   const linkedRows = useNotesQuery(`linked-notes:${linkedIds.join(',')}`, (db) => notesByIds(db, linkedIds)).data ?? [];
   // A note open behind this editor is changed there only (its page would write over a change made here).
   const openBehind = new Set(openNoteScreens.values());
+  // Tasks linked to it (Link → Tasks): kept on it, shown under it with a box to tick.
+  const allTasks = useStore((st) => st.tasks);
+  const allItems = useStore((st) => st.items);
+  const linkedTasks = useMemo(() => (draft.taskIds ?? []).flatMap((tid) => allTasks.filter((t) => t.id === tid)), [draft.taskIds, allTasks]);
+  const unlinkTask = (taskId: string) => {
+    tick();
+    patch({ taskIds: (draft.taskIds ?? []).filter((t) => t !== taskId) });
+  };
   const unlinkNote = (noteId: string) => {
     tick();
     if (draft.noteIds?.includes(noteId)) patch({ noteIds: draft.noteIds.filter((n) => n !== noteId) });
@@ -314,8 +324,10 @@ export default function EditScreen() {
   const save = () => {
     let item: Item = { ...draft, name: draft.name.trim(), lines: cleanLines(draft.lines), enabled: true };
     const noteIds = [...new Set(item.noteIds ?? [])].filter((n) => n !== item.noteId);
-    item = { ...item, noteIds };
+    const taskIds = [...new Set(item.taskIds ?? [])].filter((t) => t !== item.taskId);
+    item = { ...item, noteIds, taskIds };
     if (!noteIds.length) delete item.noteIds;
+    if (!taskIds.length) delete item.taskIds;
     if (item.repeat !== 'once' && item.until.kind === 'date') item = { ...item, until: { kind: 'event' } };
     if (item.repeat === 'once') item = { ...item, date: effectiveDay(item) };
     item = rollForwardIfPast(item);
@@ -501,7 +513,7 @@ export default function EditScreen() {
               <Divider />
               <View style={s.linked}>
                 <T v="footMedium" c={color.ink2}>
-                  Linked notes
+                  Linked
                 </T>
                 {linkedRows.map((n) =>
                   n.deleted ? (
@@ -526,15 +538,34 @@ export default function EditScreen() {
                     />
                   )
                 )}
+                {linkedTasks.map((t) => (
+                  <View key={t.id} style={s.linkedTask}>
+                    <Checkbox checked={t.done} onPress={() => tickTask(t.id, !t.done)} size={22} />
+                    <View style={s.flex}>
+                      <T v="body" c={t.done ? color.ink2 : color.ink} style={t.done ? s.struck : undefined} numberOfLines={3}>
+                        {t.text || 'Task'}
+                      </T>
+                      {taskWhen(t, allItems) ? (
+                        <T v="cap" c={color.ink2}>
+                          {taskWhen(t, allItems)}
+                        </T>
+                      ) : null}
+                    </View>
+                    <Pressable onPress={() => unlinkTask(t.id)} hitSlop={12} accessibilityRole="button" accessibilityLabel={`Unlink ${t.text}`}>
+                      <Icon name="close" size={18} c={color.ink2} />
+                    </Pressable>
+                  </View>
+                ))}
                 <Pressable
                   onPress={() => {
                     tick();
                     setPickingNote(true);
                   }}
                   style={({ pressed }) => [s.linkAdd, pressed && s.linkPressed]}
-                  accessibilityRole="button">
-                  <Icon name="plus" size={20} c={color.ink} />
-                  <T v="body">Link a note</T>
+                  accessibilityRole="button"
+                  accessibilityHint="A note or a task">
+                  <Icon name="link-variant" size={20} c={color.ink} />
+                  <T v="body">Link</T>
                 </Pressable>
               </View>
               <Divider />
@@ -640,8 +671,14 @@ export default function EditScreen() {
         visible={pickingNote}
         noteId=""
         mode="pick"
-        title="Link a note"
+        tabs={['note', 'task']}
+        title="Link"
         exclude={[...linkedIds, ...(draft.noteId ? [draft.noteId] : []), ...openBehind]}
+        excludeTasks={[...(draft.taskIds ?? []), ...(draft.taskId ? [draft.taskId] : [])]}
+        onTask={(t) => {
+          setPickingNote(false);
+          patch({ taskIds: [...(draft.taskIds ?? []), t.id] });
+        }}
         onPick={(l) => {
           setPickingNote(false);
           // Its card in that note was being taken out: it stays instead.
@@ -733,6 +770,8 @@ const s = StyleSheet.create({
   tags: { paddingVertical: 12 },
   linked: { paddingHorizontal: SIDE, paddingTop: 12, paddingBottom: 8, gap: 10 },
   linkedGone: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40 },
+  linkedTask: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 44, paddingVertical: 6 },
+  struck: { textDecorationLine: 'line-through' },
   linkAdd: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, alignSelf: 'flex-start', paddingRight: 12, borderRadius: 22 },
   linkPressed: { opacity: 0.6 },
   energy: { paddingHorizontal: SIDE, paddingVertical: 12 },

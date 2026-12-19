@@ -52,19 +52,23 @@ export function withSectionId(html: string, index: number, sid: string): string 
 
 /** The notes a note links to (each once, in order). */
 /**
- * The cards in a note's saved text: the notes they show, and the alarms and reminders
- * (`<div data-link-card="note" data-note-link="…">`, `<div data-link-card="alarm" data-item-link="…">`).
+ * What a note's saved text shows of other things: its cards' notes, alarms and reminders, and tasks
+ * (`<div data-link-card="note" data-note-link="…">`, `… data-item-link`, `… data-task-link`), and the
+ * tasks made from its paragraphs (`<p data-task="…">`).
  */
-export function cardRefs(html: string): { notes: string[]; items: string[] } {
+export function cardRefs(html: string): { notes: string[]; items: string[]; tasks: string[] } {
   const notes: string[] = [];
   const items: string[] = [];
-  for (const m of html.matchAll(/<div\b[^>]*\bdata-link-card="(note|alarm|reminder)"[^>]*>/g)) {
-    const ref = /\bdata-(?:note|item)-link="([^"]+)"/.exec(m[0])?.[1];
-    if (!ref) continue;
-    const list = m[1] === 'note' ? notes : items;
-    if (!list.includes(ref)) list.push(ref);
+  const tasks: string[] = [];
+  const add = (list: string[], ref: string | undefined) => {
+    if (ref && !list.includes(ref)) list.push(ref);
+  };
+  for (const m of html.matchAll(/<div\b[^>]*\bdata-link-card="(note|alarm|reminder|task)"[^>]*>/g)) {
+    const ref = /\bdata-(?:note|item|task)-link="([^"]+)"/.exec(m[0])?.[1];
+    add(m[1] === 'note' ? notes : m[1] === 'task' ? tasks : items, ref);
   }
-  return { notes, items };
+  for (const m of html.matchAll(/<(?:p|h[1-6])\b[^>]*\sdata-task="([^"]+)"/g)) add(tasks, m[1]);
+  return { notes, items, tasks };
 }
 
 /** The note's text with its cards for this alarm or reminder taken out. */

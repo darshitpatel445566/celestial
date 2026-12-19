@@ -125,8 +125,10 @@ export type Item = {
   skip?: string[];
   /** Made from a note's blue + ("Reminder about this note"): that note's id */
   noteId?: string;
-  /** Notes linked from its editor ("+ Link a note"); each shows it beside its folder chip */
+  /** Notes linked from its editor (Link → Notes); each shows it beside its folder chip */
   noteIds?: string[];
+  /** Tasks linked from its editor (Link → Tasks); each shows it under its words on the Tasks page */
+  taskIds?: string[];
   /** Made from a single-line task on the Tasks page (its time): that task's id */
   taskId?: string;
   createdAt: number;

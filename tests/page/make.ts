@@ -54,6 +54,9 @@ page('taskstart', title('') + '<ul data-type="taskList"><li data-type="taskItem"
 // Update 44: cards (a note's, an alarm's) and a chip that can become a card.
 page('cards', title('Plan') + '<p>Before</p><div data-link-card="note" data-note-link="n2" data-label="Rates"></div><div data-link-card="alarm" data-item-link="a1" data-label="Gym"></div><p>After</p>');
 page('cardchip', title('Plan') + '<p>' + chip('n2', 'Rates') + ' </p><p>Words ' + chip('n3', 'Belts') + ' more</p><p></p>');
+// Update 45: a paragraph made a task (its mark), and a task card.
+page('taskpara', title('Plan') + '<p>Order 200 bags from Ramesh</p><p data-task="t1">Call broker about rates</p><p>End</p>');
+page('taskcard', title('Plan') + '<p>Before</p><div data-link-card="task" data-task-link="t5" data-label="Bags"></div><p>After</p>');
 page('tasks', title('Mill') + '<p>Plan</p><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Weighbridge</p></li><li data-type="taskItem" data-checked="true"><p>Belts</p></li></ul><p>After</p>');
 page('sections', title('Rates') + '<p>Intro</p><h2>Diesel</h2><p>92</p><h2 data-sid="sKeep">Rice</h2><p>40</p><h2 data-sid="sKeep">Copy</h2><p>x</p>');
 page('chips', title('Meeting') + `<p>Ramesh sends ${chip('r1', 'Rates › Diesel', 'sD')} by Friday</p><p>See ${chip('gone1', 'Old note')} and ${chip('del1', 'Binned')} too</p><p>End line</p>`);
