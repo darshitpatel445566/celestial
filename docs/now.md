@@ -3,6 +3,10 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 19 Dec 15:55: Update 50 — the reading distances are finger distances (quick update).
+pageScript rd: down 40 / up 150 are screen points: CSS px × visualViewport.scale (a zoomed-out desktop
+site, scale ≈ 0.4, needs 375 of its px up). Headless Chrome: desktop page 5/5, mobile 11/11, find 9/9.
+
 ## 19 Dec 15:45: Update 49 — SHIPPED (quick update, 3e1e37e, run 50474722705). The bars while reading (his check of 48, 15:26).
 He: the bars hid fine but popped back when he stopped scrolling, and swapped with no animation.
 Wants: scroll down → a small animation into the site link; stay hidden after stopping; only a good

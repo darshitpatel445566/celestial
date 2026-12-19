@@ -579,6 +579,7 @@ export const PAGE_SCRIPT = String.raw`(function () {
   // up in one go, or the top of the page, brings them back. Only a finger counts (and the fling after
   // it): the page moving by itself (a resize, its own script) leaves the bars as they are, so they
   // stay away when the scrolling stops. Each stretch says so once; the app keeps the bars' state.
+  // Down 40 and up 150 are screen points (a finger's move), whatever the page's zoom.
   var rd = { touching: false, flingUntil: 0, quietUntil: 0, last: null, turnAt: 0, dir: 0, el: null, said: 0 };
   function rdPos(t) {
     var root = document.scrollingElement || document.documentElement;
@@ -615,9 +616,12 @@ export const PAGE_SCRIPT = String.raw`(function () {
     var dir = d > 0 ? 1 : -1;
     if (dir !== rd.dir) { rd.dir = dir; rd.turnAt = rd.last; rd.said = 0; }
     rd.last = p.y;
+    // Distances as the finger moves on the screen: a zoomed-out page (a desktop site) scrolls more of
+    // its own pixels for the same move, so its pixels count for less.
+    var k = (window.visualViewport && visualViewport.scale) || 1;
     if (!p.el && p.y <= 4) rdTell(false, -1);
-    else if (dir > 0 && p.y - rd.turnAt >= 40) rdTell(true, 1);
-    else if (dir < 0 && rd.turnAt - p.y >= 150) rdTell(false, -1);
+    else if (dir > 0 && (p.y - rd.turnAt) * k >= 40) rdTell(true, 1);
+    else if (dir < 0 && (rd.turnAt - p.y) * k >= 150) rdTell(false, -1);
   }, { passive: true, capture: true });
 
   // ── Find on this page: every match painted (no selection, so no menu), the current one stronger ──
