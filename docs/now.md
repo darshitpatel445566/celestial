@@ -3,7 +3,7 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
-## 20 Dec 14:20: photo reading fixes (Update 56, quick) + Claude's view_photo. Status: PUSHING.
+## 20 Dec 14:20: photo reading fixes (quick update) + Claude's view_photo. Status: SHIPPED (ship run 50603519387; connector run 50603519358, live check got an image back).
 His answers (14:10): keep the capture as it is (switch to Celestial and back: "its working is more important");
 do the photo fixes; NEXT USAGE WINDOW: backup (Settings → backup carrying revision plans etc., see below).
 - Phone (files.ts, pdf/pageWords.ts): read lines in place (layoutLines: rows top→bottom, side by side
