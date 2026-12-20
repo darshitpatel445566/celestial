@@ -49,7 +49,7 @@ ok(() => assert.deepEqual(webLinks('<a href="/local">x</a><a href="mailto:a@b.c"
 // Revision goes with the note (in words too), not into info; plans go as a list
 const plan: Plan = { id: 'pl1', name: 'Principles', gaps: [10], after: 'every', every: 10, isDefault: true, createdAt: 1, updatedAt: 2 };
 const revising = toNote({ ...row, revise: JSON.stringify(startRevise('2026-12-19', { plan: 'pl1' })), revise_next: '2026-12-29' }, new Map([['pl1', plan]]));
-ok(() => assert.deepEqual(revising.revise, { plan: 'pl1', step: 0, from: '2026-12-19', done: 0, skipped: 0, plan_name: 'Principles', text: 'Every 10 days', next_label: '1st revision' }));
+ok(() => assert.deepEqual(revising.revise, { plan: 'pl1', step: 0, from: '2026-12-19', done: 0, skipped: 0, start: '2026-12-19', plan_name: 'Principles', text: 'Every 10 days', next_label: '1st revision' }));
 ok(() => assert.equal(revising.revise_next, '2026-12-29'));
 ok(() => assert.ok(!('revise' in revising.info) && !('revise_next' in revising.info)));
 ok(() => assert.equal(toNote({ ...row, revise: null, revise_next: null }).revise, null));

@@ -3,6 +3,15 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 20 Dec 11:40: Update 53 — Revision by date (his OK 10:58: "it's perfect"). Status: PUSHED.
+Built as designed: revision.ts revisionDates/rowDates/gapsParts/stepLabel/previewDates/dayStrip (Revise gets
+start + history {day, how, due}); RevisionDates.tsx (DateRow, DateList); revision page rewritten (strip,
+date sections, rows: name → note, days → ReviseSheet); ReviseSheet status = plan box + DateList + Done/Skip;
+plan editor preview in dates. tests revision 63. Not built: the Done/Skip bar in a due note (he didn't say).
+NEXT (his 10:58 message): the capture UI on the canvas (Android power-button long-press + iPhone), then the
+APK round plan; files: photos/PDFs + their read text to the server (imported PDFs are never read today —
+only scans and photos are OCR'd; and no attachment text or files reach the server yet).
+
 ## 20 Dec 10:55: waiting on his OK for the date-first Revision design (nothing built yet)
 Update 52 works (his words, 19 Dec 18:02). He asked for the Revision page to be about dates, not the plan's
 name, and for a design before building. On the canvas (page v2, row "Revision, by date", y 12524):

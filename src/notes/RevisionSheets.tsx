@@ -20,9 +20,10 @@ import {
   dueOf,
   MAX_GAP,
   MAX_GAPS,
-  nextLabel,
+  gapsParts,
   parseGaps,
-  previewText,
+  previewDates,
+  revisionDates,
   scheduleOf,
   startRevise,
   type After,
@@ -30,7 +31,8 @@ import {
   type Revise,
   type Schedule,
 } from './revision';
-import { deletePlan, getRevise, listPlans, markRevision, planUse, savePlan, setRevise } from './revisionDb';
+import { DateList } from './RevisionDates';
+import { deletePlan, getRevise, listPlans, markRevision, noteHead, planUse, savePlan, setRevise } from './revisionDb';
 import { clearShownRevision, reminderTimes, setReminderTimes } from './revisionReminders';
 import { changeNotes, notesDb } from './store';
 
@@ -147,7 +149,7 @@ function ScheduleFields({ draft, set }: { draft: Draft; set: (d: Draft) => void 
         <View style={s.preview}>
           <T v="sub">{describe(result)}</T>
           <T v="foot" c={color.ink2}>
-            {previewText(result)}
+            If you start today: {previewDates(result, today(), new Date())}
           </T>
         </View>
       )}
@@ -297,6 +299,12 @@ function PlansBody() {
 
 // ── Revising one note ──────────────────────────────────────────────────────────────
 
+/** "today" · "yesterday" · "Sat 28 Nov" */
+function startedWord(day: string): string {
+  const f = fmtDay(day);
+  return f === 'Today' || f === 'Yesterday' ? f.toLowerCase() : f;
+}
+
 type Mode = { kind: 'status' } | { kind: 'pick' } | { kind: 'plan' } | { kind: 'own' };
 
 export function ReviseSheet({ noteId, visible, onClose }: { noteId: string | null; visible: boolean; onClose: () => void }) {
@@ -312,11 +320,13 @@ function ReviseBody({ noteId, onClose }: { noteId: string; onClose: () => void }
   const [rev, setRev] = useState<Revise | null>(null);
   const [mode, setMode] = useState<Mode>({ kind: 'status' });
   const [own, setOwn] = useState<Draft>(() => draftOf(null));
+  const [head, setHead] = useState<{ title: string; folder: string } | null>(null);
 
   useEffect(() => {
     notesDb()
       .then(async (db) => {
         const [p, r] = [await listPlans(db), await getRevise(db, noteId)];
+        setHead(await noteHead(db, noteId));
         setPlans(p);
         setRev(r);
         setMode(r ? { kind: 'status' } : { kind: 'pick' });
@@ -373,11 +383,24 @@ function ReviseBody({ noteId, onClose }: { noteId: string; onClose: () => void }
   };
 
   const title =
-    mode.kind === 'plan' ? 'New plan' : mode.kind === 'own' ? 'This note’s own schedule' : mode.kind === 'pick' ? (rev ? 'Change plan' : 'Revise this note') : 'Revision';
+    mode.kind === 'plan'
+      ? 'New plan'
+      : mode.kind === 'own'
+        ? 'This note’s own schedule'
+        : mode.kind === 'pick'
+          ? rev
+            ? 'Change plan'
+            : 'Revise this note'
+          : (head?.title ?? 'Revision');
 
   return (
     <>
       <Title>{title}</Title>
+      {mode.kind === 'status' && rev && head ? (
+        <T v="foot" c={color.ink2} style={s.under}>
+          {[head.folder, rev.start ? `started ${startedWord(rev.start)}` : ''].filter(Boolean).join(' · ')}
+        </T>
+      ) : null}
       {!plans ? null : mode.kind === 'plan' ? (
         <PlanForm
           plan={null}
@@ -420,26 +443,34 @@ function ReviseBody({ noteId, onClose }: { noteId: string; onClose: () => void }
         </ScrollView>
       ) : (
         <ScrollView style={s.scroll} contentContainerStyle={s.body}>
-          <View style={s.status}>
-            <T v="body">{byId.get(rev.plan ?? '')?.name ?? 'Its own schedule'}</T>
-            <T v="foot" c={color.ink2}>
-              {schedule ? describe(schedule) : 'Its plan is gone'}
-            </T>
-            <T v="sub" style={s.next}>
-              {due ? `Next: ${fmtDay(due)} · ${nextLabel(rev)}` : 'Finished: no more revisions'}
-            </T>
-            <T v="foot" c={color.ink2}>
-              {rev.done} done · {rev.skipped} skipped
-            </T>
-          </View>
-          {due ? (
-            <View style={s.buttons}>
-              <Button label="Done" icon="check" onPress={() => mark('done')} style={s.flex} />
-              <Button label="Skip" icon="skip-next-outline" kind="secondary" onPress={() => mark('skip')} style={s.flex} />
+          <View style={s.planBox}>
+            <View style={s.flex}>
+              <T v="body">
+                <T v="body" style={s.strong}>
+                  {schedule ? gapsParts(schedule).numbers : ''}
+                </T>
+                {schedule ? ` ${gapsParts(schedule).rest}` : 'Its plan is gone'}
+              </T>
+              <T v="foot" c={color.ink2}>
+                {byId.get(rev.plan ?? '') ? `Plan “${byId.get(rev.plan ?? '')?.name}”` : 'Its own schedule'} · {rev.done} done · {rev.skipped} skipped
+              </T>
             </View>
-          ) : null}
-          <Button label={due ? 'Change plan' : 'Revise again'} kind="secondary" onPress={() => setMode({ kind: 'pick' })} />
-          <Button label="Stop revising" kind="danger" onPress={stop} />
+            <Pressable onPress={() => setMode({ kind: 'pick' })} hitSlop={8} accessibilityRole="button">
+              <T v="sub" c="#8A6400" style={s.medium}>
+                {due ? 'Change' : 'Revise again'}
+              </T>
+            </Pressable>
+          </View>
+          <DateList dates={revisionDates(rev, schedule, new Date(), 3)} at={new Date()}>
+            <Chip label="Done" icon="check" small selected onPress={() => mark('done')} />
+            <Chip label="Skip" small onPress={() => mark('skip')} />
+          </DateList>
+          {due ? null : (
+            <T v="sub" c={color.ink2}>
+              Finished: no more revisions on this schedule.
+            </T>
+          )}
+          <Button label="Stop revising this note" kind="danger" onPress={stop} />
         </ScrollView>
       )}
     </>
@@ -531,7 +562,9 @@ const s = StyleSheet.create({
   confirm: { gap: 10 },
   planLine: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 },
   pressed: { opacity: 0.6 },
-  status: { gap: 2 },
-  next: { marginTop: 6 },
+  planBox: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 14, backgroundColor: color.fill },
+  strong: { fontWeight: '600' },
+  medium: { fontWeight: '500' },
+  under: { marginTop: -8, marginBottom: 8 },
   timeLine: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
 });

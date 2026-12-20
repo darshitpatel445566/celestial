@@ -4,8 +4,8 @@
  * (editing the plan moves every note on it) or has its own schedule. Done and Skip both move a note
  * one step on, counting the next gap from that day. Pure (no React Native): tests/revision.test.ts.
  */
-import { addDays, atTime, diffDays, today } from '../lib/dates';
-import { fmtDay, ordinal } from '../lib/format';
+import { addDays, atTime, diffDays, parseYmd, today } from '../lib/dates';
+import { fmtDay, MONTHS_SHORT, ordinal, WEEKDAYS_SHORT } from '../lib/format';
 
 export type After = 'stop' | 'double' | 'every';
 export type Schedule = { gaps: number[]; after: After; every: number };
@@ -24,7 +24,14 @@ export type Revise = {
   done: number;
   skipped: number;
   last?: { day: string; how: 'done' | 'skip' };
+  /** The day it was put under revision */
+  start?: string;
+  /** Each Done / Skip: the day, and the day it was due */
+  history?: Past[];
 };
+
+export type Past = { day: string; how: 'done' | 'skip'; due?: string };
+const MAX_HISTORY = 100;
 
 export function parseRevise(raw: unknown): Revise | null {
   if (typeof raw !== 'string' || !raw) return null;
@@ -65,11 +72,12 @@ export function scheduleOf(r: Revise, plans: ReadonlyMap<string, Schedule>): Sch
 }
 
 export function startRevise(day: string, on: { plan: string } | { own: Schedule }): Revise {
-  return { ...on, step: 0, from: day, done: 0, skipped: 0 };
+  return { ...on, step: 0, from: day, done: 0, skipped: 0, start: day };
 }
 
-/** Done or Skip on `day`: one step on, the next gap counted from that day. */
-export function advance(r: Revise, day: string, how: 'done' | 'skip'): Revise {
+/** Done or Skip on `day` (it was due on `due`): one step on, the next gap counted from that day. */
+export function advance(r: Revise, day: string, how: 'done' | 'skip', due?: string): Revise {
+  const past: Past = due ? { day, how, due } : { day, how };
   return {
     ...r,
     step: r.step + 1,
@@ -77,6 +85,7 @@ export function advance(r: Revise, day: string, how: 'done' | 'skip'): Revise {
     done: r.done + (how === 'done' ? 1 : 0),
     skipped: r.skipped + (how === 'skip' ? 1 : 0),
     last: { day, how },
+    history: [...(r.history ?? []), past].slice(-MAX_HISTORY),
   };
 }
 
@@ -150,6 +159,153 @@ export function dueLabel(due: string | null, now: Date): string {
 /** "3rd revision" (the one that is next). */
 export function nextLabel(r: Revise): string {
   return `${ordinal(r.step + 1)} revision`;
+}
+
+/** "7 · 12 · 18" + "days, then doubling"; "Every 10" + "days" (the numbers stand out in the app). */
+export function gapsParts(s: Schedule): { numbers: string; rest: string } {
+  const g = s.gaps;
+  const word = (n: number) => (n === 1 ? 'day' : 'days');
+  if (!g.length) return { numbers: '', rest: 'No gaps yet' };
+  const same = g.every((x) => x === g[0]);
+  if (same && s.after === 'every' && s.every === g[0]) return { numbers: `Every ${g[0]}`, rest: word(g[0]) };
+  if (same && s.after === 'stop' && g.length > 1) return { numbers: `Every ${g[0]}`, rest: `${word(g[0])}, ${g.length} times` };
+  const rest =
+    s.after === 'stop' ? 'then stop' : s.after === 'double' ? 'then doubling' : `then every ${s.every} ${word(s.every)}`;
+  return { numbers: g.join(' · '), rest: `${g.length === 1 ? word(g[0]) : 'days'}, ${rest}` };
+}
+
+/** "2nd revision" · "2nd of 3" (a plan that stops) · "all 3 done" when it has ended. */
+export function stepLabel(r: Revise, s: Schedule | null, due: string | null): string {
+  const total = s && s.after === 'stop' ? s.gaps.length : null;
+  if (!due) return total ? `all ${total} done` : `${r.done} done`;
+  return total ? `${ordinal(r.step + 1)} of ${total}` : `${ordinal(r.step + 1)} revision`;
+}
+
+/** "5 Dec", "Today", "5 Jan 2028" (another year). */
+export function shortDay(day: string, now: Date): string {
+  if (day === today(now)) return 'Today';
+  const d = parseYmd(day);
+  const base = `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
+  return d.getFullYear() === now.getFullYear() ? base : `${base} ${d.getFullYear()}`;
+}
+
+export type DateKind = 'start' | 'done' | 'skip' | 'late' | 'today' | 'next' | 'future';
+export type DateEntry = {
+  kind: DateKind;
+  day: string;
+  /** "Started" · "3rd revision" */
+  name: string;
+  /** "done" · "2 days late" · "in 2 days" · "last" … (short, under a date) */
+  short: string;
+  /** The longer line in the one-note view */
+  long: string;
+  /** The gap to the next entry: "+12 days" · "+18 days, from the day you mark it" · "" */
+  gapAfter: string;
+};
+
+const inDays = (n: number) => (n === 1 ? 'tomorrow' : `in ${n} days`);
+const daysWord = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
+
+/**
+ * A note's revision days in order: when it started, each Done / Skip, the one that is next (late,
+ * today or coming) and the ones after it as they would fall if each is done on its day (a late one
+ * counted from today). `ahead` = how many of those later ones.
+ */
+export function revisionDates(r: Revise, s: Schedule | null, now: Date, ahead = 3): DateEntry[] {
+  const day = today(now);
+  const out: (DateEntry & { step: number | null })[] = [];
+  if (r.start) out.push({ kind: 'start', day: r.start, name: 'Started', short: '', long: '', gapAfter: '', step: null });
+  const past: Past[] = r.history?.length ? r.history : r.last ? [r.last] : [];
+  const first = Math.max(0, r.step - past.length);
+  past.forEach((h, i) => {
+    const late = h.due && h.day > h.due ? diffDays(h.due, h.day) : 0;
+    out.push({
+      kind: h.how,
+      day: h.day,
+      name: `${ordinal(first + i + 1)} revision`,
+      short: h.how === 'done' ? 'done' : 'skipped',
+      long: h.how === 'skip' ? 'Skipped' : late ? `Done, ${daysWord(late)} late` : h.due ? 'Done on its day' : 'Done',
+      gapAfter: '',
+      step: first + i,
+    });
+  });
+  const due = s ? dueOf(s, r) : null;
+  if (s && due) {
+    const kind: DateKind = due < day ? 'late' : due === day ? 'today' : 'next';
+    const late = kind === 'late' ? diffDays(due, day) : 0;
+    const wait = kind === 'next' ? diffDays(day, due) : 0;
+    out.push({
+      kind,
+      day: due,
+      name: `${ordinal(r.step + 1)} revision`,
+      short: kind === 'late' ? `${daysWord(late)} late` : kind === 'next' ? inDays(wait) : '',
+      long: kind === 'late' ? `${daysWord(late)} late · reminding you each day` : kind === 'today' ? 'Due today' : inDays(wait).replace(/^t/, 'T').replace(/^i/, 'I'),
+      gapAfter: '',
+      step: r.step,
+    });
+    let d = due < day ? day : due;
+    for (let k = 1; k <= ahead; k++) {
+      const g = gapAt(s, r.step + k);
+      if (g === null) break;
+      d = addDays(d, g);
+      const ends = gapAt(s, r.step + k + 1) === null;
+      out.push({
+        kind: 'future',
+        day: d,
+        name: `${ordinal(r.step + k + 1)} revision`,
+        short: ends ? 'last' : '',
+        long: k === 1 && kind !== 'next' ? `if you mark the ${ordinal(r.step + 1)} today` : ends ? 'The last one' : '',
+        gapAfter: '',
+        step: r.step + k,
+      });
+    }
+  }
+  // The gap leading to each next entry, from the schedule (the one after "now" counts from the day you mark it).
+  for (let i = 0; i < out.length - 1; i++) {
+    const next = out[i + 1];
+    const g = s && next.step !== null ? gapAt(s, next.step) : null;
+    if (g === null) continue;
+    const doubling = s && s.after === 'double' && next.step !== null && next.step >= s.gaps.length ? ' (doubling)' : '';
+    const current = out[i].kind === 'late' || out[i].kind === 'today' || out[i].kind === 'next';
+    out[i].gapAfter = `+${daysWord(g)}${current ? ', from the day you mark it' : doubling}`;
+  }
+  return out.map(({ step: _s, ...e }) => e);
+}
+
+/** The few dates a list row shows: the last ones behind it, the next, and one or two after. */
+export function rowDates(all: DateEntry[], max = 5): DateEntry[] {
+  const list = all.filter((e) => e.kind !== 'start');
+  const now = list.findIndex((e) => e.kind === 'late' || e.kind === 'today' || e.kind === 'next');
+  if (now < 0) return list.slice(-max);
+  const after = Math.min(2, list.length - now - 1);
+  const before = Math.min(now, max - 1 - after);
+  return list.slice(now - before, now + 1 + after);
+}
+
+/** "On Sat 26 Dec, Thu 7 Jan, Mon 25 Jan, … (if each is done on its day)" — a plan's days from `start`. */
+export function previewDates(s: Schedule, start: string, now: Date, count = 5): string {
+  const out: string[] = [];
+  let d = start;
+  for (let i = 0; i < count; i++) {
+    const g = gapAt(s, i);
+    if (g === null) break;
+    d = addDays(d, g);
+    const x = parseYmd(d);
+    out.push(`${WEEKDAYS_SHORT[x.getDay()]} ${shortDay(d, now)}`);
+  }
+  if (!out.length) return '';
+  return `${out.join(', ')}${gapAt(s, out.length) === null ? ', then it stops' : ', …'}`;
+}
+
+export type StripDay = { day: string; due: number; late: number };
+
+/** The next `count` days, each with how many notes are due (today also counts the late ones). */
+export function dayStrip(dues: (string | null)[], now: Date, count = 14): StripDay[] {
+  const first = today(now);
+  return Array.from({ length: count }, (_, i) => {
+    const day = addDays(first, i);
+    return { day, due: dues.filter((d) => d === day).length, late: i === 0 ? dues.filter((d) => d !== null && d < first).length : 0 };
+  });
 }
 
 export type DueNote = { id: string; title: string; due: string };

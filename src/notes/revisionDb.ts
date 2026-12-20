@@ -119,7 +119,9 @@ export async function setRevise(db: SqlDb, noteId: string, r: Revise | null): Pr
 export async function markRevision(db: SqlDb, noteId: string, how: 'done' | 'skip', day = today()): Promise<boolean> {
   const r = await getRevise(db, noteId);
   if (!r) return false;
-  await setRevise(db, noteId, advance(r, day, how));
+  const plans = await planMap(db);
+  const s = scheduleOf(r, plans);
+  await writeRevise(db, noteId, advance(r, day, how, (s && dueOf(s, r)) ?? undefined), plans);
   return true;
 }
 
@@ -165,6 +167,15 @@ export async function listRevising(db: SqlDb): Promise<RevisingNote[]> {
     });
   }
   return out;
+}
+
+/** A note's name and folder, for the top of its revision sheet. */
+export async function noteHead(db: SqlDb, noteId: string): Promise<{ title: string; folder: string } | null> {
+  const row = await db.get<{ title: string; text: string; folder: string | null }>(
+    'SELECT n.title, n.text, f.name AS folder FROM notes n LEFT JOIN folders f ON f.id = n.folder_id WHERE n.id = ?',
+    [noteId]
+  );
+  return row ? { title: displayTitle(row), folder: row.folder ?? '' } : null;
 }
 
 /** For Notes home: notes under revision, and how many are due now (late or today). */

@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 
 import {
   advance,
+  dayStrip,
   describe,
+  gapsParts,
+  previewDates,
+  revisionDates,
+  rowDates,
+  stepLabel,
   dueLabel,
   dueOf,
   gapAt,
@@ -38,7 +44,7 @@ ok(() => assert.equal(dueOf(thrice, { step: 3, from: '2027-01-01' }), null, 'end
 
 // Done and Skip both count the next gap from the day they are pressed
 const r0 = startRevise('2026-12-19', { plan: 'p1' });
-ok(() => assert.deepEqual(r0, { plan: 'p1', step: 0, from: '2026-12-19', done: 0, skipped: 0 }));
+ok(() => assert.deepEqual(r0, { plan: 'p1', step: 0, from: '2026-12-19', done: 0, skipped: 0, start: '2026-12-19' }));
 const r1 = advance(r0, '2026-12-28', 'done');
 ok(() => assert.deepEqual([r1.step, r1.from, r1.done, r1.skipped, r1.last?.how], [1, '2026-12-28', 1, 0, 'done']));
 const r2 = advance(r1, '2027-01-02', 'skip');
@@ -96,5 +102,51 @@ ok(() => assert.deepEqual(reminderSlots([{ id: 'x', title: 'X', due: '2027-02-01
 const far = reminderSlots([{ id: 'late', title: 'L', due: '2026-12-18' }, { id: 'x', title: 'X', due: '2027-01-30' }], [420, 1200], now, 60, 7);
 ok(() => assert.equal(far.filter((sl) => sl.day < '2026-12-26').length, 1 + 2 * 6, 'late: today 8 PM, then 6 more days'));
 ok(() => assert.deepEqual(far.filter((sl) => sl.day >= '2026-12-26').map((sl) => [sl.day, sl.notes.map((x) => x.id).join()]), [['2027-01-30', 'x'], ['2027-01-30', 'x']]));
+
+// Dates first: a note's days, behind it, now and coming
+const learning: Schedule = { gaps: [7, 12, 18], after: 'double', every: 0 };
+const paddy = advance(startRevise('2026-11-28', { plan: 'p' }), '2026-12-05', 'done', '2026-12-05');
+const dates = revisionDates(paddy, learning, now, 3);
+ok(() =>
+  assert.deepEqual(
+    dates.map((e) => [e.kind, e.day, e.short, e.gapAfter]),
+    [
+      ['start', '2026-11-28', '', '+7 days'],
+      ['done', '2026-12-05', 'done', '+12 days'],
+      ['late', '2026-12-17', '2 days late', '+18 days, from the day you mark it'],
+      ['future', '2027-01-06', '', '+36 days (doubling)'],
+      ['future', '2027-02-11', '', '+72 days (doubling)'],
+      ['future', '2027-04-24', '', ''],
+    ]
+  )
+);
+ok(() => assert.deepEqual([dates[1].long, dates[2].long, dates[3].long], ['Done on its day', '2 days late · reminding you each day', 'if you mark the 2nd today']));
+ok(() => assert.deepEqual(rowDates(dates).map((e) => e.day), ['2026-12-05', '2026-12-17', '2027-01-06', '2027-02-11']));
+const lateDone = advance(paddy, '2026-12-19', 'done', '2026-12-17');
+ok(() => assert.equal(revisionDates(lateDone, learning, now)[2].long, 'Done, 2 days late'));
+ok(() => assert.equal(revisionDates(lateDone, learning, now)[3].kind, 'next'));
+// Ends: the last one is marked, and a finished note shows what is behind it
+const twice: Schedule = { gaps: [3, 4], after: 'stop', every: 0 };
+const t1 = startRevise('2026-12-12', { own: twice });
+ok(() => assert.deepEqual(revisionDates(t1, twice, now).map((e) => [e.kind, e.short]), [['start', ''], ['late', '4 days late'], ['future', 'last']]));
+const t3 = advance(advance(t1, '2026-12-15', 'done', '2026-12-15'), '2026-12-19', 'skip', '2026-12-19');
+ok(() => assert.deepEqual(rowDates(revisionDates(t3, twice, now)).map((e) => e.kind), ['done', 'skip']));
+ok(() => assert.equal(stepLabel(t3, twice, null), 'all 2 done'));
+ok(() => assert.equal(stepLabel(paddy, learning, '2026-12-17'), '2nd revision'));
+ok(() => assert.equal(stepLabel(t1, twice, '2026-12-15'), '1st of 2'));
+// Older revisions (before dates were kept) still show their last Done / Skip
+const older: Revise = { plan: 'p', step: 2, from: '2026-12-09', done: 1, skipped: 1, last: { day: '2026-12-09', how: 'skip' } };
+ok(() => assert.deepEqual(revisionDates(older, every10, now).slice(0, 2).map((e) => [e.kind, e.name]), [['skip', '2nd revision'], ['today', '3rd revision']]));
+// The gaps as numbers
+ok(() => assert.deepEqual(gapsParts(learning), { numbers: '7 · 12 · 18', rest: 'days, then doubling' }));
+ok(() => assert.deepEqual(gapsParts(every10), { numbers: 'Every 10', rest: 'days' }));
+ok(() => assert.deepEqual(gapsParts(thrice), { numbers: 'Every 10', rest: 'days, 3 times' }));
+ok(() => assert.deepEqual(gapsParts(thenEvery), { numbers: '7 · 14 · 18', rest: 'days, then every 30 days' }));
+ok(() => assert.deepEqual(gapsParts({ gaps: [7], after: 'stop', every: 0 }), { numbers: '7', rest: 'days, then stop' }));
+// A plan's days from today, and the next two weeks
+ok(() => assert.equal(previewDates(learning, '2026-12-19', now, 4), 'Sat 26 Dec, Thu 7 Jan 2027, Mon 25 Jan 2027, Tue 2 Mar 2027, …'));
+ok(() => assert.equal(previewDates(twice, '2026-12-19', now), 'Tue 22 Dec, Sat 26 Dec, then it stops'));
+const strip = dayStrip(['2026-12-17', '2026-12-19', '2026-12-19', '2026-12-21', null], now, 14);
+ok(() => assert.deepEqual([strip.length, strip[0], strip[2]], [14, { day: '2026-12-19', due: 2, late: 1 }, { day: '2026-12-21', due: 1, late: 0 }]));
 
 console.log(`revision: ${n} passed`);
