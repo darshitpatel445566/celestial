@@ -3,6 +3,20 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 20 Dec 10:55: waiting on his OK for the date-first Revision design (nothing built yet)
+Update 52 works (his words, 19 Dec 18:02). He asked for the Revision page to be about dates, not the plan's
+name, and for a design before building. On the canvas (page v2, row "Revision, by date", y 12524):
+Revision.dc.html (two-week strip with dots, red = late, tap a day to filter; sections by date; each note
+shows its own revision days ✓ / – / ringed next / later ones, and its gaps as numbers "7 · 12 · 18"; name →
+note, dates → all its dates) and RevisionNote.dc.html (every revision in order with "+12 days" between,
+Done/Skip on the current one, plan + Change at the top). Building it needs Revise.history (each Done/Skip
+day) and the plan editor's preview as dates. Offered: a Done/Skip bar at the bottom of a due note.
+Capture layer (APK round), his question: links come automatically where the app shares them with the
+assistant (AssistContent web URI): Chrome and YouTube very likely, Instagram reels likely not (screen text +
+screenshot; link via Share → Copy link, read from the clipboard, or Share → Celestial which works today).
+Still open from him: replacing Gemini on the power-button long-press; power button until the Essential Key
+can be remapped.
+
 ## 19 Dec 18:30: Update 52 — revision in the app (+ Claude's revision_due). Status: PUSHED, checking both runs.
 His answers (17:19): ONE notification per reminder time listing every due note; tapping a note in it should
 open that note (needs the APK: for now a tap opens the note when one is due, else the Revision page). No
