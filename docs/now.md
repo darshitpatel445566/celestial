@@ -3,7 +3,25 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
-## 20 Dec 11:40: Update 53 — Revision by date (his OK 10:58: "it's perfect"). Status: PUSHED.
+## 20 Dec 12:10: capture UI on the canvas, waiting for his OK; then files + the APK round
+Update 53 SHIPPED (run 50586666809, quick update). He OK'd the power-button long-press (10:58).
+Canvas row "Capture from any app: hold the power button" (page v2, y 13888): CaptureLayer.dc.html (scene
+prop video|web|reel|iphone; card: link block "From the video you were watching" / dashed "Instagram didn't
+share a link" + Paste link, mic, checklist, @, #, folder chip, Keep the words on screen (reel), Keep the
+screenshot (off), Cancel / Save → "Saved to Inbox. Back where you were."), CaptureWeb/Reel/Iphone (imports),
+CaptureSetup.dc.html (Settings: 1 digital assistant app, 2 Use text from screen + Use screenshot, 3 power
+button long-press → assistant, 4 Essential Key later).
+APK round plan: celestial-assist module (VoiceInteractionService + session + RecognitionService stub;
+AssistContent web URI, AssistStructure text, screenshot → cache → celestial://capture → CaptureHost card;
+Save → note; move task back); revision notification rows (tap → that note, Done/Skip, Snooze to the next
+time); older items (Dismiss/Done buttons, pre-alarm Mark done, ring screen linked items, tab pictures).
+iPhone later: App Intent "Capture in Celestial" + Shortcut for the Action button / Back Tap.
+Files + read text (asked 10:58; JS + server, no APK): read imported PDFs (PDF.js text layer in the hidden
+tools page; OCR rendered pages when there is none); attachments rows + text → server table; read_notes and
+find_notes include file text; files → Supabase Storage via signed upload URLs. Free plan: 1 GB storage,
+50 MB per file. ASKED HIM: originals or phone-size photos; Wi-Fi only?
+
+## 20 Dec 11:40: Update 53 — Revision by date (his OK 10:58: "it's perfect"). Status: SHIPPED.
 Built as designed: revision.ts revisionDates/rowDates/gapsParts/stepLabel/previewDates/dayStrip (Revise gets
 start + history {day, how, due}); RevisionDates.tsx (DateRow, DateList); revision page rewritten (strip,
 date sections, rows: name → note, days → ReviseSheet); ReviseSheet status = plan box + DateList + Done/Skip;
