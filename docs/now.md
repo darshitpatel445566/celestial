@@ -3,7 +3,7 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
-## 20 Dec 12:40 (his clock): APK round 1 = capture from any app. Status: PUSHED, APK building.
+## 20 Dec 12:40 (his clock): APK round 1 = capture from any app. Status: APK BUILT + published (run 50593527689; emulator start check passed). Waiting for his test.
 His OK (12:09): the capture design ("everything's great") + "the keyboard should open automatically";
 build the APK now, limited usage left: capture first; revision notification rows + older APK items NEXT round.
 - modules/celestial-assist (native): AssistService (VoiceInteractionService, res/xml/celestial_assist.xml,
