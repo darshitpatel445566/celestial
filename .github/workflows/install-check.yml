@@ -1,0 +1,49 @@
+# By hand (Actions → Install check → Run): install one published APK, then another over it, on an
+# emulator of the chosen Android version, and print what the phone's installer said. For "App not
+# installed as package appears to be invalid" and the like, which the open-on-an-emulator check
+# (a fresh install on Android 15) can't show.
+name: Install check
+
+on:
+  workflow_dispatch:
+    inputs:
+      old:
+        description: Release installed first (tag)
+        default: apk-de17caadba9a
+      new:
+        description: Release installed over it (tag)
+        default: apk-4836ffffe82b
+      api:
+        description: Android API level
+        default: '36'
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Get both APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.old }}" -R "$GITHUB_REPOSITORY" -p '*.apk' -O old.apk
+          gh release download "${{ inputs.new }}" -R "$GITHUB_REPOSITORY" -p '*.apk' -O new.apk
+          ls -la old.apk new.apk
+      - name: Install one, then the other over it
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ inputs.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install old.apk 2>&1 | sed 's/^/OLD: /'
+            adb install -r new.apk 2>&1 | sed 's/^/NEW: /'
+            adb shell dumpsys package com.darshit.celestial | grep -E 'versionCode|lastUpdateTime' | sed 's/^/PKG: /'
+            adb logcat -d 2>/dev/null | grep -iE 'INSTALL_|PackageParser|ParsingPackage|PackageManager.*(Fail|fail|err)' | tail -40 | sed 's/^/LOG: /'
