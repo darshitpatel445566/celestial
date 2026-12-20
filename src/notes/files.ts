@@ -23,7 +23,7 @@ import {
   type Attachment,
   type AttachmentKind,
 } from './sql';
-import { joinPages } from './pdf/pageWords';
+import { hindiOnly, joinPages, layoutLines } from './pdf/pageWords';
 import { draftNoteIds } from './quick';
 import { changeNotes, notesDb } from './store';
 
@@ -47,6 +47,8 @@ export const pageOf = (id: string, page: number) => new File(dir(), `${id}.p${pa
 export const wordsOf = (id: string) => new File(dir(), `${id}.words.json`);
 /** A PDF from elsewhere: each page's own words, kept while its scanned pages wait to be read. */
 export const ownWordsOf = (id: string) => new File(dir(), `${id}.own.json`);
+/** A photo's full-size original, kept only until its words are read (small letters read better). */
+export const origOf = (id: string) => new File(dir(), `${id}.orig`);
 
 /** The page pictures an attachment has waiting (looks through the folder: for the rare clean-up). */
 function picturesOf(id: string): File[] {
@@ -107,6 +109,13 @@ export async function addPhoto(
   if (original) {
     await new File(picked.uri).copy(target);
   } else {
+    if (Math.max(picked.width, picked.height) > FULL_PX) {
+      try {
+        await new File(picked.uri).copy(origOf(id));
+      } catch {
+        // read from the kept copy instead
+      }
+    }
     const full = await shrink(picked.uri, picked.width, picked.height, FULL_PX, 0.82);
     await new File(full.uri).move(target);
     width = full.width;
@@ -263,6 +272,7 @@ export function deleteFilesOf(a: Pick<Attachment, 'id' | 'ext' | 'pages'>) {
   deleteQuietly(viewOf(a.id));
   deleteQuietly(wordsOf(a.id));
   deleteQuietly(ownWordsOf(a.id));
+  deleteQuietly(origOf(a.id));
   // A PDF's waiting pictures can be any of its pages (only its scanned ones).
   for (let p = 1; p <= Math.max(60, a.pages ?? 0); p++) deleteQuietly(pageOf(a.id, p));
 }
@@ -387,8 +397,7 @@ async function readPicture(uri: string): Promise<PageWords> {
   const latin = normalise(await CelestialOcr.read(uri, 'latin'));
   try {
     const deva = normalise(await CelestialOcr.read(uri, 'devanagari'));
-    const hindi = deva.lines.filter((l) => hasDevanagari(l.t));
-    return { lines: [...latin.lines, ...hindi] };
+    return { lines: [...latin.lines, ...hindiOnly(deva.lines, hasDevanagari)] };
   } catch (e) {
     if ((e as { code?: string }).code !== 'ERR_OCR_UNAVAILABLE') logProblem('Reading Hindi words', e);
     return latin;
@@ -443,8 +452,15 @@ async function readOwnWords(a: Attachment): Promise<number | null> {
   return r.pages.length;
 }
 
+/** Photos read before Update 56 are read once more (words in place, no English twice). */
+const REREAD_KEY = 'notes.photosReadAgain.56';
+
 async function readWaiting(): Promise<void> {
   const db = await notesDb();
+  if (appStorage.getItem(REREAD_KEY) !== '1') {
+    await changeNotes((d) => d.run("UPDATE attachments SET read_state = 'waiting' WHERE kind = 'photo' AND read_state = 'done'"));
+    appStorage.setItem(REREAD_KEY, '1');
+  }
   // PDFs from elsewhere weren't read before (left at ''): they are now.
   const waiting = (await listAttachments(db)).filter((a) => a.readState === 'waiting' || (a.kind === 'pdf' && a.readState === ''));
   for (const a of waiting) {
@@ -461,8 +477,14 @@ async function readWaiting(): Promise<void> {
       // One entry per page, in order (null: that page has no picture: a PDF's page with its own words).
       const pages: (PageWords | null)[] = [];
       if (a.kind === 'photo') {
-        const f = fileOf(a);
-        if (f.exists) pages.push(await readPicture(f.uri));
+        const orig = origOf(a.id);
+        const f = orig.exists ? orig : fileOf(a);
+        if (!f.exists) {
+          // Its picture isn't on this phone (yet): the words read before stay.
+          await changeNotes((d) => updateAttachment(d, a.id, { readState: a.text ? 'done' : 'failed' }));
+          continue;
+        }
+        pages.push(await readPicture(f.uri));
       } else {
         for (let p = 1; p <= pageCount; p++) {
           const f = pageOf(a.id, p);
@@ -470,7 +492,7 @@ async function readWaiting(): Promise<void> {
         }
       }
       const text = joinPages(
-        pages.map((pg) => (pg ? pg.lines.map((l) => l.t).join('\n') : null)),
+        pages.map((pg) => (pg ? layoutLines(pg.lines) : null)),
         own
       );
       // A scan made here gets its read words written into its PDF (pdf/scanWords.tsx); a PDF from
@@ -484,6 +506,7 @@ async function readWaiting(): Promise<void> {
       // The page pictures were only kept for reading.
       if (a.kind === 'pdf') for (let p = 1; p <= pageCount; p++) deleteQuietly(pageOf(a.id, p));
       if (ownFile) deleteQuietly(ownFile);
+      if (a.kind === 'photo') deleteQuietly(origOf(a.id));
       if (a.kind === 'pdf' && !own) scanRead?.();
     } catch (e) {
       if ((e as { code?: string }).code === 'ERR_OCR_UNAVAILABLE') {

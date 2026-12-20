@@ -96,7 +96,7 @@ async function main() {
     // The "initialized" notification gets no reply (HTTP 202).
     assert.equal(await handleRpc({ jsonrpc: '2.0', method: 'notifications/initialized' }, store), null);
     const tools = (await handleRpc({ jsonrpc: '2.0', id: 3, method: 'tools/list' }, store)) as Reply;
-    assert.deepEqual(tools.result?.tools?.map((t) => t.name), ['push_page', 'list_pages', 'list_folders', 'find_notes', 'read_notes', 'revision_due']);
+    assert.deepEqual(tools.result?.tools?.map((t) => t.name), ['push_page', 'list_pages', 'list_folders', 'find_notes', 'read_notes', 'view_photo', 'revision_due']);
     const ping = (await handleRpc({ jsonrpc: '2.0', id: 4, method: 'ping' }, store)) as Reply;
     assert.deepEqual(ping.result, {});
   });
@@ -250,6 +250,17 @@ async function main() {
       note({ id: 'e', title: 'Ended', revision: rev(null) }),
       note({ id: 'f', title: 'Deleted', deleted: true, revision: rev('2026-12-18') }),
     ]);
+    const shown = (await handleRpc(call(40, 'view_photo', { id: 'p1' }), memory(), Date.now, () => 'x', {
+      ...lists,
+      photo: async (id: string) => (id === 'p1' ? { name: 'chat.jpg', mime: 'image/jpeg', data: 'AAAA' } : 'No photo with that id.'),
+    })) as Reply;
+    const parts = (shown.result as { content: { type: string; data?: string; mimeType?: string }[] }).content;
+    assert.deepEqual([parts[0].type, parts[0].mimeType, parts[0].data], ['image', 'image/jpeg', 'AAAA'], 'view_photo gives the picture');
+    const none = (await handleRpc(call(41, 'view_photo', { id: 'p2' }), memory(), Date.now, () => 'x', {
+      ...lists,
+      photo: async () => 'No photo with that id.',
+    })) as Reply;
+    assert.equal((none.result as { isError: boolean }).isError, true, 'a missing photo says why');
     const r = (await handleRpc(call(30, 'revision_due', {}), memory(), Date.now, () => 'x', lists)) as Reply;
     const out = r.result?.content?.[0].text ?? '';
     assert.match(out, /^Today is 2026-12-19 \(his day\)\. 5 notes under revision; 3 due by 2026-12-26\./);

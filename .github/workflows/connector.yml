@@ -96,20 +96,21 @@ jobs:
           fid="selftest-file-$GITHUB_RUN_ID"
           word="fileword$GITHUB_RUN_ID"
           now=$(date +%s000)
-          printf 'Celestial self-test %s\n' "$word" > /tmp/selftest.txt
-          bytes=$(stat -c %s /tmp/selftest.txt)
+          # A tiny photo (8×8 yellow JPEG): its words go as if read on the phone.
+          echo '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDqaKKK+BPZP//Z' | base64 -d > /tmp/selftest.jpg
+          bytes=$(stat -c %s /tmp/selftest.jpg)
           send() { curl -s -o /tmp/out -w '%{http_code}' -X POST -H "$auth" -H 'Content-Type: application/json' -d "$1" "$base/$2"; }
           get() { curl -s -H "$auth" "$base/$1"; }
           body=$(jq -nc --arg n "$nid" --arg f "$fid" --arg w "$word" --argjson t "$now" --argjson b "$bytes" \
             '{notes: [{id: $n, folder_id: "selftest", title: "File self-test", html: "<p>see the file</p>", text: "see the file", markdown: "see the file", created_at: $t, updated_at: $t}],
-              removed: [], files: [{id: $f, note_id: $n, kind: "file", name: "selftest.txt", mime: "text/plain", size: $b, text: ("words in the file " + $w), read_state: "done", info: {ext: "txt"}, created_at: $t}]}')
+              removed: [], files: [{id: $f, note_id: $n, kind: "photo", name: "selftest.jpg", mime: "image/jpeg", size: $b, text: ("words in the photo " + $w), read_state: "done", info: {ext: "jpg", width: 8, height: 8}, created_at: $t}]}')
           code=$(send "$body" sync); cat /tmp/out; echo
           [ "$code" = "200" ] || { echo "::error::POST /sync with a file answered $code"; exit 1; }
           miss=$(get missing); [[ "$miss" == *"$fid"* ]] || { echo "::error::/missing doesn't list the new file: $miss"; exit 1; }
           code=$(send "$(jq -nc --arg f "$fid" '{id: $f}')" upload-url); cat /tmp/out; echo
           [ "$code" = "200" ] || { echo "::error::/upload-url answered $code"; exit 1; }
           url=$(jq -r .url /tmp/out); path=$(jq -r .path /tmp/out)
-          up=$(curl -s -o /tmp/up -w '%{http_code}' -X PUT -H 'x-upsert: true' -F "file=@/tmp/selftest.txt;type=text/plain" "$url"); cat /tmp/up; echo
+          up=$(curl -s -o /tmp/up -w '%{http_code}' -X PUT -H 'x-upsert: true' -F "file=@/tmp/selftest.jpg;type=image/jpeg" "$url"); cat /tmp/up; echo
           [ "$up" = "200" ] || { echo "::error::uploading to the signed address answered $up"; exit 1; }
           code=$(send "$(jq -nc --arg f "$fid" --arg p "$path" '{id: $f, path: $p}')" uploaded); cat /tmp/out; echo
           [ "$code" = "200" ] || { echo "::error::/uploaded answered $code"; exit 1; }
@@ -120,7 +121,9 @@ jobs:
           found=$(rpc "$(jq -nc --arg w "$word" '{jsonrpc: "2.0", id: 4, method: "tools/call", params: {name: "find_notes", arguments: {words: $w}}}')")
           [[ "$found" == *"$nid"* ]] || { echo "::error::find_notes did not find the note by its file's words: $found"; exit 1; }
           read=$(rpc "$(jq -nc --arg n "$nid" '{jsonrpc: "2.0", id: 5, method: "tools/call", params: {name: "read_notes", arguments: {ids: [$n]}}}')")
-          [[ "$read" == *"selftest.txt"* ]] || { echo "::error::read_notes did not show the file: $read"; exit 1; }
+          [[ "$read" == *"selftest.jpg"* && "$read" == *"view_photo"* ]] || { echo "::error::read_notes did not show the photo: $read"; exit 1; }
+          seen=$(rpc "$(jq -nc --arg f "$fid" '{jsonrpc: "2.0", id: 6, method: "tools/call", params: {name: "view_photo", arguments: {id: $f}}}')")
+          [[ "$seen" == *'"type":"image"'* && "$seen" == *'image/jpeg'* ]] || { echo "::error::view_photo did not give the picture: ${seen:0:400}"; exit 1; }
           code=$(send "$(jq -nc --arg n "$nid" --arg f "$fid" '{notes: [], removed: [$n], files_removed: [$f]}')" sync); cat /tmp/out; echo
           [ "$code" = "200" ] || { echo "::error::erasing the test note and file answered $code"; exit 1; }
-          echo "Files go up, are counted, and Claude reads their words"
+          echo "Files go up, are counted, Claude reads their words and sees the photo"

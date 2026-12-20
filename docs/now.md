@@ -3,6 +3,20 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 20 Dec 14:20: photo reading fixes (Update 56, quick) + Claude's view_photo. Status: PUSHING.
+His answers (14:10): keep the capture as it is (switch to Celestial and back: "its working is more important");
+do the photo fixes; NEXT USAGE WINDOW: backup (Settings → backup carrying revision plans etc., see below).
+- Phone (files.ts, pdf/pageWords.ts): read lines in place (layoutLines: rows top→bottom, side by side
+  left→right joined " · ", so a chat's time stays with its message); the Hindi reader adds only its Hindi
+  words (hindiOnly: no English read twice); a photo bigger than 2000 px is read from its full-size original
+  (`<id>.orig`, deleted once read); photos read before are read once more (appStorage
+  notes.photosReadAgain.56; a photo whose file is missing keeps its words).
+- Server: tool view_photo {id} → the photo itself (MCP image content, from storage; ≤4 MB; photos only);
+  read_notes marks stored photos "(view_photo shows the picture)"; instructions mention it. Self-test
+  uploads a tiny JPEG and checks view_photo returns an image. tests: pageWords 5, connector updated.
+Known limits told to him: old photos are re-read from the 2000 px copy (originals weren't kept); two-column
+pages read across both columns now.
+
 ## 20 Dec 12:40 (his clock): APK round 1 = capture from any app. Status: APK BUILT + published (run 50593527689; emulator start check passed). Waiting for his test.
 His OK (12:09): the capture design ("everything's great") + "the keyboard should open automatically";
 build the APK now, limited usage left: capture first; revision notification rows + older APK items NEXT round.

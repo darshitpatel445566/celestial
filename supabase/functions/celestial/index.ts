@@ -52,7 +52,30 @@ async function db(): Promise<Sql> {
   await schema;
   return pg;
 }
-const notes = makeNoteStore(db);
+/** At most this big a photo goes to Claude (the phone keeps photos at 2000 px, well under it). */
+const MAX_PHOTO = 4 * 1024 ** 2;
+
+function toBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+const notes = {
+  ...makeNoteStore(db),
+  /** A photo's picture, from file storage (uploaded by the phone). */
+  async photo(id: string) {
+    const sql = await db();
+    const [f] = await sql`select name, kind, mime, path, size from celestial.files where id = ${id}`;
+    if (!f) return 'No photo with that id (read_notes lists a note’s files with their ids).';
+    if (f.kind !== 'photo') return `“${f.name}” is not a photo: its words are in read_notes.`;
+    if (!f.path) return `“${f.name}” hasn’t been uploaded from his phone yet; its read words are in read_notes.`;
+    if (Number(f.size) > MAX_PHOTO) return `“${f.name}” is too big to show (${Math.round(Number(f.size) / 1024 ** 2)} MB).`;
+    const { data, error } = await (await filesBucket()).download(f.path as string);
+    if (error || !data) return `“${f.name}” couldn’t be fetched from storage (${error?.message ?? 'no data'}).`;
+    return { name: String(f.name), mime: String(f.mime || 'image/jpeg'), data: toBase64(new Uint8Array(await data.arrayBuffer())) };
+  },
+};
 
 let ready = false;
 async function bucket() {

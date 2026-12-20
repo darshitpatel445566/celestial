@@ -64,7 +64,11 @@ export interface NoteStore {
   read(ids: string[]): Promise<FullNote[]>;
   /** Notes due within `days` of his today (late ones too), soonest first */
   revisions(days: number): Promise<DueRevisions>;
+  /** A photo's picture from file storage, or why it can't be shown */
+  photo?(id: string): Promise<Photo | string>;
 }
+
+export type Photo = { name: string; mime: string; data: string };
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 type RpcMessage = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
@@ -90,7 +94,9 @@ const INSTRUCTIONS =
   'read_notes (whole notes as Markdown with their links, the notes they link to and from, and their alarms, ' +
   'reminders and tasks). Follow the connections you need for context; nothing you read changes his notes. ' +
   'He revises whole notes on spaced plans: revision_due lists what is late, due today and coming up; read those ' +
-  'notes and make the revision the way he asks (you decide what in a note is the point and what is context).';
+  'notes and make the revision the way he asks (you decide what in a note is the point and what is context). ' +
+  "A note's photos come with the words read from them on his phone; when those aren't enough (layout, who " +
+  'wrote what, colours, an exact link or code), view_photo shows you the photo itself.';
 
 export const TOOLS = [
   {
@@ -157,6 +163,21 @@ export const TOOLS = [
       type: 'object',
       properties: { ids: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: MAX_READ, description: 'Note ids' } },
       required: ['ids'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'view_photo',
+    title: 'See a photo in his notes',
+    description:
+      "A photo kept with one of his notes (a screenshot, a bill, a page), as the picture itself: for what the words " +
+      'read from it miss, such as layout, who wrote which message, colours or an exact link or code. Give its id ' +
+      "from read_notes (the note's Files list).",
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string', description: "The photo's id (from read_notes)" } },
+      required: ['id'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -243,6 +264,7 @@ function fullNote(n: FullNote): string {
         files
           .map((f) => {
             const what = { photo: 'Photo', pdf: 'PDF', voice: 'Voice note', file: 'File' }[f.kind] ?? 'File';
+            const see = f.kind === 'photo' && f.stored ? ' (view_photo shows the picture)' : '';
             const words = f.words.trim();
             const shown = words.length > FILE_WORDS_CAP ? `${words.slice(0, FILE_WORDS_CAP)}…(cut)` : words;
             const state = words
@@ -252,7 +274,7 @@ function fullNote(n: FullNote): string {
                 : f.reading === 'failed'
                   ? '(reading its words failed on the phone)'
                   : '(no words read from it)';
-            return `- ${what} “${f.name}”${f.pages ? `, ${f.pages} pages` : ''} — id ${f.id}, ${state}`;
+            return `- ${what} “${f.name}”${f.pages ? `, ${f.pages} pages` : ''} — id ${f.id}${see}, ${state}`;
           })
           .join('\n')
     );
@@ -297,8 +319,16 @@ async function callTool(
     if (!pages.length) return text('No pages yet.');
     return text(pages.map((p) => `${new Date(p.createdAt).toISOString().slice(0, 16).replace('T', ' ')} UTC  ${p.title}`).join('\n'));
   }
-  if (name === 'list_folders' || name === 'find_notes' || name === 'read_notes' || name === 'revision_due') {
+  if (name === 'list_folders' || name === 'find_notes' || name === 'read_notes' || name === 'revision_due' || name === 'view_photo') {
     if (!notes) return text('His notes are not on the server yet.', true);
+    if (name === 'view_photo') {
+      const id = typeof args.id === 'string' ? args.id.trim() : '';
+      if (!id) return text("Give the photo's id (read_notes lists a note's files with their ids).", true);
+      if (!notes.photo) return text('Photos are not on the server yet.', true);
+      const got = await notes.photo(id);
+      if (typeof got === 'string') return text(got, true);
+      return { content: [{ type: 'image', data: got.data, mimeType: got.mime }, { type: 'text', text: `“${got.name}”` }], isError: false };
+    }
     if (name === 'revision_due') {
       const days = Math.min(365, Math.max(0, Number.isFinite(Number(args.days)) && args.days !== undefined ? Math.floor(Number(args.days)) : 7));
       return text(dueList(await notes.revisions(days), days));
