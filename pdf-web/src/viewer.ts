@@ -1008,15 +1008,20 @@ grid.addEventListener('click', (e) => {
 
 const pageTexts = new Map<number, string>();
 
+/** A page's own words, line by line. */
+async function wordsOn(page: Awaited<ReturnType<Doc['getPage']>>): Promise<string> {
+  const tc = await page.getTextContent();
+  return (tc.items as unknown as TItem[])
+    .map((it) => ('str' in it ? it.str + (it.hasEOL ? '\n' : '') : ''))
+    .join('')
+    .replace(/[ \t]+\n/g, '\n');
+}
+
 async function pageText(n: number): Promise<string> {
   const known = pageTexts.get(n);
   if (known !== undefined) return known;
   if (!doc) return '';
-  const tc = await (await doc.getPage(n)).getTextContent();
-  const text = (tc.items as unknown as TItem[])
-    .map((it) => ('str' in it ? it.str + (it.hasEOL ? '\n' : '') : ''))
-    .join('')
-    .replace(/[ \t]+\n/g, '\n');
+  const text = await wordsOn(await doc.getPage(n));
   pageTexts.set(n, text);
   return text;
 }
@@ -1095,6 +1100,84 @@ eventBus.on('textlayerrendered', ({ pageNumber }: { pageNumber: number }) => {
   }
 });
 
+// ── The hidden reader: a PDF's words for search ─────────────────────────────
+// The app runs this page out of sight to read PDFs from elsewhere (scans made in the app are read
+// from their page pictures). Nothing is drawn on screen; one PDF at a time.
+
+const reading = new Assembler();
+/** Enough words for a phone's search and Claude; a longer PDF's later pages are left out. */
+const MAX_WORDS = 1_000_000;
+/** A page with fewer letters than this is never a scan (a scanned page's stamp or header can have this many). */
+const FEW_LETTERS = 400;
+/** Pixels in a picture big enough to be a scanned page (a logo or a signature is smaller). */
+const SCAN_PIXELS = 300_000;
+
+/**
+ * Whether a page is mostly a picture: almost no letters of its own, or a big picture with not
+ * many (a scanned page with a stamp, a "digitally signed" line or a header printed on it).
+ */
+async function wantsPicture(page: Awaited<ReturnType<Doc['getPage']>>, letters: number, minChars: number): Promise<boolean> {
+  if (letters < minChars) return true;
+  if (letters >= FEW_LETTERS) return false;
+  const ops = await page.getOperatorList();
+  const O = pdfjsLib.OPS;
+  for (let k = 0; k < ops.fnArray.length; k++) {
+    const fn = ops.fnArray[k];
+    const args = ops.argsArray[k] as unknown as [unknown, number?, number?] | null;
+    let px = 0;
+    if (fn === O.paintImageXObject || fn === O.paintImageXObjectRepeat) px = (args?.[1] ?? 0) * (args?.[2] ?? 0);
+    else if (fn === O.paintInlineImageXObject || fn === O.paintImageMaskXObject) {
+      const img = args?.[0] as { width?: number; height?: number } | undefined;
+      px = (img?.width ?? 0) * (img?.height ?? 0);
+    }
+    if (px >= SCAN_PIXELS) return true;
+  }
+  return false;
+}
+
+async function readWords(job: number, data: Uint8Array, minChars: number, maxPictures: number, side: number) {
+  const task = pdfjsLib.getDocument({ data, useSystemFonts: true, enableXfa: false });
+  try {
+    const d = await task.promise;
+    const pages: string[] = [];
+    const pictures: number[] = [];
+    let total = 0;
+    for (let n = 1; n <= d.numPages && total < MAX_WORDS; n++) {
+      const page = await d.getPage(n);
+      const text = (await wordsOn(page)).trim();
+      pages.push(text);
+      total += text.length;
+      if (pictures.length < maxPictures && (await wantsPicture(page, text.replace(/\s/g, '').length, minChars))) {
+        // A scanned page: a picture of it for the phone's reader.
+        const vp = page.getViewport({ scale: 1 });
+        const view = page.getViewport({ scale: Math.min(4, side / Math.max(vp.width, vp.height)) });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.floor(view.width);
+        canvas.height = Math.floor(view.height);
+        const ctx = canvas.getContext('2d')!;
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvas, canvasContext: ctx, viewport: view }).promise;
+        const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.85));
+        canvas.width = 0;
+        canvas.height = 0;
+        if (blob) {
+          const parts = pieces(new Uint8Array(await blob.arrayBuffer()));
+          parts.forEach((b64, i) => post({ type: 'pdf-words-pic', job, page: n, i, n: parts.length, b64 }));
+          pictures.push(n);
+        }
+      } else if (n % 20 === 0) post({ type: 'pdf-words-busy', job, page: n });
+      page.cleanup();
+    }
+    post({ type: 'pdf-words', job, pages, pictures });
+  } catch (e) {
+    const password = (e as Error)?.name === 'PasswordException';
+    post({ type: 'pdf-words-failed', job, message: password ? 'This PDF has a password.' : String((e as Error)?.message ?? e), password });
+  } finally {
+    void task.destroy();
+  }
+}
+
 // ── Commands from the app ───────────────────────────────────────────────────
 
 const incoming = new Assembler();
@@ -1159,6 +1242,11 @@ function handle(c: PdfCommand) {
       canQuote = c.on;
       document.body.classList.toggle('can-quote', c.on);
       return;
+    case 'words': {
+      const all = reading.add(c.i, c.n, c.b64);
+      if (all) void readWords(c.job, all, c.minChars ?? 20, c.maxPictures ?? 100, c.side ?? 2000);
+      return;
+    }
   }
 }
 

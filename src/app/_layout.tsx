@@ -15,6 +15,7 @@ import { installProblemHandlers, logProblem } from '../lib/problems';
 import { ensureViews, readWordsSoon, sweepFiles } from '../notes/files';
 import { LinkBoxSheetHost } from '../notes/LinkBoxSheet';
 import { LinkPeekHost } from '../notes/LinkPeek';
+import { PdfReaderHost } from '../notes/pdf/pdfReader';
 import { ScanWordsHost, scanWordsSoon } from '../notes/pdf/scanWords';
 import { listenForShares } from '../notes/shareIn';
 import { useStore, useUi } from '../lib/store';
@@ -179,6 +180,7 @@ export default function RootLayout() {
       <AskAiHost />
       <SidePanelHost />
       <ScanWordsHost />
+      <PdfReaderHost />
       <LinkPeekHost />
       <LinkBoxSheetHost />
       <Toast />

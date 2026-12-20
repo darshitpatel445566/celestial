@@ -82,7 +82,10 @@ const ID = /^[\w:.-]{1,128}$/;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
-const str = (v: unknown, max = 1_000_000) => (typeof v === 'string' ? v.slice(0, max) : '');
+// NULs can't be kept in Postgres text (some PDFs' words have them).
+const str = (v: unknown, max = 1_000_000) => (typeof v === 'string' ? v.replace(/\u0000/g, '').slice(0, max) : '');
+/** Words kept for search, a note's or a file's: Postgres indexes about 1 MB of words a row at most. */
+export const MAX_WORDS = 400_000;
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const numOrNull = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const ids = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && ID.test(x)))] : []);
@@ -124,7 +127,7 @@ export function parseSync(body: unknown): { ok: true; value: SyncPayload } | { o
               folder_id: str(o.folder_id, 128),
               title: str(o.title, 2000),
               html,
-              text: str(o.text, MAX_NOTE_HTML),
+              text: str(o.text, MAX_WORDS),
               markdown: str(o.markdown, MAX_NOTE_HTML),
               tags: str(o.tags, 2000),
               links: links(o.links),
@@ -177,7 +180,7 @@ export function parseSync(body: unknown): { ok: true; value: SyncPayload } | { o
         name: str(o.name, 500),
         mime: str(o.mime, 200),
         size: num(o.size),
-        text: str(o.text, MAX_NOTE_HTML),
+        text: str(o.text, MAX_WORDS),
         read_state: str(o.read_state, 16),
         info: info(o.info),
         created_at: num(o.created_at),

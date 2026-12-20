@@ -30,7 +30,13 @@ export type PdfCommand =
   | { cmd: 'readFollow' }
   | { cmd: 'readEnd' }
   /** The PDF belongs to a note: its menus offer Add to note. */
-  | { cmd: 'canQuote'; on: boolean };
+  | { cmd: 'canQuote'; on: boolean }
+  /**
+   * The hidden reader (nothing shown): a PDF in pieces whose words are wanted for search. Pages
+   * with fewer than `minChars` letters of their own come back as pictures (`side` pixels on their
+   * long side, at most `maxPictures`) for the phone's reader.
+   */
+  | { cmd: 'words'; job: number; i: number; n: number; b64: string; minChars?: number; maxPictures?: number; side?: number };
 
 /** Viewer page → app. */
 export type PdfMessage =
@@ -60,7 +66,13 @@ export type PdfMessage =
   /** Look up the selected words (the app's search sheet). */
   | { type: 'pdf-lookup'; text: string }
   /** Share the selected words (from this page). */
-  | { type: 'pdf-share'; text: string; page: number };
+  | { type: 'pdf-share'; text: string; page: number }
+  /** The hidden reader: a page's picture (JPEG, in pieces), still at work (every 20 pages), done, failed. */
+  | { type: 'pdf-words-pic'; job: number; page: number; i: number; n: number; b64: string }
+  | { type: 'pdf-words-busy'; job: number; page: number }
+  /** Each page's own words, in order, and the pages sent as pictures. */
+  | { type: 'pdf-words'; job: number; pages: string[]; pictures: number[] }
+  | { type: 'pdf-words-failed'; job: number; message: string; password?: boolean };
 
 /** App → tools page. */
 export type ToolsCommand =

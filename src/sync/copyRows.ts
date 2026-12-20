@@ -15,6 +15,13 @@ export function hash(s: string): string {
   return `${a.toString(16)}:${s.length}`;
 }
 
+/**
+ * Words the server keeps for search, a note's or a file's: Postgres indexes at most about 1 MB of
+ * words a row (1.5 million characters of figures, a ledger's, went over), so a longer text's end is
+ * left to the phone's own search.
+ */
+export const MAX_SERVER_WORDS = 400_000;
+
 export type Row = Record<string, unknown>;
 /** What says a note changed: its time, place, pins, tags and size. */
 export type Stamp = {
@@ -56,7 +63,8 @@ function reviseOf(raw: unknown, plans: ReadonlyMap<string, Plan>) {
 }
 
 export function toNote(r: Row, plans: ReadonlyMap<string, Plan> = new Map()) {
-  const { seq: _seq, id, folder_id, title, html, text, tags, created_at, updated_at, deleted_at, revise, revise_next, ...rest } = r;
+  // `extra` (its files' words, for the phone's search) stays: the files go with their words.
+  const { seq: _seq, extra: _extra, id, folder_id, title, html, text, tags, created_at, updated_at, deleted_at, revise, revise_next, ...rest } = r;
   const h = String(html ?? '');
   const refs = cardRefs(h);
   const linked = [...new Set([...linkedNoteIds(h), ...refs.notes])].filter((x) => x !== id);
@@ -65,7 +73,7 @@ export function toNote(r: Row, plans: ReadonlyMap<string, Plan> = new Map()) {
     folder_id,
     title,
     html: h,
-    text,
+    text: typeof text === 'string' ? text.slice(0, MAX_SERVER_WORDS) : text,
     markdown: htmlToMarkdown(h),
     tags,
     links: { notes: linked, items: refs.items, tasks: refs.tasks, web: webLinks(h) },
@@ -87,7 +95,7 @@ export function toFile(a: Attachment) {
     name: a.name,
     mime: a.mime,
     size: a.size,
-    text: a.text,
+    text: a.text.slice(0, MAX_SERVER_WORDS),
     read_state: a.readState,
     info: {
       ext: a.ext,

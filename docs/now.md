@@ -3,7 +3,26 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
-## 20 Dec 13:00: Update 54 — files and their words on the server (his 11:20 answers). Status: PUSHING.
+## 20 Dec 14:10: Update 55 — PDFs from elsewhere are read for search and Claude. Status: PUSHING.
+Before: only scans made in the app and photos were read; a PDF added from the phone/Drive had no words.
+- The viewer page runs hidden (src/notes/pdf/pdfReader.tsx, PdfReaderHost in the root layout; command
+  'words' in pdf-web/src/viewer.ts): each page's own words (PDF.js), and a JPEG (2000 px long side) of
+  each page that is a scan: fewer than 20 letters, or under 400 letters with a picture of 300k+ pixels
+  (a scanned page with a "digitally signed" line). At most 100 pictures and 1M characters a PDF; over
+  50 MB isn't read. A password PDF → failed ("This PDF has a password." in Problems).
+- files.ts: PDFs added → 'waiting'; old ones at '' are read too (start-up pass). Own words wait in
+  `<id>.own.json` while pictured pages are OCR'd like a scan's; joinPages (pdf/pageWords.ts) merges
+  (a read picture wins, else the page's own words). A PDF from elsewhere is NOT changed (no words
+  written into it: it may be signed). "Read its words again" now works for any PDF (no pictures
+  needed: it is read afresh). Pages count saved (card shows "12 pages").
+- Server copy: words capped at 400,000 characters a note/file (Postgres can't index ~1 MB+ of words a
+  row: a 1.5M-character ledger failed in a test), NULs dropped; a note's `extra` (its files' words) no
+  longer sent in info (files carry them).
+- Tests: tests/page/test55.py (Chrome: 16), pageWords 3, serverCopy 37, notesPg 58 ×2; all green; export OK.
+NEXT: tell him 54 + 55 (what to check: Settings → Claude bar; a PDF added → "Search finds its words";
+Claude finds a note by a PDF's or photo's words). Capture canvas waiting for his OK → APK round.
+
+## 20 Dec 13:00: Update 54 — files and their words on the server (his 11:20 answers). Status: SHIPPED (run 50589194905; connector self-test with a real upload passed, run 50589194956).
 His answers (11:20): photos go up as the compressed copy the app already keeps (one copy); a bar showing
 how full the server is, "and out of how much"; uploads on mobile data are fine (Wi-Fi switch optional, skipped:
 no expo-network, would need native). Capture canvas redone as the SAME quick note card (his 11:20: "use the

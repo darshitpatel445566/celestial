@@ -1,8 +1,9 @@
 /**
  * Photos, scans, files and voice notes kept with notes: their files live in the app's own storage
  * (`notes-files/<id>.<ext>`, plus a smaller `<id>.view.jpg` for photos shown inside a note), their
- * details in the notes database. Scans and photos have their words read on the phone in the
- * background (English, then Hindi), so search finds them.
+ * details in the notes database. Scans, photos and PDFs have their words read on the phone in the
+ * background (English, then Hindi), so search finds them: a PDF from elsewhere gives its own words,
+ * and only its scanned pages are read from pictures.
  */
 import { Directory, File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
@@ -22,6 +23,7 @@ import {
   type Attachment,
   type AttachmentKind,
 } from './sql';
+import { joinPages } from './pdf/pageWords';
 import { draftNoteIds } from './quick';
 import { changeNotes, notesDb } from './store';
 
@@ -43,6 +45,16 @@ export const fileOf = (a: Pick<Attachment, 'id' | 'ext'>) => new File(dir(), `${
 export const viewOf = (id: string) => new File(dir(), `${id}.view.jpg`);
 export const pageOf = (id: string, page: number) => new File(dir(), `${id}.p${page}.jpg`);
 export const wordsOf = (id: string) => new File(dir(), `${id}.words.json`);
+/** A PDF from elsewhere: each page's own words, kept while its scanned pages wait to be read. */
+export const ownWordsOf = (id: string) => new File(dir(), `${id}.own.json`);
+
+/** The page pictures an attachment has waiting (looks through the folder: for the rare clean-up). */
+function picturesOf(id: string): File[] {
+  const name = new RegExp(`^${id}\\.p\\d+\\.jpg$`);
+  return dir()
+    .list()
+    .filter((f): f is File => f instanceof File && name.test(f.name));
+}
 
 export const newAttachmentId = () => `a${uuid().replace(/-/g, '').slice(0, 20)}`;
 
@@ -140,10 +152,12 @@ export async function addFile(
     ext,
     size: target.size ?? picked.size ?? 0,
     text: '',
-    readState: '',
+    // A PDF's words are read for search (its own, and its scanned pages' from pictures).
+    readState: isPdf ? 'waiting' : '',
     createdAt: Date.now(),
   };
   await save(a);
+  if (isPdf) readWordsSoon();
   return a;
 }
 
@@ -244,15 +258,13 @@ function deleteQuietly(f: File) {
 }
 
 /** Every file an attachment has (the file, the shown copy, read words, unread pages). */
-export function deleteFilesOf(a: Pick<Attachment, 'id' | 'ext'>) {
+export function deleteFilesOf(a: Pick<Attachment, 'id' | 'ext' | 'pages'>) {
   deleteQuietly(fileOf(a));
   deleteQuietly(viewOf(a.id));
   deleteQuietly(wordsOf(a.id));
-  for (let p = 1; p <= 60; p++) {
-    const f = pageOf(a.id, p);
-    if (!f.exists) break;
-    deleteQuietly(f);
-  }
+  deleteQuietly(ownWordsOf(a.id));
+  // A PDF's waiting pictures can be any of its pages (only its scanned ones).
+  for (let p = 1; p <= Math.max(60, a.pages ?? 0); p++) deleteQuietly(pageOf(a.id, p));
 }
 
 /**
@@ -387,36 +399,92 @@ let reading: Promise<void> | null = null;
 let again = false;
 let retry: ReturnType<typeof setTimeout> | null = null;
 
+/** What the hidden PDF reader gives back (pdf/pdfReader.tsx): each page's own words, and the
+ * pages it left as pictures (written to pageOf); or why it couldn't (`later`: try another time). */
+export type PdfWords = { pages: string[]; pictures: number[] } | { failed: string; password?: boolean; later?: boolean };
+let readPdf: ((a: Attachment) => Promise<PdfWords>) | null = null;
+export function setPdfReader(fn: (a: Attachment) => Promise<PdfWords>): void {
+  readPdf = fn;
+}
+/** Bigger PDFs aren't read on the phone. */
+const MAX_READ_BYTES = 50 * 1024 ** 2;
+
+/**
+ * A PDF from elsewhere (or a scan whose page pictures are gone): its own words, page by page.
+ * Gives the page count when some pages came back as pictures to read (their own words wait in
+ * ownWordsOf), or null when it's done one way or another (or will be tried another time).
+ */
+async function readOwnWords(a: Attachment): Promise<number | null> {
+  if (!readPdf) return null;
+  const set = (patch: Parameters<typeof updateAttachment>[2]) => changeNotes((d) => updateAttachment(d, a.id, patch));
+  const file = fileOf(a);
+  if (!file.exists || (file.size ?? 0) > MAX_READ_BYTES) {
+    logProblem('Reading a PDF’s words', new Error(`${a.name}: ${file.exists ? 'too big to read on the phone' : 'its file is missing'}`));
+    await set({ readState: 'failed' });
+    return null;
+  }
+  const r = await readPdf(a);
+  if ('failed' in r) {
+    for (const f of picturesOf(a.id)) deleteQuietly(f);
+    if (r.later) return null;
+    logProblem('Reading a PDF’s words', new Error(`${a.name}: ${r.failed}`));
+    await set({ readState: 'failed' });
+    return null;
+  }
+  if (!r.pictures.length || !CelestialOcr) {
+    for (const p of r.pictures) deleteQuietly(pageOf(a.id, p));
+    await set({ text: joinPages([], r.pages), readState: 'done', pages: r.pages.length });
+    return null;
+  }
+  const own = ownWordsOf(a.id);
+  own.create({ overwrite: true });
+  await own.write(JSON.stringify({ pages: r.pages }));
+  await set({ pages: r.pages.length });
+  return r.pages.length;
+}
+
 async function readWaiting(): Promise<void> {
-  if (!CelestialOcr) return;
   const db = await notesDb();
-  const waiting = (await listAttachments(db)).filter((a) => a.readState === 'waiting');
+  // PDFs from elsewhere weren't read before (left at ''): they are now.
+  const waiting = (await listAttachments(db)).filter((a) => a.readState === 'waiting' || (a.kind === 'pdf' && a.readState === ''));
   for (const a of waiting) {
     try {
-      // One entry per page, in order (null: that page's picture is missing).
+      let pageCount = a.pages ?? 0;
+      if (a.kind === 'pdf' && !ownWordsOf(a.id).exists && !pageOf(a.id, 1).exists) {
+        const read = await readOwnWords(a);
+        if (read === null) continue;
+        pageCount = read;
+      }
+      if (!CelestialOcr) continue;
+      const ownFile = a.kind === 'pdf' ? ownWordsOf(a.id) : null;
+      const own = ownFile?.exists ? ((JSON.parse(await ownFile.text()) as { pages?: string[] }).pages ?? []) : null;
+      // One entry per page, in order (null: that page has no picture: a PDF's page with its own words).
       const pages: (PageWords | null)[] = [];
       if (a.kind === 'photo') {
         const f = fileOf(a);
         if (f.exists) pages.push(await readPicture(f.uri));
       } else {
-        for (let p = 1; p <= (a.pages ?? 0); p++) {
+        for (let p = 1; p <= pageCount; p++) {
           const f = pageOf(a.id, p);
           pages.push(f.exists ? await readPicture(f.uri) : null);
         }
       }
-      const text = pages
-        .map((pg) => (pg ? pg.lines.map((l) => l.t).join('\n') : ''))
-        .join('\n\n')
-        .trim();
-      if (a.kind === 'pdf' && pages.some(Boolean)) {
+      const text = joinPages(
+        pages.map((pg) => (pg ? pg.lines.map((l) => l.t).join('\n') : null)),
+        own
+      );
+      // A scan made here gets its read words written into its PDF (pdf/scanWords.tsx); a PDF from
+      // elsewhere is left as it came (it may be signed).
+      if (a.kind === 'pdf' && !own && pages.some(Boolean)) {
         const wf = wordsOf(a.id);
         wf.create({ overwrite: true });
         await wf.write(JSON.stringify({ pages }));
       }
       await changeNotes((d) => updateAttachment(d, a.id, { text, readState: 'done' }));
       // The page pictures were only kept for reading.
-      if (a.kind === 'pdf') for (let p = 1; p <= (a.pages ?? 0); p++) deleteQuietly(pageOf(a.id, p));
-      if (a.kind === 'pdf') scanRead?.();
+      if (a.kind === 'pdf') for (let p = 1; p <= pageCount; p++) deleteQuietly(pageOf(a.id, p));
+      if (ownFile) deleteQuietly(ownFile);
+      if (a.kind === 'pdf' && !own) scanRead?.();
     } catch (e) {
       if ((e as { code?: string }).code === 'ERR_OCR_UNAVAILABLE') {
         // Google Play services is still fetching the reader: try again in a few minutes.
@@ -424,14 +492,14 @@ async function readWaiting(): Promise<void> {
         retry = setTimeout(readWordsSoon, 3 * 60_000);
         return;
       }
-      logProblem('Reading the words in a scan or photo', new Error(`${a.name}: ${why(e)}`));
-      // Its ⋯ sheet says so and offers to read again (a scan keeps its page pictures for that).
+      logProblem('Reading the words in a scan, photo or PDF', new Error(`${a.name}: ${why(e)}`));
+      // Its ⋯ sheet says so and offers to read again (the page pictures are kept for that).
       await changeNotes((d) => updateAttachment(d, a.id, { readState: 'failed' }));
     }
   }
 }
 
-/** Reads the words in waiting scans and photos, one at a time, in the background. */
+/** Reads the words in waiting scans, photos and PDFs, one at a time, in the background. */
 export function readWordsSoon(): void {
   if (reading) {
     again = true; // something new came in while reading: one more round after this one

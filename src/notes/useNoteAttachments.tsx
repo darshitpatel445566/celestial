@@ -14,7 +14,7 @@ import { AttachmentSheet, BusyPill, VoicePlayback, type VoiceControl } from './A
 import { DictateBar } from './DictateBar';
 import type { NoteEditor } from './editor/bridge';
 import type { AttachmentInfo, CelMessage } from './editor/protocol';
-import { addVoice, fileOf, pageOf, photoDataUrl, readWordsSoon } from './files';
+import { addVoice, fileOf, photoDataUrl, readWordsSoon } from './files';
 import { isMakingText, makeText, useMakingText, type TextLanguage } from './makeText';
 import { onNoteCommands, takePending } from './noteInbox';
 import { RecordSheet } from './RecordSheet';
@@ -134,12 +134,9 @@ export function useNoteAttachments({
     }
   };
 
-  /** Reads a photo's or scan's words again (a scan needs its page pictures, kept if reading failed). */
+  /** Reads a photo's, scan's or PDF's words again (a PDF without its page pictures is read afresh). */
   const reread = async (a: Attachment) => {
     try {
-      if (a.kind === 'pdf' && !pageOf(a.id, 1).exists) {
-        throw new Problem('This scan’s page pictures are no longer kept, so its words can’t be read again. Scan the pages again to get them.');
-      }
       await changeNotes((db) => updateAttachment(db, a.id, { readState: 'waiting', text: '' }));
       readWordsSoon();
       showToast('Reading its words again…', undefined, 'text-search');

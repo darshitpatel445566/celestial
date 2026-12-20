@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { parseSync } from '../supabase/functions/celestial/sync';
 import { startRevise, type Plan } from '../src/notes/revision';
-import { fileStamp, hash, stampOf, toFile, toFolder, toNote, toPlan, webLinks } from '../src/sync/copyRows';
+import { fileStamp, hash, MAX_SERVER_WORDS, stampOf, toFile, toFolder, toNote, toPlan, webLinks } from '../src/sync/copyRows';
 import type { Attachment } from '../src/notes/sql';
 
 let n = 0;
@@ -29,7 +29,7 @@ ok(() => assert.deepEqual(note.links.tasks, ['t1']));
 ok(() => assert.deepEqual(note.links.web, [{ url: 'https://youtu.be/x', title: '' }, { url: 'https://agmarknet.gov.in/rates?a=1&b=2', title: "today's rates" }]));
 ok(() => assert.match(note.markdown, /^## Grading\n\nDrier paddy ==fetches more==; see \[\[Mill rates\]\] and \[today's rates\]\(https:\/\/agmarknet\.gov\.in\/rates\?a=1&b=2\)\./));
 ok(() => assert.match(note.markdown, /→ Note: Week plan\n\n→ Reminder: Pay GST\n\nAsk the grader\n\n<https:\/\/youtu\.be\/x>/));
-ok(() => assert.deepEqual(Object.keys(note.info).sort(), ['checked', 'checks', 'extra', 'font', 'in_tasks', 'pin_folder', 'pin_home'], 'the rest of the row, without seq'));
+ok(() => assert.deepEqual(Object.keys(note.info).sort(), ['checked', 'checks', 'font', 'in_tasks', 'pin_folder', 'pin_home'], 'the rest of the row, without seq or its files’ words'));
 
 const parsed = parseSync({ notes: [note], removed: [], folders: [toFolder({ id: 'f1', parent_id: null, name: 'Mill', kind: 'folder', color: '#E8A800', favourite: 1, fav_order: 0, created_at: 1, updated_at: 2, deleted_at: null })] });
 ok(() => assert.ok(parsed.ok, parsed.ok ? '' : parsed.error));
@@ -74,5 +74,13 @@ ok(() => assert.ok(fparsed.ok && fparsed.value.files?.[0].info.pages === 3 && fp
 ok(() => assert.notEqual(fileStamp({ ...scan, readState: 'waiting', text: '' }), fileStamp(scan)));
 ok(() => assert.notEqual(fileStamp({ ...scan, marks: [] }), fileStamp(scan)));
 ok(() => assert.equal(fileStamp({ ...scan }), fileStamp(scan)));
+// A book-length PDF's words: the server keeps what it can index
+const book = toFile({ ...scan, text: 'x'.repeat(MAX_SERVER_WORDS + 50) });
+ok(() => assert.equal(book.text.length, MAX_SERVER_WORDS));
+const bigNote = toNote({ ...row, text: 'y'.repeat(MAX_SERVER_WORDS + 1) });
+ok(() => assert.equal((bigNote.text as string).length, MAX_SERVER_WORDS));
+// The server drops NULs (its database can't keep them) and cuts a file's words to what it indexes
+const nul = parseSync({ files: [{ ...asFile, text: 'Inv\u0000oice ' + 'z'.repeat(MAX_SERVER_WORDS) }] });
+ok(() => assert.ok(nul.ok && nul.value.files?.[0].text.startsWith('Invoice ') && nul.value.files?.[0].text.length === MAX_SERVER_WORDS));
 
 console.log(`serverCopy: ${n} passed`);

@@ -34,7 +34,8 @@ Run lint and typecheck before declaring any task done.
   root routes that open over the tabs. The quick note card, the web search sheet, Read aloud, Ask AI and the Notes
   side panel live over every screen in the root layout (`QuickNoteHost`, `WebSearchHost`,
   `ReadAloudHost`, `AskAiHost`, `SidePanelEdge`/`SidePanelHost`). The PDF viewer (`pdfview`) is a root
-  route too; `ScanWordsHost` (the hidden PDF tools page) lives in the root layout.
+  route too; `ScanWordsHost` (the hidden PDF tools page) and `PdfReaderHost` (the viewer page run out of
+  sight to read PDFs' words) live in the root layout.
 
 ## Building and shipping (this project)
 
@@ -71,7 +72,9 @@ celestial-audio (any recording → 16 kHz WAV for Make text), celestial-share (S
 ## The PDF pages (this project)
 
 The PDF viewer (`/pdfview`) and the hidden tools page that writes a scan's read words into its PDF
-are web pages too. Their source is `pdf-web/` (own package.json: PDF.js, pdf-lib, fontkit, the
+are web pages too. The viewer page also runs hidden (`src/notes/pdf/pdfReader.tsx`, command
+`words`) to give a PDF's own words and pictures of its scanned pages, which `files.ts` reads like
+a scan's; browser test: `python3 tests/page/test55.py`. Their source is `pdf-web/` (own package.json: PDF.js, pdf-lib, fontkit, the
 Devanagari font); the built pages are committed as `src/notes/pdf/pdfViewerHtml.js` and
 `pdfToolsHtml.js`. After changing `pdf-web/src` or `src/notes/pdf/protocol.ts`, run
 `npm --prefix pdf-web install` (once), `npx tsc -p pdf-web` and `npm --prefix pdf-web run build`.
