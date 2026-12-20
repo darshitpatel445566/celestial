@@ -263,7 +263,7 @@ export async function usage(sql: Sql, bucket: string): Promise<{ files: { bytes:
   // The plan's file space counts every bucket (Claude's pages too); the count is the notes' files.
   const [f] = await sql`
     select coalesce(sum((metadata ->> 'size')::bigint), 0)::bigint as bytes,
-      count(*) filter (where bucket_id = ${bucket})::int as count
+      count(*) filter (where bucket_id = ${bucket} and name like 'files/%')::int as count
     from storage.objects`;
   const [d] = await sql`select pg_database_size(current_database())::bigint as bytes`;
   return { files: { bytes: Number(f.bytes), count: Number(f.count) }, db: { bytes: Number(d.bytes) } };

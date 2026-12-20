@@ -190,10 +190,13 @@ async function main() {
   const [none2] = await pg`select count(*)::int as c from celestial.files`;
   ok(() => assert.equal(none2.c, 0));
   // How full: storage.objects is Supabase's; a stand-in here
-  await pg.unsafe('create schema if not exists storage; create table if not exists storage.objects (bucket_id text, metadata jsonb)');
-  await pg.unsafe("delete from storage.objects; insert into storage.objects values ('celestial-files', '{\"size\": 3000}'), ('claude-pages', '{\"size\": 500}')");
+  await pg.unsafe('drop table if exists storage.objects; create schema if not exists storage; create table storage.objects (bucket_id text, name text, metadata jsonb)');
+  // A daily backup takes space but isn't one of the notes' files.
+  await pg.unsafe(
+    "insert into storage.objects values ('celestial-files', 'files/n1/a.jpg', '{\"size\": 3000}'), ('celestial-files', 'backups/2026.json', '{\"size\": 200}'), ('claude-pages', 'p.html', '{\"size\": 500}')"
+  );
   const u = await usage(pg, 'celestial-files');
-  ok(() => assert.deepEqual(u.files, { bytes: 3500, count: 1 }));
+  ok(() => assert.deepEqual(u.files, { bytes: 3700, count: 1 }, 'all space counted; only notes’ files in the count'));
   ok(() => assert.ok(u.db.bytes > 1_000_000));
 
   ok(() => assert.equal(prefixQuery(["it's", 'GST-3B', '  ']), "'its':* & 'gst3b':*"));

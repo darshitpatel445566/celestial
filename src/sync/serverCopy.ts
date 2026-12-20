@@ -11,7 +11,7 @@
  * storage (the server says which it is missing). What was sent is remembered on the phone, so
  * only changes go next time; a failed copy is tried again later.
  */
-import { File } from 'expo-file-system';
+import { File, UploadType } from 'expo-file-system';
 import { AppState } from 'react-native';
 import { create } from 'zustand';
 
@@ -314,19 +314,22 @@ async function copyOnce(all: boolean): Promise<void> {
       useServerCopy.setState({ uploading: { done: i, total: todo.length } });
       const a = todo[i];
       const { url, path } = await call<{ url: string; path: string }>('/upload-url', { id: a.id });
-      const form = new FormData();
-      form.append('cacheControl', '3600');
-      // React Native sends the file from its place on the phone (nothing read into memory).
-      form.append('', { uri: fileOf(a).uri, name: `${a.id}.${a.ext}`, type: a.mime || 'application/octet-stream' } as unknown as Blob);
-      let res: Response;
+      // The file goes as it is, streamed by the phone's own uploader (React Native's form upload failed on his phone).
+      const mime = a.mime || 'application/octet-stream';
+      let res: { status: number; body: string };
       try {
-        res = await fetch(url, { method: 'PUT', body: form, headers: { 'x-upsert': 'true' } });
-      } catch {
-        throw new CopyError('No connection for uploading files just now; it carries on later.');
+        res = await fileOf(a).upload(url, {
+          httpMethod: 'PUT',
+          uploadType: UploadType.BINARY_CONTENT,
+          mimeType: mime,
+          headers: { 'x-upsert': 'true', 'Content-Type': mime },
+        });
+      } catch (e) {
+        logProblem('Uploading a file to the server', e);
+        throw new CopyError('Uploading files didn’t work just now (Settings → Problems says why); it tries again later.');
       }
-      if (!res.ok) {
-        const why = await res.text().catch(() => '');
-        logProblem('Uploading a file to the server', new Error(`${a.name}: ${res.status} ${why.slice(0, 300)}`));
+      if (res.status < 200 || res.status >= 300) {
+        logProblem('Uploading a file to the server', new Error(`${a.name}: ${res.status} ${res.body.slice(0, 300)}`));
         failed.add(a.id);
         continue;
       }
