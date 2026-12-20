@@ -261,4 +261,30 @@ test("an alarm's linked notes and a task's note come back from a backup", () => 
   assert.ok(back.ok && back.data.tasks?.[0].noteId === 'n4');
 });
 
+test('revision (schedules, plans, reminder times) and the browser travel in a backup', () => {
+  const data = {
+    items: [],
+    tags: [],
+    sliderHint: { alarm: true, pre: true },
+    tasks: [],
+    revisionTimes: [540, 1260, 5000],
+    browser: { bookmarks: [{ url: 'https://aishwaryarice.org', title: 'Aishwarya', at: 1 }], history: [] },
+    notes: {
+      folders: [],
+      notes: [],
+      revisions: [{ id: 'n1', revise: '{"plan":"p1","step":1}', next: '2026-12-21' }, { id: 7 }],
+      plans: [{ id: 'p1', name: 'Exams', gaps: '[7,12,18]', after: 'double', every: 0, is_default: 1, created_at: 1, updated_at: 2 }],
+    },
+  } as unknown as BackupData;
+  const back = parseBackup(makeBackup(data, NOW));
+  assert.ok(back.ok);
+  if (!back.ok) return;
+  assert.deepEqual(back.data.revisionTimes, [540, 1260], 'a time past midnight is dropped');
+  assert.equal((back.data.browser?.bookmarks as unknown[]).length, 1);
+  assert.deepEqual(back.data.notes?.revisions, [{ id: 'n1', revise: '{"plan":"p1","step":1}', next: '2026-12-21' }]);
+  assert.equal(back.data.notes?.plans?.[0].name, 'Exams');
+  assert.equal(back.data.notes?.plans?.[0].is_default, 1);
+  assert.equal(back.skipped, 1, 'the broken schedule is counted as skipped');
+});
+
 console.log(`backup tests: ${passed} passed`);

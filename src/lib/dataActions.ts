@@ -1,3 +1,5 @@
+import { useBrowser } from '../browser/store';
+import { reminderTimes, setReminderTimes, syncRevisionSoon } from '../notes/revisionReminders';
 import { File, FileMode, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 
@@ -23,7 +25,7 @@ export function currentData(): BackupData {
 
 /** Alarms and reminders, plus every note and folder. */
 export async function currentDataWithNotes(): Promise<BackupData> {
-  const data = currentData();
+  const data: BackupData = { ...currentData(), revisionTimes: reminderTimes(), browser: browserData() };
   try {
     return { ...data, notes: await exportAll(await notesDb()) };
   } catch (e) {
@@ -104,7 +106,7 @@ export async function saveBackupToPhone(file: File, choose = false): Promise<str
 }
 
 /** A backup file picked for restoring: its text, and (for a .zip) where its files are. */
-export type PickedBackup = { text: string; zip: File | null; files: number };
+export type PickedBackup = { text: string; zip: File | null; files: number; server?: boolean };
 
 /** Reads a backup file: a .zip from Celestial, or an older backup saved as text. */
 export async function readBackupFile(uri: string): Promise<PickedBackup> {
@@ -171,6 +173,27 @@ export function lastSharedAt(): number | null {
  * undone. Notes are added instead: none you have now is removed, and one edited since the backup
  * keeps your newer text. Resolves to how many notes came in.
  */
+/** The browser's kept state (its functions left out). */
+function browserData(): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(useBrowser.getState()).filter(([, v]) => typeof v !== 'function'));
+}
+
+/** The browser from a backup: bookmarks and recent pages are added to yours (by address); the rest replaces. */
+function restoreBrowser(b: Record<string, unknown>) {
+  const now = useBrowser.getState() as unknown as Record<string, unknown>;
+  const next: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(b)) {
+    const had = now[k];
+    if (!(k in now) || typeof had === 'function') continue;
+    if (Array.isArray(had) !== Array.isArray(v) || (had !== null && v !== null && typeof had !== typeof v)) continue;
+    if ((k === 'bookmarks' || k === 'history') && Array.isArray(had) && Array.isArray(v)) {
+      const seen = new Set(had.map((p) => (p as { url?: string }).url));
+      next[k] = [...had, ...v.filter((p) => typeof (p as { url?: unknown })?.url === 'string' && !seen.has((p as { url: string }).url))];
+    } else next[k] = v;
+  }
+  useBrowser.setState(next as Partial<ReturnType<typeof useBrowser.getState>>);
+}
+
 export async function applyBackup(data: BackupData): Promise<number> {
   try {
     appStorage.setItem(UNDO_KEY, JSON.stringify({ at: Date.now(), data: currentData() }));
@@ -178,6 +201,13 @@ export async function applyBackup(data: BackupData): Promise<number> {
     logProblem('Keeping a copy before the restore', e);
   }
   useStore.setState({ items: data.items, tags: data.tags, sliderHint: data.sliderHint, tasks: data.tasks ?? [] });
+  try {
+    if (data.revisionTimes?.length) setReminderTimes(data.revisionTimes);
+    if (data.browser) restoreBrowser(data.browser);
+  } catch (e) {
+    logProblem('Restoring revision times or the browser', e);
+  }
+  syncRevisionSoon();
   const notes = data.notes;
   if (!notes || (notes.notes.length === 0 && notes.folders.length === 0)) return 0;
   try {

@@ -5,7 +5,9 @@ import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { countsLine, parseBackup } from '../lib/backup';
+import { connectorLive } from '../claude/connector';
 import { applyBackup, currentData, readBackupFile, restoreFiles, undoRestore, type PickedBackup } from '../lib/dataActions';
+import { fetchServerFiles, serverBackups, serverBackupText, type ServerBackup } from '../sync/serverCopy';
 import { success } from '../lib/haptics';
 import { fmtStamp, logProblem } from '../lib/problems';
 import { useUi } from '../lib/store';
@@ -22,6 +24,37 @@ export default function Restore() {
   const [file, setFile] = useState<(PickedBackup & { name: string }) | null>(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [onServer, setOnServer] = useState<ServerBackup[] | null>(null);
+
+  /** The daily backups kept on his server (newest first). */
+  const listServer = async () => {
+    setProblem('');
+    setBusy('Looking at your server…');
+    try {
+      const list = await serverBackups();
+      setOnServer(list);
+      if (!list.length) setProblem('No backups on your server yet: the first is made within a day of copying notes there.');
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const pickServer = async (b: ServerBackup) => {
+    setProblem('');
+    setBusy('Getting the backup…');
+    try {
+      const text = await serverBackupText(b.name);
+      setFile({ text, zip: null, files: 0, server: true, name: `Your server, ${Date.parse(b.at) ? fmtStamp(Date.parse(b.at)) : b.name}` });
+      setOnServer(null);
+    } catch (e) {
+      logProblem('Getting a backup from the server', e);
+      setProblem(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
   const source = file ? file.text : text;
   const parsed = useMemo(() => (source.trim() ? parseBackup(source) : null), [source]);
 
@@ -57,6 +90,15 @@ export default function Restore() {
           style: 'destructive',
           onPress: async () => {
             const notes = await applyBackup(parsed.data);
+            if (file?.server) {
+              try {
+                await fetchServerFiles(parsed.data.notes?.attachments ?? [], setBusy);
+              } catch (e) {
+                logProblem('Bringing back notes’ files from the server', e);
+                showToast(`Notes are back, but some files couldn’t be: ${e instanceof Error ? e.message : String(e)}`);
+              }
+              setBusy(null);
+            }
             if (file?.zip) {
               try {
                 await restoreFiles(file.zip, setBusy);
@@ -93,6 +135,24 @@ export default function Restore() {
           Choose the backup file you saved (a .zip from Celestial, with notes’ photos, scans and voice notes).
         </T>
         <Button label="Choose backup file" kind="secondary" icon="folder-open-outline" onPress={choose} disabled={!!busy} />
+        {connectorLive() ? (
+          <Button label="From your server" kind="secondary" icon="cloud-download-outline" onPress={() => void listServer()} disabled={!!busy} />
+        ) : null}
+        {onServer?.map((b) => (
+          <Pressable
+            key={b.name}
+            onPress={() => void pickServer(b)}
+            style={({ pressed }) => [s.serverRow, pressed && { opacity: 0.6 }]}
+            accessibilityRole="button">
+            <Icon name="backup-restore" size={20} c={color.ink2} />
+            <T v="body" style={s.flex}>
+              {fmtStamp(Date.parse(b.at) || 0)}
+            </T>
+            <T v="foot" c={color.ink2}>
+              {b.size > 1024 ** 2 ? `${(b.size / 1024 ** 2).toFixed(1)} MB` : `${Math.max(1, Math.round(b.size / 1024))} KB`}
+            </T>
+          </Pressable>
+        ))}
         {busy ? (
           <T v="foot" c={color.ink2}>
             {busy}
@@ -185,6 +245,8 @@ export default function Restore() {
 }
 
 const s = StyleSheet.create({
+  serverRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
+  flex: { flex: 1 },
   root: { flex: 1, backgroundColor: color.bg },
   header: {
     height: 60,

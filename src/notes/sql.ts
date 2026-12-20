@@ -1590,6 +1590,21 @@ export type NotesBackup = {
   attachments?: Attachment[];
   /** Highlights made on web pages in Celestial's browser */
   webHighlights?: WebHighlight[];
+  /** Notes under revision: plan, history and next day (backups before 20 Dec 2026 have none) */
+  revisions?: { id: string; revise: string; next: string | null }[];
+  /** Saved revision plans, as stored */
+  plans?: PlanRow[];
+};
+
+export type PlanRow = {
+  id: string;
+  name: string;
+  gaps: string;
+  after: string;
+  every: number;
+  is_default: number;
+  created_at: number;
+  updated_at: number;
 };
 
 /** Everything, Recently deleted included. */
@@ -1597,7 +1612,18 @@ export async function exportAll(db: SqlDb): Promise<NotesBackup> {
   const folders = (await db.all<FolderSql>('SELECT * FROM folders WHERE deleted_at IS NULL')).map(toFolder);
   const notes = (await db.all<NoteSql>(`SELECT *, ${PINS} FROM notes`)).map(toNote);
   const webHighlights = (await db.all<WebHighlightSql>('SELECT * FROM web_highlights ORDER BY created_at')).map(toWebHighlight);
-  return { folders, notes, attachments: await listAttachments(db), ...(webHighlights.length ? { webHighlights } : {}) };
+  const revisions = (
+    await db.all<{ id: string; revise: string; revise_next: string | null }>('SELECT id, revise, revise_next FROM notes WHERE revise IS NOT NULL')
+  ).map((r) => ({ id: r.id, revise: r.revise, next: r.revise_next }));
+  const plans = await db.all<PlanRow>('SELECT id, name, gaps, after, every, is_default, created_at, updated_at FROM revision_plans');
+  return {
+    folders,
+    notes,
+    attachments: await listAttachments(db),
+    ...(webHighlights.length ? { webHighlights } : {}),
+    ...(revisions.length ? { revisions } : {}),
+    ...(plans.length ? { plans } : {}),
+  };
 }
 
 /**
@@ -1688,6 +1714,16 @@ export async function importAll(db: SqlDb, backup: NotesBackup): Promise<number>
       }
       added += 1;
     }
+    // Revision: plans first (one default at most), then each note's schedule and history.
+    if ((backup.plans ?? []).some((p) => p.is_default)) await db.run('UPDATE revision_plans SET is_default = 0');
+    for (const p of backup.plans ?? []) {
+      await db.run(
+        `INSERT OR REPLACE INTO revision_plans (id, name, gaps, after, every, is_default, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [p.id, p.name, p.gaps, p.after, p.every, p.is_default ? 1 : 0, p.created_at, p.updated_at]
+      );
+    }
+    for (const r of backup.revisions ?? []) await db.run('UPDATE notes SET revise = ?, revise_next = ? WHERE id = ?', [r.revise, r.next, r.id]);
   });
   return added;
 }

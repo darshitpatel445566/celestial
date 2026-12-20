@@ -11,10 +11,13 @@
  * storage (the server says which it is missing). What was sent is remembered on the phone, so
  * only changes go next time; a failed copy is tried again later.
  */
+import { File } from 'expo-file-system';
 import { AppState } from 'react-native';
 import { create } from 'zustand';
 
 import { CONNECTOR_URL, claudeKey, connectorLive } from '../claude/connector';
+import { makeBackup } from '../lib/backup';
+import { currentDataWithNotes } from '../lib/dataActions';
 import { fmtTime, repeatLabel } from '../lib/format';
 import { logProblem } from '../lib/problems';
 import { nextRing, titleOf } from '../lib/schedule';
@@ -22,7 +25,7 @@ import { appStorage } from '../lib/storage';
 import { useStore } from '../lib/store';
 import { fileOf } from '../notes/files';
 import { listPlans } from '../notes/revisionDb';
-import { listAttachments } from '../notes/sql';
+import { listAttachments, type Attachment } from '../notes/sql';
 import { notesDb, onNotesChanged } from '../notes/store';
 import { fileStamp, hash, stampOf, toFile, toFolder, toNote, toPlan, type Row, type Stamp } from './copyRows';
 
@@ -40,6 +43,8 @@ export type CopyState = {
   uploading: { done: number; total: number } | null;
   /** How full the server is (bytes), as it last said */
   usage: Usage | null;
+  /** The last daily backup kept on the server */
+  backedUpAt: number | null;
 };
 
 export type Usage = { files: { bytes: number; count: number; limit: number }; db: { bytes: number; limit: number }; at: number };
@@ -58,6 +63,7 @@ type Saved = {
   /** When the server last had no file missing */
   uploadsDoneAt?: number;
   usage?: Usage;
+  backedUpAt?: number;
   at: number | null;
   count: number | null;
 };
@@ -85,9 +91,58 @@ export const useServerCopy = create<CopyState>()(() => ({
   waiting: 0,
   uploading: null,
   usage: begun.usage ?? null,
+  backedUpAt: begun.backedUpAt ?? null,
 }));
 
 class CopyError extends Error {}
+
+const BACKUP_EVERY = 24 * 60 * 60_000;
+
+async function backupToServer(): Promise<void> {
+  const text = makeBackup(await currentDataWithNotes());
+  const res = await fetch(`${CONNECTOR_URL}/backup`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${claudeKey()}`, 'Content-Type': 'application/json' },
+    body: text,
+  });
+  if (!res.ok) throw new Error(`The server answered ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`);
+}
+
+export type ServerBackup = { name: string; size: number; at: string };
+
+/** The daily backups on the server, newest first. */
+export async function serverBackups(): Promise<ServerBackup[]> {
+  return (await call<{ backups: ServerBackup[] }>('/backups')).backups;
+}
+
+/** One backup's text, from the server. */
+export async function serverBackupText(name: string): Promise<string> {
+  const res = await fetch(`${CONNECTOR_URL}/backup?name=${encodeURIComponent(name)}`, { headers: { Authorization: `Bearer ${claudeKey()}` } });
+  if (!res.ok) throw new Error(`The server answered ${res.status}`);
+  return res.text();
+}
+
+/** After restoring from the server: notes' files that aren't on this phone come down. Gives how many. */
+export async function fetchServerFiles(atts: Attachment[], progress: (text: string) => void = () => {}): Promise<number> {
+  const todo = atts.filter((a) => !fileOf(a).exists);
+  let got = 0;
+  for (let i = 0; i < todo.length; i += 100) {
+    const part = todo.slice(i, i + 100);
+    const { urls } = await call<{ urls: Record<string, string> }>('/file-urls', { ids: part.map((a) => a.id) });
+    for (const a of part) {
+      progress(`Getting files from your server… ${Math.min(i + part.indexOf(a) + 1, todo.length)} of ${todo.length}`);
+      const url = urls[a.id];
+      if (!url) continue;
+      try {
+        await File.downloadFileAsync(url, fileOf(a));
+        got += 1;
+      } catch (e) {
+        logProblem('Getting a file from your server', e);
+      }
+    }
+  }
+  return got;
+}
 
 function itemRows() {
   return useStore.getState().items.map((i) => {
@@ -196,6 +251,17 @@ async function copyOnce(all: boolean): Promise<void> {
   const skipped =
     fileQueue.length || filesGone.length || Date.now() - (saved.uploadsDoneAt ?? 0) > UPLOAD_CHECK ? await uploadMissing() : 0;
   if (changed || fileQueue.length || filesGone.length || !saved.usage || Date.now() - saved.usage.at > USAGE_CHECK) await refreshUsage(saved);
+  // Once a day: the whole backup (everything but the files, which are there already) kept on the server.
+  if (Date.now() - (saved.backedUpAt ?? 0) > BACKUP_EVERY) {
+    try {
+      await backupToServer();
+      saved.backedUpAt = Date.now();
+      keep(saved);
+      useServerCopy.setState({ backedUpAt: saved.backedUpAt });
+    } catch (e) {
+      logProblem('The daily backup on your server', e);
+    }
+  }
   if (skipped) throw new CopyError(`${skipped} ${skipped === 1 ? 'file' : 'files'} didn’t upload; it tries again later.`);
 
   async function copyFiles() {

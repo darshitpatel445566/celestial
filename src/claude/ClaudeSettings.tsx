@@ -116,6 +116,11 @@ export function ClaudeSettings() {
             {usage.files.count} {usage.files.count === 1 ? 'file' : 'files'} (photos, PDFs, voice notes) · the notes themselves take {size(usage.db.bytes)} of{' '}
             {size(usage.db.limit)}
           </T>
+          <T v="foot" c={color.ink2}>
+            {copy.backedUpAt
+              ? `Daily backup on your server: last ${when(copy.backedUpAt)}. The last 14 are kept (Settings → Restore → From your server).`
+              : 'A backup goes to your server once a day (the last 14 are kept).'}
+          </T>
         </View>
       ) : null}
       <Sheet visible={editing} onClose={() => setEditing(false)} title="Connector key" onShow={() => input.current?.focus()}>

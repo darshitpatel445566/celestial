@@ -201,6 +201,53 @@ Deno.serve(async (req) => {
     if (path === '/missing' && req.method === 'GET') {
       return json({ ids: await missingFiles(await db()) });
     }
+    // Daily backups: the phone's backup.json (everything but the files, which are here already).
+    if (path === '/backup' && req.method === 'POST') {
+      const text = await req.text();
+      if (!text.startsWith('{') || !text.includes('"app":"celestial"')) return json({ error: 'Not a Celestial backup' }, 400);
+      if (text.length > 45 * 1024 ** 2) return json({ error: 'The backup is too big for one file' }, 413);
+      const test = url.searchParams.get('selftest') === '1';
+      const name = test ? 'selftest.json' : `${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+      const bucketF = await filesBucket();
+      const { error } = await bucketF.upload(`backups/${name}`, new Blob([text], { type: 'application/json' }), { upsert: true, contentType: 'application/json' });
+      if (error) return json({ error: error.message }, 500);
+      if (!test) {
+        // The newest 14 are kept.
+        const { data: all } = await bucketF.list('backups', { limit: 1000, sortBy: { column: 'name', order: 'desc' } });
+        const old = (all ?? []).filter((f) => f.name !== 'selftest.json').slice(14).map((f) => `backups/${f.name}`);
+        if (old.length) await bucketF.remove(old);
+      }
+      return json({ name, size: text.length });
+    }
+    if (path === '/backups' && req.method === 'GET') {
+      const { data: all, error } = await (await filesBucket()).list('backups', { limit: 100, sortBy: { column: 'name', order: 'desc' } });
+      if (error) return json({ error: error.message }, 500);
+      const list = (all ?? [])
+        .filter((f) => f.name.endsWith('.json') && f.name !== 'selftest.json')
+        .map((f) => ({ name: f.name, size: Number((f.metadata as { size?: number } | null)?.size ?? 0), at: f.created_at }));
+      return json({ backups: list });
+    }
+    if (path === '/backup' && req.method === 'GET') {
+      const name = url.searchParams.get('name') ?? '';
+      if (!/^[\w.-]+\.json$/.test(name)) return json({ error: 'Which backup?' }, 400);
+      const { data, error } = await (await filesBucket()).download(`backups/${name}`);
+      if (error || !data) return json({ error: error?.message ?? 'Not found' }, 404);
+      return new Response(await data.text(), { headers: { 'Content-Type': 'application/json' } });
+    }
+    // Restoring from the server: where each file can be downloaded (an hour).
+    if (path === '/file-urls' && req.method === 'POST') {
+      const b = (await bodyOf(req)) as { ids?: unknown } | null;
+      const ids = Array.isArray(b?.ids) ? b.ids.filter((x): x is string => typeof x === 'string').slice(0, 200) : [];
+      const sql = await db();
+      const rows = ids.length ? await sql`select id, path from celestial.files where id in (select jsonb_array_elements_text(${ids}::jsonb)) and path is not null` : [];
+      const bucketF = await filesBucket();
+      const urls: Record<string, string> = {};
+      for (const r of rows) {
+        const { data } = await bucketF.createSignedUrl(r.path as string, 3600);
+        if (data?.signedUrl) urls[r.id as string] = data.signedUrl;
+      }
+      return json({ urls });
+    }
     if (path === '/usage' && req.method === 'GET') {
       const u = await usage(await db(), FILES);
       return json({ files: { ...u.files, limit: LIMIT_FILES }, db: { ...u.db, limit: LIMIT_DB } });

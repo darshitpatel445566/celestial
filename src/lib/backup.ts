@@ -34,6 +34,10 @@ export type BackupData = {
   tasks?: QuickTask[];
   /** Notes and their folders, Recently deleted included */
   notes?: NotesBackup;
+  /** Revision reminder times (minutes after midnight) */
+  revisionTimes?: number[];
+  /** Celestial's browser: bookmarks, recent pages, tab groups (as its store keeps them) */
+  browser?: Record<string, unknown>;
 };
 
 type BackupFile = {
@@ -317,6 +321,28 @@ export function normalizeNotes(v: unknown): { notes: NotesBackup; skipped: numbe
     });
   }
   if (marks.length) out.webHighlights = marks;
+  const revisions: NonNullable<NotesBackup['revisions']> = [];
+  for (const r of Array.isArray(v.revisions) ? v.revisions : []) {
+    if (isObj(r) && isStr(r.id) && r.id && isStr(r.revise) && r.revise) revisions.push({ id: r.id, revise: r.revise, next: isStr(r.next) ? r.next : null });
+    else skipped++;
+  }
+  if (revisions.length) out.revisions = revisions;
+  const plans: NonNullable<NotesBackup['plans']> = [];
+  for (const p of Array.isArray(v.plans) ? v.plans : []) {
+    if (isObj(p) && isStr(p.id) && p.id && isStr(p.name) && isStr(p.gaps) && isStr(p.after)) {
+      plans.push({
+        id: p.id,
+        name: p.name,
+        gaps: p.gaps,
+        after: p.after,
+        every: isNum(p.every) ? p.every : 0,
+        is_default: p.is_default ? 1 : 0,
+        created_at: isNum(p.created_at) ? p.created_at : Date.now(),
+        updated_at: isNum(p.updated_at) ? p.updated_at : Date.now(),
+      });
+    } else skipped++;
+  }
+  if (plans.length) out.plans = plans;
   return { notes: out, skipped };
 }
 
@@ -379,6 +405,10 @@ export function parseBackup(text: string): ParsedBackup {
       sliderHint: { alarm: hint.alarm !== false, pre: hint.pre !== false },
       tasks: (Array.isArray(data.tasks) ? data.tasks : []).map(normalizeQuickTask).filter((t): t is QuickTask => t !== null),
       ...(notes ? { notes: notes.notes } : {}),
+      ...(Array.isArray(data.revisionTimes)
+        ? { revisionTimes: data.revisionTimes.filter((t): t is number => isNum(t) && t >= 0 && t < 1440) }
+        : {}),
+      ...(isObj(data.browser) ? { browser: data.browser } : {}),
     },
     madeAt,
     skipped: skipped + (notes?.skipped ?? 0),

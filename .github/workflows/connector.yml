@@ -124,6 +124,13 @@ jobs:
           [[ "$read" == *"selftest.jpg"* && "$read" == *"view_photo"* ]] || { echo "::error::read_notes did not show the photo: $read"; exit 1; }
           seen=$(rpc "$(jq -nc --arg f "$fid" '{jsonrpc: "2.0", id: 6, method: "tools/call", params: {name: "view_photo", arguments: {id: $f}}}')")
           [[ "$seen" == *'"type":"image"'* && "$seen" == *'image/jpeg'* ]] || { echo "::error::view_photo did not give the picture: ${seen:0:400}"; exit 1; }
+          # The daily backup: kept, fetched back, not listed as his (selftest), and a file's download link.
+          code=$(curl -s -o /tmp/out -w '%{http_code}' -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary '{"app":"celestial","kind":"backup","version":2,"data":{"items":[]}}' "$base/backup?selftest=1"); cat /tmp/out; echo
+          [ "$code" = "200" ] || { echo "::error::POST /backup answered $code"; exit 1; }
+          back=$(get "backup?name=selftest.json"); [[ "$back" == *'"app":"celestial"'* ]] || { echo "::error::GET /backup gave: ${back:0:200}"; exit 1; }
+          list=$(get backups); [[ "$list" == *'"backups"'* && "$list" != *selftest* ]] || { echo "::error::/backups: ${list:0:300}"; exit 1; }
+          urls=$(curl -s -X POST -H "$auth" -H 'Content-Type: application/json' -d "$(jq -nc --arg f "$fid" '{ids: [$f]}')" "$base/file-urls")
+          [[ "$urls" == *"$fid"*http* ]] || { echo "::error::/file-urls: ${urls:0:300}"; exit 1; }
           code=$(send "$(jq -nc --arg n "$nid" --arg f "$fid" '{notes: [], removed: [$n], files_removed: [$f]}')" sync); cat /tmp/out; echo
           [ "$code" = "200" ] || { echo "::error::erasing the test note and file answered $code"; exit 1; }
           echo "Files go up, are counted, Claude reads their words and sees the photo"

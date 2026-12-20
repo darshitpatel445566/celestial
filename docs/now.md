@@ -3,6 +3,19 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 20 Dec 17:50: backup round (quick update) — revision + browser in backups, daily server backup. Status: PUSHING.
+His choice (17:34): gaps + daily server backup; the .zip export stays (Settings → Back up) and now holds it all.
+- Backups (.zip / backup.json): notes.revisions [{id, revise, next}], notes.plans (revision_plans rows),
+  revisionTimes, browser (the browser store minus functions; restore merges bookmarks/history by url,
+  replaces the rest). parseBackup/normalizeNotes validate; importAll writes plans (one default) + schedules.
+- Server: POST /backup (raw backup text → files bucket backups/<ISO>.json, newest 14 kept; ?selftest=1 →
+  backups/selftest.json, never listed), GET /backups, GET /backup?name=, POST /file-urls {ids} → signed links.
+- Phone: serverCopy backs up once a day after a copy (backedUpAt; Settings → Claude line); Restore →
+  "From your server" lists them; picking one restores like a file, then fetchServerFiles downloads every
+  attachment missing on the phone. tests: backup 16; all green.
+NEXT (his order): one APK with the notification items (revision rows Done/Skip/Snooze, Dismiss/Done,
+pre-alarm Mark done, ring screen linked items, tab pictures); WhatsApp; widgets last.
+
 ## 20 Dec 14:20: photo reading fixes (quick update) + Claude's view_photo. Status: SHIPPED (ship run 50603519387; connector run 50603519358, live check got an image back).
 His answers (14:10): keep the capture as it is (switch to Celestial and back: "its working is more important");
 do the photo fixes; NEXT USAGE WINDOW: backup (Settings → backup carrying revision plans etc., see below).
