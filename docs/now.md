@@ -22,6 +22,11 @@ build the APK now, limited usage left: capture first; revision notification rows
   (FolderSheet onPickNote; sendInto appends via appendToNote, moves voice notes). Settings → "Capture
   from any app" (CaptureSettings: Set up → android.settings.VOICE_INPUT_SETTINGS).
 NEXT: watch the APK run; then tell him how to set it up and test (Chrome, YouTube, Instagram).
+13:05 he: "App not update as package appears to be invalid". Checked: build 61 zip whole, same signing cert as
+38 (v2 fac61745…), versionCode 1, arsc fine. Install check workflow (.github/workflows/install-check.yml,
+by hand) on an Android 16 emulator: build 38 then 61 over it → Success (run 50597474892). So: his download.
+Asked him to delete and download again (~121 MB), never uninstall. Note: an APK update may clear the
+assistant choice (he re-picks Celestial in Settings → Capture from any app).
 
 ## 20 Dec 14:10: Update 55 — PDFs from elsewhere are read for search and Claude. Status: SHIPPED (run 50590656640, quick update; connector run 50590656614 passed).
 Before: only scans made in the app and photos were read; a PDF added from the phone/Drive had no words.
