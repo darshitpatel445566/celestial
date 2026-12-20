@@ -3,7 +3,7 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
-## 20 Dec 18:40: two space bars, notes counts, 15-day backups (quick update + server). Status: PUSHING.
+## 20 Dec 18:40: two space bars, notes counts, 15-day backups (quick update + server). Status: SHIPPED (ship 50628780954, connector 50628780955).
 His asks (18:30): a bar per allowance; why 13 MB with most notes deleted; erased in Recently deleted → gone
 from the server?; is there separate space for backups; keep 15 days and a place in Settings to restore them.
 - Server: erasing for good deletes the note from the server at once; its files move to celestial.erased_files
