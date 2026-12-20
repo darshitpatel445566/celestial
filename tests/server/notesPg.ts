@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import postgres from 'postgres';
 
-import { applySync, ensureSchema, makeNoteStore, prefixQuery, type Sql } from '../../supabase/functions/celestial/notes';
+import { applySync, ensureSchema, fileForUpload, makeNoteStore, markUploaded, missingFiles, prefixQuery, usage, type Sql } from '../../supabase/functions/celestial/notes';
 import { parseSync } from '../../supabase/functions/celestial/sync';
 import { toNote, toPlan } from '../../src/sync/copyRows';
 import { startRevise, advance, type Plan } from '../../src/notes/revision';
@@ -15,6 +15,11 @@ const sync = async (body: unknown) => {
   const p = parseSync(body);
   if (!p.ok) throw new Error(p.error);
   return applySync(pg, p.value);
+};
+const parsed = (body: unknown) => {
+  const p = parseSync(body);
+  if (!p.ok) throw new Error(p.error);
+  return p.value;
 };
 
 async function main() {
@@ -46,7 +51,7 @@ async function main() {
     ],
     tasks: [{ id: 't1', text: 'Ask the grader', label: 'today', note_id: 'n1' }],
   });
-  ok(() => assert.deepEqual(r, { ok: true, saved: 4, removed: 0, notes: 4 }));
+  ok(() => assert.deepEqual(r, { ok: true, saved: 4, removed: 0, notes: 4, files: 0 }));
 
   const folders = await store.folders();
   ok(() => assert.deepEqual(folders.map((f) => [f.name, f.parentId, f.notes]), [['Inbox', null, 1], ['Mill', null, 1], ['Rates', 'f1', 1]]));
@@ -78,7 +83,7 @@ async function main() {
 
   // Changed and erased on the phone; alarms list now empty, tasks not sent (kept).
   const r2 = await sync({ notes: [{ id: 'n2', folder_id: 'f2', title: 'Mill rates (Dec)', text: 'Paddy 2,350', updated_at: t0 + 20_000 }], removed: ['n4'], items: [] });
-  ok(() => assert.deepEqual(r2, { ok: true, saved: 1, removed: 1, notes: 3 }));
+  ok(() => assert.deepEqual(r2, { ok: true, saved: 1, removed: 1, notes: 3, files: 0 }));
   const [n2] = await store.read(['n2']);
   ok(() => assert.equal(n2.title, 'Mill rates (Dec)'));
   ok(() => assert.equal(n2.markdown, 'Paddy 2,350', 'no Markdown sent: the words'));
@@ -139,6 +144,57 @@ async function main() {
   await pg.unsafe("update celestial.meta set value = 'Mars/Olympus' where key = 'tz'");
   const mars = await store.revisions(1);
   ok(() => assert.match(mars.today, /^\d{4}-\d{2}-\d{2}$/));
+
+  // Files: the words read from photos and PDFs, found and read with their notes; uploads; erasing.
+  const file = (id: string, noteId: string, kind: string, name: string, text: string, size = 1000) => ({
+    id, note_id: noteId, kind, name, mime: kind === 'pdf' ? 'application/pdf' : 'image/jpeg', size, text, read_state: text ? 'done' : 'waiting',
+    info: { ext: kind === 'pdf' ? 'pdf' : 'jpg', pages: kind === 'pdf' ? 3 : null }, created_at: t0,
+  });
+  await sync({ notes: [], files: [file('fa', 'n1', 'photo', 'bill.jpg', 'Invoice 4471 sortex spare belt'), file('fb', 'n1', 'pdf', 'rates.pdf', 'मंडी भाव धान'), file('fc', 'n2', 'photo', 'blank.jpg', '')] });
+  const byBill = await store.find({ words: ['sortex'], folderId: null, limit: 10, deleted: false });
+  ok(() => assert.deepEqual(byBill.map((x) => x.id), ['n1'], 'a note is found by its photo’s words'));
+  ok(() => assert.match(byBill[0].snippet, /\*\*sortex\*\*/i));
+  const byHindi = await store.find({ words: ['धान'], folderId: null, limit: 10, deleted: false });
+  ok(() => assert.deepEqual(byHindi.map((x) => x.id), ['n1']));
+  const [withFiles] = await store.read(['n1']);
+  ok(() => assert.deepEqual(withFiles.files?.map((f) => [f.id, f.kind, f.pages, f.stored]), [['fa', 'photo', null, false], ['fb', 'pdf', 3, false]]));
+  const up = await fileForUpload(pg, 'fb');
+  ok(() => assert.deepEqual(up, { path: 'files/n1/fb.pdf', size: 1000, mime: 'application/pdf' }));
+  const none = await fileForUpload(pg, 'nope');
+  ok(() => assert.equal(none, null));
+  const before = await missingFiles(pg);
+  ok(() => assert.deepEqual(before.sort(), ['fa', 'fb', 'fc']));
+  await markUploaded(pg, 'fb', 'files/n1/fb.pdf');
+  const after = await missingFiles(pg);
+  ok(() => assert.deepEqual(after.sort(), ['fa', 'fc']));
+  const [afterUp] = await store.read(['n1']);
+  ok(() => assert.equal(afterUp.files?.find((f) => f.id === 'fb')?.stored, true));
+  // The same file sent again keeps its upload; a changed size means it must go up again
+  await sync({ notes: [], files: [file('fb', 'n1', 'pdf', 'rates.pdf', 'मंडी भाव धान चावल')] });
+  const [same] = await store.read(['n1']);
+  ok(() => assert.equal(same.files?.find((f) => f.id === 'fb')?.stored, true));
+  ok(() => assert.match(same.files?.find((f) => f.id === 'fb')?.words ?? '', /चावल/));
+  await sync({ notes: [], files: [file('fb', 'n1', 'pdf', 'rates.pdf', 'मंडी भाव', 2000)] });
+  const [resized] = await pg`select uploaded_at, path from celestial.files where id = 'fb'`;
+  ok(() => assert.equal(resized.uploaded_at, null));
+  const gone: string[] = [];
+  await applySync(pg, parsed({ notes: [], files_removed: ['fb', 'fc'] }), gone);
+  ok(() => assert.deepEqual(gone, ['files/n1/fb.pdf']));
+  const [left] = await pg`select count(*)::int as c from celestial.files`;
+  ok(() => assert.equal(left.c, 1));
+  // Erasing a note for good takes its files (and their stored copies) with it
+  await markUploaded(pg, 'fa', 'files/n1/fa.jpg');
+  const withNote: string[] = [];
+  await applySync(pg, parsed({ notes: [], removed: ['n1'] }), withNote);
+  ok(() => assert.deepEqual(withNote, ['files/n1/fa.jpg']));
+  const [none2] = await pg`select count(*)::int as c from celestial.files`;
+  ok(() => assert.equal(none2.c, 0));
+  // How full: storage.objects is Supabase's; a stand-in here
+  await pg.unsafe('create schema if not exists storage; create table if not exists storage.objects (bucket_id text, metadata jsonb)');
+  await pg.unsafe("delete from storage.objects; insert into storage.objects values ('celestial-files', '{\"size\": 3000}'), ('claude-pages', '{\"size\": 500}')");
+  const u = await usage(pg, 'celestial-files');
+  ok(() => assert.deepEqual(u.files, { bytes: 3500, count: 1 }));
+  ok(() => assert.ok(u.db.bytes > 1_000_000));
 
   ok(() => assert.equal(prefixQuery(["it's", 'GST-3B', '  ']), "'its':* & 'gst3b':*"));
   ok(() => assert.equal(prefixQuery(['!!', '']), null));

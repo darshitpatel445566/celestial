@@ -1,11 +1,19 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
 
 import { Button, Sheet } from '../ui/controls';
 import { T } from '../ui/Text';
 import { color, SIDE } from '../ui/theme';
-import { copyToServer, useServerCopy } from '../sync/serverCopy';
+import { checkUsage, copyToServer, useServerCopy } from '../sync/serverCopy';
 import { canConnectClaude, connectorLive, setClaudeKey, syncClaude, useClaude } from './connector';
+
+/** "45 MB" under a GB, else "1.25 GB". */
+function size(bytes: number): string {
+  const gb = bytes / 1024 ** 3;
+  if (gb >= 1) return `${gb.toFixed(2).replace(/\.?0+$/, '')} GB`;
+  const mb = bytes / 1024 ** 2;
+  return `${mb < 10 ? mb.toFixed(1).replace(/\.0$/, '') : Math.round(mb)} MB`;
+}
 
 function when(at: number): string {
   const d = new Date(at);
@@ -21,6 +29,9 @@ export function ClaudeSettings() {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const input = useRef<TextInputInstance>(null);
+  useEffect(() => {
+    void checkUsage();
+  }, []);
   if (!canConnectClaude()) return null;
 
   const line = !key
@@ -34,9 +45,14 @@ export function ClaudeSettings() {
             ? 'Connected. New pages arrive in the Claude tab; while Celestial is closed, it checks about every 15 minutes and lets you know.'
             : 'Key saved.');
 
+  const usage = copy.usage;
+  const used = usage ? Math.min(1, usage.files.bytes / Math.max(1, usage.files.limit)) : 0;
+
   const copyLine = !key
     ? 'With the key, every note, folder, alarm and task is also kept on your server, where Claude can read it.'
-    : copy.running
+    : copy.uploading
+      ? `Uploading files… ${copy.uploading.done + 1} of ${copy.uploading.total}`
+      : copy.running
       ? copy.waiting
         ? `Copying… ${copy.waiting} ${copy.waiting === 1 ? 'note' : 'notes'} to go`
         : 'Copying…'
@@ -83,6 +99,23 @@ export function ClaudeSettings() {
             </T>
           </View>
           {key ? <Button label="Copy now" kind="secondary" onPress={() => void copyToServer()} /> : null}
+        </View>
+      ) : null}
+      {connectorLive() && key && usage ? (
+        <View style={s.usage} accessibilityLabel={`Server space: ${size(usage.files.bytes)} of ${size(usage.files.limit)} used`}>
+          <View style={s.usageHead}>
+            <T v="body">Server space</T>
+            <T v="sub" c={used > 0.8 ? color.red : color.ink}>
+              {size(usage.files.bytes)} of {size(usage.files.limit)}
+            </T>
+          </View>
+          <View style={s.track}>
+            <View style={[s.fill, { width: `${Math.max(used * 100, used > 0 ? 1.5 : 0)}%`, backgroundColor: used > 0.8 ? color.red : color.yellowDeep }]} />
+          </View>
+          <T v="foot" c={color.ink2}>
+            {usage.files.count} {usage.files.count === 1 ? 'file' : 'files'} (photos, PDFs, voice notes) · the notes themselves take {size(usage.db.bytes)} of{' '}
+            {size(usage.db.limit)}
+          </T>
         </View>
       ) : null}
       <Sheet visible={editing} onClose={() => setEditing(false)} title="Connector key" onShow={() => input.current?.focus()}>
@@ -136,4 +169,8 @@ const s = StyleSheet.create({
     fontSize: 16,
   },
   buttons: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: SIDE, paddingTop: 16, paddingBottom: 8 },
+  usage: { paddingHorizontal: SIDE, paddingTop: 4, paddingBottom: 12, gap: 6 },
+  usageHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  track: { height: 8, borderRadius: 4, backgroundColor: color.fill, overflow: 'hidden' },
+  fill: { height: 8, borderRadius: 4 },
 });

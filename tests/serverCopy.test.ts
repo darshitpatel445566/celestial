@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 
 import { parseSync } from '../supabase/functions/celestial/sync';
 import { startRevise, type Plan } from '../src/notes/revision';
-import { hash, stampOf, toFolder, toNote, toPlan, webLinks } from '../src/sync/copyRows';
+import { fileStamp, hash, stampOf, toFile, toFolder, toNote, toPlan, webLinks } from '../src/sync/copyRows';
+import type { Attachment } from '../src/notes/sql';
 
 let n = 0;
 const ok = (c: () => void) => (c(), n++);
@@ -59,5 +60,19 @@ ok(() => assert.ok(parsedRev.ok && parsedRev.value.notes[0].revise_next === '202
 // A note not under revision keeps its old stamp; starting one changes it
 ok(() => assert.equal(stampOf({ ...s, revise: null }), stampOf(s)));
 ok(() => assert.notEqual(stampOf({ ...s, revise: '{"step":0}' }), stampOf(s)));
+
+// Files go as rows with their words; a change in reading or highlights sends one again
+const scan: Attachment = {
+  id: 'f1', noteId: 'n1', kind: 'pdf', name: 'Rates.pdf', mime: 'application/pdf', ext: 'pdf', size: 52000, pages: 3,
+  text: 'Nagpur rice rates', readState: 'done', createdAt: 5, marks: [{ page: 2, text: 'Gondia', note: 'higher', color: 'yellow' }],
+};
+const asFile = toFile(scan);
+ok(() => assert.deepEqual(asFile.info, { ext: 'pdf', width: null, height: null, duration: null, pages: 3, highlights: [{ page: 2, text: 'Gondia', note: 'higher' }] }));
+ok(() => assert.deepEqual([asFile.note_id, asFile.read_state, asFile.text], ['n1', 'done', 'Nagpur rice rates']));
+const fparsed = parseSync({ files: [asFile], files_removed: ['old1', 'bad id!'] });
+ok(() => assert.ok(fparsed.ok && fparsed.value.files?.[0].info.pages === 3 && fparsed.value.files_removed?.join() === 'old1'));
+ok(() => assert.notEqual(fileStamp({ ...scan, readState: 'waiting', text: '' }), fileStamp(scan)));
+ok(() => assert.notEqual(fileStamp({ ...scan, marks: [] }), fileStamp(scan)));
+ok(() => assert.equal(fileStamp({ ...scan }), fileStamp(scan)));
 
 console.log(`serverCopy: ${n} passed`);

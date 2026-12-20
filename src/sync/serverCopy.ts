@@ -6,8 +6,10 @@
  *
  * Notes go in full (HTML, words, a Markdown copy) when anything about them changes. Notes in
  * Recently deleted stay on the server, marked; notes erased for good (a tombstone each) go from it.
- * Folders, alarms and reminders, and tasks go as whole lists when they change. What was sent is
- * remembered on the phone, so only changes go next time; a failed copy is tried again later.
+ * Folders, alarms and reminders, and tasks go as whole lists when they change. Photos, PDFs, voice
+ * notes and other files go as rows with the words read from them, then their bytes go up to file
+ * storage (the server says which it is missing). What was sent is remembered on the phone, so
+ * only changes go next time; a failed copy is tried again later.
  */
 import { AppState } from 'react-native';
 import { create } from 'zustand';
@@ -18,9 +20,11 @@ import { logProblem } from '../lib/problems';
 import { nextRing, titleOf } from '../lib/schedule';
 import { appStorage } from '../lib/storage';
 import { useStore } from '../lib/store';
+import { fileOf } from '../notes/files';
 import { listPlans } from '../notes/revisionDb';
+import { listAttachments } from '../notes/sql';
 import { notesDb, onNotesChanged } from '../notes/store';
-import { hash, stampOf, toFolder, toNote, toPlan, type Row, type Stamp } from './copyRows';
+import { fileStamp, hash, stampOf, toFile, toFolder, toNote, toPlan, type Row, type Stamp } from './copyRows';
 
 export type CopyState = {
   running: boolean;
@@ -32,7 +36,13 @@ export type CopyState = {
   notes: number | null;
   /** Notes still to send in this copy */
   waiting: number;
+  /** Files going up now: how many done of how many */
+  uploading: { done: number; total: number } | null;
+  /** How full the server is (bytes), as it last said */
+  usage: Usage | null;
 };
+
+export type Usage = { files: { bytes: number; count: number; limit: number }; db: { bytes: number; limit: number }; at: number };
 
 type Saved = {
   /** What each note was like when sent (see stampOf) */
@@ -43,6 +53,11 @@ type Saved = {
   items: string;
   tasks: string;
   plans?: string;
+  /** What each file was like when sent (see fileStamp) */
+  files?: Record<string, string>;
+  /** When the server last had no file missing */
+  uploadsDoneAt?: number;
+  usage?: Usage;
   at: number | null;
   count: number | null;
 };
@@ -62,7 +77,15 @@ function load(): Saved {
 const keep = (s: Saved) => appStorage.setItem(KEY, JSON.stringify(s));
 
 const begun = load();
-export const useServerCopy = create<CopyState>()(() => ({ running: false, error: '', at: begun.at, notes: begun.count, waiting: 0 }));
+export const useServerCopy = create<CopyState>()(() => ({
+  running: false,
+  error: '',
+  at: begun.at,
+  notes: begun.count,
+  waiting: 0,
+  uploading: null,
+  usage: begun.usage ?? null,
+}));
 
 class CopyError extends Error {}
 
@@ -93,14 +116,19 @@ function taskRows() {
 }
 
 async function post(body: unknown): Promise<{ notes: number }> {
+  return call<{ notes: number }>('/sync', body);
+}
+
+/** One request to the connector (GET without a body), with plain-words errors. */
+async function call<T>(path: string, body?: unknown): Promise<T> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 90_000);
   let res: Response;
   try {
-    res = await fetch(`${CONNECTOR_URL}/sync`, {
-      method: 'POST',
+    res = await fetch(`${CONNECTOR_URL}${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
       headers: { Authorization: `Bearer ${claudeKey()}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: body === undefined ? undefined : JSON.stringify(body),
       signal: stop.signal,
     });
   } catch {
@@ -114,7 +142,7 @@ async function post(body: unknown): Promise<{ notes: number }> {
     logProblem('Copying notes to the server', new Error(`${res.status} ${why.slice(0, 300)}`));
     throw new CopyError(`Your server said no (${res.status}); it tries again later.`);
   }
-  return (await res.json()) as { notes: number };
+  return (await res.json()) as T;
 }
 
 /** The phone's time zone ("Asia/Kolkata"), so the server knows which day it is for you. */
@@ -156,8 +184,91 @@ async function copyOnce(all: boolean): Promise<void> {
     tasks: lists.tasks !== saved.tasks,
     plans: lists.plans !== (saved.plans ?? ''),
   };
-  if (!queue.length && !erased.length && !lists0.folders && !lists0.items && !lists0.tasks && !lists0.plans) return;
+  const atts = await listAttachments(db);
+  const sentFiles = saved.files ?? {};
+  const fileQueue = atts.filter((a) => sentFiles[a.id] !== fileStamp(a));
+  const here = new Set(atts.map((a) => a.id));
+  const filesGone = Object.keys(sentFiles).filter((id) => !here.has(id));
+  const changed = queue.length || erased.length || lists0.folders || lists0.items || lists0.tasks || lists0.plans;
+  if (changed) await copyNotes();
+  if (fileQueue.length || filesGone.length) await copyFiles();
+  // Bytes up: whenever files changed, and now and then anyway (an upload cut short, a new server).
+  const skipped =
+    fileQueue.length || filesGone.length || Date.now() - (saved.uploadsDoneAt ?? 0) > UPLOAD_CHECK ? await uploadMissing() : 0;
+  if (changed || fileQueue.length || filesGone.length || !saved.usage || Date.now() - saved.usage.at > USAGE_CHECK) await refreshUsage(saved);
+  if (skipped) throw new CopyError(`${skipped} ${skipped === 1 ? 'file' : 'files'} didn’t upload; it tries again later.`);
 
+  async function copyFiles() {
+    let firstFiles = true;
+    do {
+      const batch: ReturnType<typeof toFile>[] = [];
+      let size = 0;
+      while (fileQueue.length && batch.length < FILE_BATCH && size < BATCH_CHARS) {
+        const a = fileQueue.shift()!;
+        size += a.text.length + 500;
+        batch.push(toFile(a));
+      }
+      await post({ notes: [], removed: [], files: batch, ...(firstFiles ? { files_removed: filesGone } : {}) });
+      const stamps2 = saved.files ?? {};
+      for (const f of batch) {
+        const a = atts.find((x) => x.id === f.id);
+        if (a) stamps2[a.id] = fileStamp(a);
+      }
+      if (firstFiles) for (const id of filesGone) delete stamps2[id];
+      saved.files = stamps2;
+      keep(saved);
+      firstFiles = false;
+    } while (fileQueue.length);
+  }
+
+  /** Uploads the files the server lacks; gives how many wouldn't go up. */
+  async function uploadMissing(): Promise<number> {
+    // The server lists at most 200 at a time: ask until none of ours is left. A file that won't go
+    // up is skipped (and logged) so it can't hold up the rest; the next check tries it again.
+    const byId = new Map(atts.map((a) => [a.id, a]));
+    const failed = new Set<string>();
+    for (;;) {
+      const { ids } = await call<{ ids: string[] }>('/missing');
+      const todo = ids
+        .filter((id) => !failed.has(id))
+        .map((id) => byId.get(id))
+        .filter((a): a is (typeof atts)[number] => !!a && fileOf(a).exists);
+      if (!todo.length) break;
+      await uploadThese(todo, failed);
+      if (ids.length < 200) break;
+    }
+    useServerCopy.setState({ uploading: null });
+    saved.uploadsDoneAt = Date.now();
+    keep(saved);
+    return failed.size;
+  }
+
+  async function uploadThese(todo: typeof atts, failed: Set<string>) {
+    for (let i = 0; i < todo.length; i++) {
+      useServerCopy.setState({ uploading: { done: i, total: todo.length } });
+      const a = todo[i];
+      const { url, path } = await call<{ url: string; path: string }>('/upload-url', { id: a.id });
+      const form = new FormData();
+      form.append('cacheControl', '3600');
+      // React Native sends the file from its place on the phone (nothing read into memory).
+      form.append('', { uri: fileOf(a).uri, name: `${a.id}.${a.ext}`, type: a.mime || 'application/octet-stream' } as unknown as Blob);
+      let res: Response;
+      try {
+        res = await fetch(url, { method: 'PUT', body: form, headers: { 'x-upsert': 'true' } });
+      } catch {
+        throw new CopyError('No connection for uploading files just now; it carries on later.');
+      }
+      if (!res.ok) {
+        const why = await res.text().catch(() => '');
+        logProblem('Uploading a file to the server', new Error(`${a.name}: ${res.status} ${why.slice(0, 300)}`));
+        failed.add(a.id);
+        continue;
+      }
+      await call('/uploaded', { id: a.id, path });
+    }
+  }
+
+  async function copyNotes() {
   let first = true;
   useServerCopy.setState({ waiting: queue.length });
   do {
@@ -217,6 +328,31 @@ async function copyOnce(all: boolean): Promise<void> {
     useServerCopy.setState({ at: saved.at, notes: got.notes, waiting: queue.length });
     first = false;
   } while (queue.length);
+  }
+}
+
+/** Files in one request, at most. */
+const FILE_BATCH = 60;
+const UPLOAD_CHECK = 30 * 60_000;
+const USAGE_CHECK = 15 * 60_000;
+
+/** Asks the server how full it is (for the bar in Settings → Claude). */
+async function refreshUsage(saved: Saved): Promise<void> {
+  const u = await call<Omit<Usage, 'at'>>('/usage');
+  const usage: Usage = { ...u, at: Date.now() };
+  saved.usage = usage;
+  keep(saved);
+  useServerCopy.setState({ usage });
+}
+
+/** For Settings: the latest numbers now (quiet if it can't). */
+export async function checkUsage(): Promise<void> {
+  if (!connectorLive() || !claudeKey()) return;
+  try {
+    await refreshUsage(load());
+  } catch {
+    // the copy reports problems; the bar keeps its last numbers
+  }
 }
 
 let running = false;
@@ -239,7 +375,7 @@ export async function copyToServer(o: { all?: boolean } = {}): Promise<void> {
     useServerCopy.setState({ error: e instanceof CopyError ? e.message : 'Copying to your server went wrong; it tries again later.' });
   } finally {
     running = false;
-    useServerCopy.setState({ running: false, waiting: 0 });
+    useServerCopy.setState({ running: false, waiting: 0, uploading: null });
     if (again) {
       again = false;
       copySoon(2000);

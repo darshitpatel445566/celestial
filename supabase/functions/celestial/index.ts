@@ -6,6 +6,10 @@
 //   GET  /celestial/pages?after=ms&limit=n  the app: pages made after that time, oldest first (n ≤ 20)
 //   GET  /celestial/latest?after=ms the phone's background check: how many, and the newest title
 //   POST /celestial/sync            the phone's copy of its notes, folders, alarms, reminders and tasks
+//   POST /celestial/upload-url      {id}: where the phone uploads that file (a signed URL, 2 hours)
+//   POST /celestial/uploaded        {id, path}: the file is in storage
+//   GET  /celestial/missing         files whose bytes aren't in storage yet (at most 200)
+//   GET  /celestial/usage           how full the server is (file space and the notes database)
 //
 // Pages are JSON files in a private Storage bucket (made on first use), named by time. Notes are in
 // Postgres tables of their own (schema `celestial`, made on first use; see notes.ts).
@@ -13,10 +17,15 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import postgres from 'npm:postgres@3.4.5';
 
 import { handleRpc, keyOf, sameKey, type PageStore, type StoredPage } from './mcp.ts';
-import { applySync, ensureSchema, makeNoteStore, type Sql } from './notes.ts';
+import { applySync, ensureSchema, fileForUpload, makeNoteStore, markUploaded, missingFiles, usage, type Sql } from './notes.ts';
 import { parseSync } from './sync.ts';
 
 const BUCKET = 'claude-pages';
+/** The notes' photos, PDFs and voice notes (private; files/<note id>/<file id>.<ext>). */
+const FILES = 'celestial-files';
+/** What the plan allows (Supabase Free: 1 GB of files, 500 MB of database); secrets can change them. */
+const LIMIT_FILES = Number(Deno.env.get('FILES_LIMIT_BYTES')) || 1024 ** 3;
+const LIMIT_DB = Number(Deno.env.get('DB_LIMIT_BYTES')) || 500 * 1024 ** 2;
 const KEY = Deno.env.get('CELESTIAL_KEY') ?? '';
 /** The project's secret key: the new kind (SUPABASE_SECRET_KEYS, a JSON dictionary) or the older service_role key. */
 function adminKey(): string {
@@ -53,6 +62,25 @@ async function bucket() {
     ready = true;
   }
   return supabase.storage.from(BUCKET);
+}
+
+let filesReady = false;
+async function filesBucket() {
+  if (!filesReady) {
+    const { error } = await supabase.storage.createBucket(FILES, { public: false, fileSizeLimit: 50 * 1024 ** 2 });
+    if (error && !/exist/i.test(error.message)) throw error;
+    filesReady = true;
+  }
+  return supabase.storage.from(FILES);
+}
+
+async function bodyOf(req: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const b = (await req.json()) as unknown;
+    return b && typeof b === 'object' && !Array.isArray(b) ? (b as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }
 
 const fileName = (p: { createdAt: number; id: string }) => `${String(p.createdAt).padStart(15, '0')}_${p.id}.json`;
@@ -120,7 +148,39 @@ Deno.serve(async (req) => {
       }
       const parsed = parseSync(body);
       if (!parsed.ok) return json({ error: parsed.error }, 400);
-      return json(await applySync(await db(), parsed.value));
+      const gone: string[] = [];
+      const saved = await applySync(await db(), parsed.value, gone);
+      // Files of erased notes leave storage too.
+      if (gone.length) {
+        const { error } = await (await filesBucket()).remove(gone);
+        if (error) console.error('Removing files', error.message);
+      }
+      return json(saved);
+    }
+    if (path === '/upload-url' && req.method === 'POST') {
+      const b = await bodyOf(req);
+      const id = typeof b?.id === 'string' ? b.id : '';
+      if (!/^[\w:.-]{1,128}$/.test(id)) return json({ error: 'Which file? Send its id' }, 400);
+      const f = await fileForUpload(await db(), id);
+      if (!f) return json({ error: 'Copy the file’s note first: the server doesn’t know this file yet' }, 404);
+      if (f.size > 50 * 1024 ** 2) return json({ error: 'Files over 50 MB don’t fit the free plan' }, 413);
+      const { data, error } = await (await filesBucket()).createSignedUploadUrl(f.path, { upsert: true });
+      if (error || !data) throw error ?? new Error('No upload address');
+      return json({ url: data.signedUrl, path: f.path });
+    }
+    if (path === '/uploaded' && req.method === 'POST') {
+      const b = await bodyOf(req);
+      const id = typeof b?.id === 'string' ? b.id : '';
+      const where = typeof b?.path === 'string' ? b.path : '';
+      if (!id || !where.startsWith('files/')) return json({ error: 'Send the file’s id and path' }, 400);
+      return json({ ok: await markUploaded(await db(), id, where) });
+    }
+    if (path === '/missing' && req.method === 'GET') {
+      return json({ ids: await missingFiles(await db()) });
+    }
+    if (path === '/usage' && req.method === 'GET') {
+      const u = await usage(await db(), FILES);
+      return json({ files: { ...u.files, limit: LIMIT_FILES }, db: { ...u.db, limit: LIMIT_DB } });
     }
     if (path === '/pages' && req.method === 'GET') {
       const after = afterOf(url);

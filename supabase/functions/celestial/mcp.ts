@@ -35,7 +35,11 @@ export type FullNote = {
   tasks: { id: string; text: string; label: string; done: boolean }[];
   /** Under revision: its schedule and where it stands */
   revision: Revision | null;
+  /** Its photos, PDFs, voice notes and other files, with the words read from them */
+  files?: FileInfo[];
 };
+
+export type FileInfo = { id: string; kind: string; name: string; words: string; reading: string; pages: number | null; stored: boolean };
 
 export type Revision = {
   /** Its schedule in words ("Every 10 days") */
@@ -232,8 +236,31 @@ function fullNote(n: FullNote): string {
   list('Linked from', n.linkedFrom.map((l) => `${l.title || '(untitled)'} (${l.folder}) — id ${l.id}`));
   list('Alarms and reminders', n.items.map((i) => `${i.kind === 'alarm' ? 'Alarm' : 'Reminder'}: ${i.title}${i.label ? ` — ${i.label}` : ''}`));
   list('Tasks', n.tasks.map((t) => `[${t.done ? 'x' : ' '}] ${t.text}${t.label ? ` — ${t.label}` : ''}`));
+  const files = n.files ?? [];
+  if (files.length)
+    parts.push(
+      `Files (${files.length}):\n` +
+        files
+          .map((f) => {
+            const what = { photo: 'Photo', pdf: 'PDF', voice: 'Voice note', file: 'File' }[f.kind] ?? 'File';
+            const words = f.words.trim();
+            const shown = words.length > FILE_WORDS_CAP ? `${words.slice(0, FILE_WORDS_CAP)}…(cut)` : words;
+            const state = words
+              ? `words read from it:\n${shown}`
+              : f.reading === 'waiting'
+                ? '(its words are still being read on the phone)'
+                : f.reading === 'failed'
+                  ? '(reading its words failed on the phone)'
+                  : '(no words read from it)';
+            return `- ${what} “${f.name}”${f.pages ? `, ${f.pages} pages` : ''} — id ${f.id}, ${state}`;
+          })
+          .join('\n')
+    );
   return parts.join('\n\n');
 }
+
+/** Words shown per file in read_notes (a long PDF's text is cut there). */
+const FILE_WORDS_CAP = 12_000;
 
 const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: t }], isError });
 

@@ -47,6 +47,21 @@ export type SyncFolder = {
 export type SyncItem = { id: string; kind: string; title: string; label: string; note_ids: string[]; task_ids: string[]; info: Record<string, unknown> };
 export type SyncTask = { id: string; text: string; label: string; done: boolean; note_id: string | null; info: Record<string, unknown> };
 export type SyncPlan = { id: string; name: string; plan: Record<string, unknown> };
+/** A photo, PDF, voice note or other file of a note, with the words read from it. */
+export type SyncFile = {
+  id: string;
+  note_id: string;
+  kind: string;
+  name: string;
+  mime: string;
+  size: number;
+  /** Words read from it (a photo, a scan or a PDF's text; a voice note's words) */
+  text: string;
+  read_state: string;
+  /** width, height, duration, pages, ext, highlights … */
+  info: Record<string, unknown>;
+  created_at: number;
+};
 export type SyncPayload = {
   notes: SyncNote[];
   removed: string[];
@@ -55,6 +70,10 @@ export type SyncPayload = {
   tasks?: SyncTask[];
   plans?: SyncPlan[];
   tz?: string;
+  /** Files changed since the last copy (not the whole list) */
+  files?: SyncFile[];
+  /** Files gone from the phone (their notes erased) */
+  files_removed?: string[];
 };
 
 export const MAX_NOTES = 200;
@@ -150,6 +169,20 @@ export function parseSync(body: unknown): { ok: true; value: SyncPayload } | { o
         info: info(o.info),
       }));
     if (body.plans !== undefined) out.plans = list(body.plans, 'plans', (o) => ({ id: String(o.id), name: str(o.name, 200), plan: info(o.plan) }));
+    if (body.files !== undefined)
+      out.files = list(body.files, 'files', (o) => ({
+        id: String(o.id),
+        note_id: str(o.note_id, 128),
+        kind: str(o.kind, 32),
+        name: str(o.name, 500),
+        mime: str(o.mime, 200),
+        size: num(o.size),
+        text: str(o.text, MAX_NOTE_HTML),
+        read_state: str(o.read_state, 16),
+        info: info(o.info),
+        created_at: num(o.created_at),
+      }));
+    if (body.files_removed !== undefined) out.files_removed = ids(body.files_removed);
     if (typeof body.tz === 'string' && /^[A-Za-z][\w+\-/]{0,63}$/.test(body.tz)) out.tz = body.tz;
     return { ok: true, value: out };
   } catch (e) {

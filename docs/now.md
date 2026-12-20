@@ -3,6 +3,32 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 20 Dec 13:00: Update 54 — files and their words on the server (his 11:20 answers). Status: PUSHING.
+His answers (11:20): photos go up as the compressed copy the app already keeps (one copy); a bar showing
+how full the server is, "and out of how much"; uploads on mobile data are fine (Wi-Fi switch optional, skipped:
+no expo-network, would need native). Capture canvas redone as the SAME quick note card (his 11:20: "use the
+same thing that we already have, just add ... keep the screenshot ... a simple toggle"): CaptureLayer.dc.html
+= dim + the app's card + "📁 Inbox ▾" chip (sheet "Save this in": A folder / A note) + "Keep screenshot" chip +
+link box + the EditorBar icons + ↑; CaptureSaveTo shows the sheet. NOT YET SHOWN TO HIM — tell him, get OK.
+Built (JS + server, no APK):
+- Server: celestial.files table (path, uploaded_at, search over name + words); /sync takes files (partial list) +
+  files_removed (their stored copies deleted); erasing a note for good also erases its files; find_notes matches
+  a note by its files' words; read_notes lists each file + its words (12,000 characters a file at most).
+  Routes: POST /upload-url {id} (signed address, 2 h; 413 over 50 MB), POST /uploaded, GET /missing (≤200),
+  GET /usage (all buckets' bytes vs FILES_LIMIT_BYTES or 1 GiB; notes DB vs DB_LIMIT_BYTES or 500 MiB).
+  A changed size clears uploaded_at (goes up again).
+- Phone (src/sync/serverCopy.ts): files rows sent like notes (fileStamp; 60 a request), then the bytes: GET
+  /missing → upload-url → PUT multipart (the file from its place, nothing in memory) → /uploaded; 200 at a time
+  until done; a file that won't go up is logged and skipped ("N files didn't upload"), never blocks the rest;
+  re-checked every 30 min or when files change. Usage refreshed every 15 min and when Settings opens.
+- Settings → Claude: under "Notes on your server", "Server space  45 MB of 1 GB" + bar (yellow, red over 80%)
+  + "N files (photos, PDFs, voice notes) · the notes themselves take X of 500 MB"; "Uploading files… 3 of 12".
+- connector.yml self-test now also: a file row → /missing → upload-url → curl PUT → /uploaded → /usage →
+  find_notes by the file's words → read_notes shows it → erased.
+- Tests: serverCopy 34, notesPg 58 (both local DBs), connector 11, all others green; tsc + eslint clean.
+NEXT: Update 55 = read imported PDFs (today only scans and photos are OCR'd): PDF.js text layer in a hidden
+viewer-page host; no text layer → render pages → readState 'waiting' → the OCR loop. Then the APK round.
+
 ## 20 Dec 12:10: capture UI on the canvas, waiting for his OK; then files + the APK round
 Update 53 SHIPPED (run 50586666809, quick update). He OK'd the power-button long-press (10:58).
 Canvas row "Capture from any app: hold the power button" (page v2, y 13888): CaptureLayer.dc.html (scene

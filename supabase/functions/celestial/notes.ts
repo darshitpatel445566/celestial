@@ -81,6 +81,24 @@ create table if not exists celestial.meta (
   key text primary key,
   value text not null
 );
+create table if not exists celestial.files (
+  id text primary key,
+  note_id text not null default '',
+  kind text not null default '',
+  name text not null default '',
+  mime text not null default '',
+  size bigint not null default 0,
+  text text not null default '',
+  read_state text not null default '',
+  info jsonb not null default '{}'::jsonb,
+  path text,
+  uploaded_at timestamptz,
+  created_at timestamptz,
+  copied_at timestamptz not null default now(),
+  search tsvector generated always as (to_tsvector('simple'::regconfig, coalesce(name, '') || ' ' || coalesce(text, ''))) stored
+);
+create index if not exists files_note on celestial.files (note_id);
+create index if not exists files_search on celestial.files using gin (search);
 do $$ begin
   if exists (select 1 from pg_roles where rolname = 'anon') then
     execute 'revoke all on schema celestial from anon, authenticated';
@@ -95,8 +113,11 @@ export async function ensureSchema(sql: Sql): Promise<void> {
 // Values go in as they are: the client turns them into JSON for a jsonb parameter (a JSON string would be sent twice).
 const ms = (d: unknown): number | null => (d instanceof Date ? d.getTime() : d == null ? null : new Date(String(d)).getTime());
 
-/** Saves what the phone sent, all of it or none. */
-export async function applySync(sql: Sql, s: SyncPayload) {
+/**
+ * Saves a copy from the phone in one go. `filePaths` gets the stored files of erased ones (the
+ * caller deletes them from file storage).
+ */
+export async function applySync(sql: Sql, s: SyncPayload, filePaths: string[] = []) {
   return await sql.begin(async (tx) => {
     if (s.folders) {
       await tx`delete from celestial.folders where id not in (select jsonb_array_elements_text(${s.folders.map((f) => f.id)}::jsonb))`;
@@ -127,8 +148,13 @@ export async function applySync(sql: Sql, s: SyncPayload) {
           info = excluded.info, revise = excluded.revise, revise_next = excluded.revise_next,
           created_at = excluded.created_at, updated_at = excluded.updated_at,
           deleted_at = excluded.deleted_at, copied_at = now()`;
-    if (s.removed.length)
+    if (s.removed.length) {
       await tx`delete from celestial.notes where id in (select jsonb_array_elements_text(${s.removed}::jsonb))`;
+      // A note erased for good takes its files with it (the phone also sends them as removed; this catches any left).
+      const orphans = await tx`
+        delete from celestial.files where note_id in (select jsonb_array_elements_text(${s.removed}::jsonb)) returning path`;
+      filePaths.push(...orphans.map((g) => g.path as string | null).filter((p): p is string => !!p));
+    }
     if (s.items) {
       await tx`delete from celestial.items where id not in (select jsonb_array_elements_text(${s.items.map((i) => i.id)}::jsonb))`;
       if (s.items.length)
@@ -161,8 +187,25 @@ export async function applySync(sql: Sql, s: SyncPayload) {
           on conflict (id) do update set name = excluded.name, plan = excluded.plan, copied_at = now()`;
     }
     if (s.tz) await tx`insert into celestial.meta (key, value) values ('tz', ${s.tz}) on conflict (key) do update set value = excluded.value`;
+    if (s.files?.length)
+      await tx`
+        insert into celestial.files (id, note_id, kind, name, mime, size, text, read_state, info, created_at, copied_at)
+        select r.id, coalesce(r.note_id, ''), coalesce(r.kind, ''), coalesce(r.name, ''), coalesce(r.mime, ''),
+          coalesce(r.size, 0)::bigint, coalesce(r.text, ''), coalesce(r.read_state, ''), coalesce(r.info, '{}'::jsonb),
+          to_timestamp(r.created_at / 1000.0), now()
+        from jsonb_to_recordset(${s.files}::jsonb) as r(id text, note_id text, kind text, name text, mime text,
+          size double precision, text text, read_state text, info jsonb, created_at double precision)
+        on conflict (id) do update set note_id = excluded.note_id, kind = excluded.kind, name = excluded.name,
+          mime = excluded.mime, size = excluded.size, text = excluded.text, read_state = excluded.read_state,
+          info = excluded.info, created_at = excluded.created_at, copied_at = now(),
+          uploaded_at = case when celestial.files.size = excluded.size then celestial.files.uploaded_at end`;
+    if (s.files_removed?.length) {
+      const gone = await tx`
+        delete from celestial.files where id in (select jsonb_array_elements_text(${s.files_removed}::jsonb)) returning path`;
+      filePaths.push(...gone.map((g) => g.path as string | null).filter((p): p is string => !!p));
+    }
     const [n] = await tx`select count(*)::int as notes from celestial.notes`;
-    return { ok: true, saved: s.notes.length, removed: s.removed.length, notes: n.notes as number };
+    return { ok: true, saved: s.notes.length, removed: s.removed.length, notes: n.notes as number, files: s.files?.length ?? 0 };
   });
 }
 
@@ -193,6 +236,39 @@ function revisionOf(n: Record<string, unknown>): Revision {
   };
 }
 
+/** A file's place in file storage: files/<its note>/<its id>.<ext>. */
+export async function fileForUpload(sql: Sql, id: string): Promise<{ path: string; size: number; mime: string } | null> {
+  const [f] = await sql`select note_id, size, mime, info ->> 'ext' as ext from celestial.files where id = ${id}`;
+  if (!f) return null;
+  const ext = String(f.ext ?? '').replace(/[^\w]/g, '').slice(0, 10);
+  const note = String(f.note_id || 'none').replace(/[^\w.-]/g, '_');
+  return { path: `files/${note}/${id}${ext ? `.${ext}` : ''}`, size: Number(f.size), mime: String(f.mime || 'application/octet-stream') };
+}
+
+/** Files the phone still has to upload (oldest first; too big ones left out). */
+export async function missingFiles(sql: Sql): Promise<string[]> {
+  const rows = await sql`
+    select id from celestial.files where uploaded_at is null and size <= ${50 * 1024 ** 2}
+    order by created_at nulls last limit 200`;
+  return rows.map((r) => r.id as string);
+}
+
+export async function markUploaded(sql: Sql, id: string, path: string): Promise<boolean> {
+  const rows = await sql`update celestial.files set path = ${path}, uploaded_at = now() where id = ${id} returning id`;
+  return rows.length > 0;
+}
+
+/** How full the server is: stored files (bytes, how many) and the notes database. */
+export async function usage(sql: Sql, bucket: string): Promise<{ files: { bytes: number; count: number }; db: { bytes: number } }> {
+  // The plan's file space counts every bucket (Claude's pages too); the count is the notes' files.
+  const [f] = await sql`
+    select coalesce(sum((metadata ->> 'size')::bigint), 0)::bigint as bytes,
+      count(*) filter (where bucket_id = ${bucket})::int as count
+    from storage.objects`;
+  const [d] = await sql`select pg_database_size(current_database())::bigint as bytes`;
+  return { files: { bytes: Number(f.bytes), count: Number(f.count) }, db: { bytes: Number(d.bytes) } };
+}
+
 /** Claude's way into the notes. `db` gives the client once the tables are there. */
 export function makeNoteStore(db: () => Promise<Sql>): NoteStore {
   return {
@@ -208,12 +284,16 @@ export function makeNoteStore(db: () => Promise<Sql>): NoteStore {
     async find({ words, folderId, limit, deleted }): Promise<FoundNote[]> {
       const sql = await db();
       const q = prefixQuery(words);
+      // A note matches by its own words or by the words read from its photos, PDFs and voice notes.
       let rows = q
         ? await sql`
             select n.id, n.title, n.updated_at, n.deleted_at, coalesce(f.name, n.folder_id) as folder,
-              ts_headline('simple', n.text, query, 'MaxFragments=1, MaxWords=24, MinWords=8, StartSel=**, StopSel=**') as snippet
-            from celestial.notes n left join celestial.folders f on f.id = n.folder_id, to_tsquery('simple', ${q}) query
-            where n.search @@ query and (${folderId}::text is null or n.folder_id = ${folderId})
+              ts_headline('simple', n.text || ' ' || coalesce(ff.words, ''), query, 'MaxFragments=1, MaxWords=24, MinWords=8, StartSel=**, StopSel=**') as snippet
+            from celestial.notes n left join celestial.folders f on f.id = n.folder_id
+              left join lateral (select string_agg(fl.text, ' ') as words from celestial.files fl where fl.note_id = n.id) ff on true,
+              to_tsquery('simple', ${q}) query
+            where (n.search @@ query or exists (select 1 from celestial.files fl where fl.note_id = n.id and fl.search @@ query))
+              and (${folderId}::text is null or n.folder_id = ${folderId})
               and (${deleted}::boolean or n.deleted_at is null)
             order by ts_rank(n.search, query) desc, n.updated_at desc nulls last limit ${limit}`
         : await sql`
@@ -227,7 +307,8 @@ export function makeNoteStore(db: () => Promise<Sql>): NoteStore {
         rows = await sql`
           select n.id, n.title, n.updated_at, n.deleted_at, coalesce(f.name, n.folder_id) as folder, left(n.text, 160) as snippet
           from celestial.notes n left join celestial.folders f on f.id = n.folder_id
-          where (n.title || ' ' || n.text) ilike all (${likes}::text[])
+            left join lateral (select string_agg(fl.name || ' ' || fl.text, ' ') as words from celestial.files fl where fl.note_id = n.id) ff on true
+          where (n.title || ' ' || n.text || ' ' || coalesce(ff.words, '')) ilike all (${likes}::text[])
             and (${folderId}::text is null or n.folder_id = ${folderId}) and (${deleted}::boolean or n.deleted_at is null)
           order by n.updated_at desc nulls last limit ${limit}`;
       }
@@ -271,6 +352,9 @@ export function makeNoteStore(db: () => Promise<Sql>): NoteStore {
         select * from celestial.tasks
         where note_id in (select jsonb_array_elements_text(${want}::jsonb))
           or id in (select jsonb_array_elements_text(${notes.flatMap((n) => (n.links?.tasks ?? []) as string[])}::jsonb))`;
+      const files = await sql`
+        select id, note_id, kind, name, text, read_state, info, path is not null as stored from celestial.files
+        where note_id in (select jsonb_array_elements_text(${want}::jsonb)) order by created_at nulls last, name`;
       const byId = new Map(notes.map((n) => [n.id as string, n]));
       return ids
         .map((id) => byId.get(id))
@@ -302,6 +386,17 @@ export function makeNoteStore(db: () => Promise<Sql>): NoteStore {
               .filter((t) => t.note_id === n.id || taskIds.includes(t.id))
               .map((t) => ({ id: t.id, text: t.text, label: t.label, done: t.done })),
             revision: n.revise ? revisionOf(n) : null,
+            files: files
+              .filter((f) => f.note_id === n.id)
+              .map((f) => ({
+                id: f.id as string,
+                kind: f.kind as string,
+                name: f.name as string,
+                words: f.text as string,
+                reading: f.read_state as string,
+                pages: typeof f.info?.pages === 'number' ? (f.info.pages as number) : null,
+                stored: !!f.stored,
+              })),
           };
         });
     },

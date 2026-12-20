@@ -6,6 +6,7 @@ import { cardRefs, linkedNoteIds } from '../notes/links';
 import { linkBoxUrls } from '../notes/linkMeta';
 import { decodeEntities, htmlToMarkdown } from '../notes/markdown';
 import { describe, nextLabel, parseRevise, scheduleOf, type Plan } from '../notes/revision';
+import type { Attachment } from '../notes/sql';
 
 /** A short fingerprint of a string (to see whether a list changed). */
 export function hash(s: string): string {
@@ -76,6 +77,33 @@ export function toNote(r: Row, plans: ReadonlyMap<string, Plan> = new Map()) {
     deleted_at,
   };
 }
+
+/** A note's photo, PDF, voice note or file for the server: what it is and the words read from it. */
+export function toFile(a: Attachment) {
+  return {
+    id: a.id,
+    note_id: a.noteId,
+    kind: a.kind,
+    name: a.name,
+    mime: a.mime,
+    size: a.size,
+    text: a.text,
+    read_state: a.readState,
+    info: {
+      ext: a.ext,
+      width: a.width ?? null,
+      height: a.height ?? null,
+      duration: a.duration ?? null,
+      pages: a.pages ?? null,
+      highlights: (a.marks ?? []).map((m) => ({ page: m.page, text: m.text, note: m.note })),
+    },
+    created_at: a.createdAt,
+  };
+}
+
+/** What says a file changed: its note, name, size, reading and highlights. */
+export const fileStamp = (a: Attachment) =>
+  [a.noteId, a.name, a.size, a.readState, a.text.length, (a.marks ?? []).map((m) => m.text.length + m.note.length).join(',')].join('|');
 
 /** A saved plan for the server (with its schedule in words). */
 export function toPlan(p: Plan) {
