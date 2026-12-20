@@ -21,7 +21,8 @@ import { readableTint, SWATCHES } from './colors';
 import { ColorPicker } from './ColorPicker';
 import { depthOf, folderPath, folderTree, MAX_FOLDER_DEPTH } from './model';
 import { folderIcon, folderTint, GOLD_TEXT } from './rows';
-import { isFixedFolder, type Folder } from './sql';
+import { isFixedFolder, recentNotes, searchNotes, TEMPLATES_ID, type Folder, type NoteItem } from './sql';
+import { useNotesQuery } from './store';
 
 const RECENT_KEY = 'notes.recentFolders';
 
@@ -53,6 +54,8 @@ export function FolderSheet({
   onPick,
   onNewFolder,
   onClose,
+  onPickNote,
+  currentNote,
 }: {
   visible: boolean;
   title: string;
@@ -63,9 +66,25 @@ export function FolderSheet({
   /** Opens the New folder sheet; the new folder is picked once made (no row without it) */
   onNewFolder?: () => void;
   onClose: () => void;
+  /** Given: a second tab, "A note", to put the writing at the end of a note instead */
+  onPickNote?: (n: { id: string; title: string }) => void;
+  currentNote?: string;
 }) {
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
+  const [tab, setTab] = useState<'folder' | 'note'>('folder');
+  const [noteQuery, setNoteQuery] = useState('');
+  const asked = noteQuery.trim();
+  const { data: noteRows } = useNotesQuery(
+    `into-note:${visible && tab === 'note' ? 'open' : 'shut'}:${asked}`,
+    async (db): Promise<NoteItem[]> => {
+      if (!visible || tab !== 'note') return [];
+      const found = asked
+        ? await searchNotes(db, { query: asked, sort: 'best', limit: 40 })
+        : await recentNotes(db, 40);
+      return found.filter((n) => n.folderId !== TEMPLATES_ID);
+    },
+  );
   const tree = useMemo(() => folderTree(folders), [folders]);
   const q = query.trim().toLowerCase();
   const found = q ? tree.filter((l) => l.folder.name.toLowerCase().includes(q)) : tree;
@@ -112,43 +131,105 @@ export function FolderSheet({
             </T>
           </Pressable>
         </View>
-        <SearchField value={query} onChange={setQuery} placeholder="Find a folder" />
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.list}>
-          {recent.length ? (
-            <>
-              <T v="footMedium" c={color.ink2} style={s.label}>
-                Recent
-              </T>
-              {recent.map((f) => row(`r-${f.id}`, f, folderPath(folders, f.id), 0))}
-              <T v="footMedium" c={color.ink2} style={s.label}>
-                All folders
-              </T>
-            </>
-          ) : null}
-          {found.filter((l) => !isFixedFolder(l.folder)).map((l) => row(l.folder.id, l.folder, l.folder.name, q ? 0 : l.depth))}
-          {q && found.length === 0 ? (
-            <T v="sub" c={color.ink2} style={s.none}>
-              No folder called “{query.trim()}”.
-            </T>
-          ) : null}
-          {onNewFolder ? (
-            <Pressable
-              onPress={() => {
-                tick();
-                onNewFolder();
-              }}
-              style={({ pressed }) => [s.row, pressed && s.pressed]}
-              accessibilityRole="button">
-              <Icon name="folder-plus-outline" size={21} c={GOLD_TEXT} />
-              <T v="body" c={GOLD_TEXT} style={s.flex}>
-                New folder
-              </T>
-            </Pressable>
-          ) : null}
-          {/* The fixed place, below a band: Templates. */}
-          {found.some((l) => isFixedFolder(l.folder)) ? <View style={s.rule} /> : null}
-          {found.filter((l) => isFixedFolder(l.folder)).map((l) => row(l.folder.id, l.folder, l.folder.name, 0))}
-        </ScrollView>
+        {onPickNote ? (
+          <View style={s.tabs}>
+            {(['folder', 'note'] as const).map((t) => (
+              <Pressable
+                key={t}
+                onPress={() => setTab(t)}
+                style={[s.tab, tab === t && s.tabOn]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: tab === t }}>
+                <T v="sub" c={tab === t ? color.ink : color.ink2}>
+                  {t === 'folder' ? 'A folder' : 'A note'}
+                </T>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+        {onPickNote && tab === 'note' ? (
+          <>
+            <SearchField value={noteQuery} onChange={setNoteQuery} placeholder="Find a note" />
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.list}>
+              {!asked && noteRows?.length ? (
+                <T v="footMedium" c={color.ink2} style={s.label}>
+                  Recent
+                </T>
+              ) : null}
+              {(noteRows ?? []).map((n) => (
+                <Pressable
+                  key={n.id}
+                  onPress={() => {
+                    tick();
+                    setNoteQuery('');
+                    setTab('folder');
+                    onPickNote({ id: n.id, title: n.title });
+                  }}
+                  style={({ pressed }) => [s.row, pressed && s.pressed]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: n.id === currentNote }}>
+                  <Icon name="note-text-outline" size={21} c={color.ink2} />
+                  <View style={s.flex}>
+                    <T v="body" numberOfLines={1}>
+                      {n.title || 'Untitled'}
+                    </T>
+                    <T v="foot" c={color.ink2} numberOfLines={1}>
+                      {folderPath(folders, n.folderId)}
+                    </T>
+                  </View>
+                  {n.id === currentNote ? <Icon name="check" size={20} c={GOLD_TEXT} /> : null}
+                </Pressable>
+              ))}
+              {asked && noteRows && !noteRows.length ? (
+                <T v="sub" c={color.ink2} style={s.none}>
+                  No note with “{asked}”.
+                </T>
+              ) : null}
+            </ScrollView>
+          </>
+        ) : (
+          <>
+            <SearchField value={query} onChange={setQuery} placeholder="Find a folder" />
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.list}>
+              {recent.length ? (
+                <>
+                  <T v="footMedium" c={color.ink2} style={s.label}>
+                    Recent
+                  </T>
+                  {recent.map((f) => row(`r-${f.id}`, f, folderPath(folders, f.id), 0))}
+                  <T v="footMedium" c={color.ink2} style={s.label}>
+                    All folders
+                  </T>
+                </>
+              ) : null}
+              {found
+                .filter((l) => !isFixedFolder(l.folder))
+                .map((l) => row(l.folder.id, l.folder, l.folder.name, q ? 0 : l.depth))}
+              {q && found.length === 0 ? (
+                <T v="sub" c={color.ink2} style={s.none}>
+                  No folder called “{query.trim()}”.
+                </T>
+              ) : null}
+              {onNewFolder ? (
+                <Pressable
+                  onPress={() => {
+                    tick();
+                    onNewFolder();
+                  }}
+                  style={({ pressed }) => [s.row, pressed && s.pressed]}
+                  accessibilityRole="button">
+                  <Icon name="folder-plus-outline" size={21} c={GOLD_TEXT} />
+                  <T v="body" c={GOLD_TEXT} style={s.flex}>
+                    New folder
+                  </T>
+                </Pressable>
+              ) : null}
+              {/* The fixed place, below a band: Templates. */}
+              {found.some((l) => isFixedFolder(l.folder)) ? <View style={s.rule} /> : null}
+              {found.filter((l) => isFixedFolder(l.folder)).map((l) => row(l.folder.id, l.folder, l.folder.name, 0))}
+            </ScrollView>
+          </>
+        )}
       </View>
     </Modal>
   );
@@ -212,11 +293,11 @@ export function NewFolderSheet({
   const places = useMemo(
     () => folderTree(folders).filter((l) => l.folder.kind === 'folder' && canHold(l.folder.id)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [folders]
+    [folders],
   );
   const clean = name.trim();
   const taken = folders.some(
-    (f) => (f.parentId ?? null) === inside && f.name.trim().toLowerCase() === clean.toLowerCase()
+    (f) => (f.parentId ?? null) === inside && f.name.trim().toLowerCase() === clean.toLowerCase(),
   );
   const create = () => {
     if (!clean || taken) return;
@@ -382,6 +463,16 @@ const s = StyleSheet.create({
   },
   list: { paddingBottom: 12 },
   label: { paddingHorizontal: SIDE, paddingTop: 14, paddingBottom: 4 },
+  tabs: { flexDirection: 'row', gap: 8, paddingHorizontal: SIDE, paddingBottom: 10 },
+  tab: {
+    flex: 1,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: color.fill,
+  },
+  tabOn: { backgroundColor: color.yellowSoft },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -398,7 +489,11 @@ const s = StyleSheet.create({
   where: { paddingHorizontal: SIDE, paddingTop: 10 },
   whereRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: SIDE },
   pressedRow: { backgroundColor: color.fill },
-  places: { borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: color.line },
+  places: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: color.line,
+  },
   place: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingRight: SIDE },
   nameRow: {
     flexDirection: 'row',

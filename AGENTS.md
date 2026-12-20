@@ -67,7 +67,10 @@ The editor's web views get `menuItems={QUIET_MENU}` on Android: our patched reac
 `window.celNativeMenu(true|false)` in the page, which draws its own menus (`editor-web/src/extras.ts`).
 A patch is native code: changing it changes the fingerprint and needs a new APK. Local native
 modules live in `modules/` (celestial-alarm, celestial-text, celestial-scan, celestial-ocr,
-celestial-audio (any recording → 16 kHz WAV for Make text), celestial-share (Share / Open with)).
+celestial-audio (any recording → 16 kHz WAV for Make text), celestial-share (Share / Open with),
+celestial-assist (Celestial as the digital assistant: holding the power button sends the screen's link
+and screenshot to the quick note card, `src/notes/captureIn.ts`; its speech service is a stand-in, so
+dictation passes `speechOptions()` to name the real one)).
 
 ## The PDF pages (this project)
 

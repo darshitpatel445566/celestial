@@ -15,6 +15,7 @@ import {
   undoRestore,
 } from '../lib/dataActions';
 import { ClaudeSettings } from '../claude/ClaudeSettings';
+import { CaptureSettings } from '../notes/CaptureSettings';
 import { wallClock } from '../lib/dates';
 import { getPermissions, hasEngine, openSettings, requestNotifications, testRing } from '../lib/engine';
 import { success } from '../lib/haptics';
@@ -368,6 +369,8 @@ export default function Setup() {
             }}
           />
         </View>
+
+        <CaptureSettings />
 
         <ClaudeSettings />
 

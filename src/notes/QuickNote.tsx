@@ -1,7 +1,8 @@
 import { RichText, useBridgeState, useEditorBridge } from '@10play/tentap-editor';
+import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Keyboard, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { AppState, BackHandler, Image, Keyboard, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -26,11 +27,15 @@ import {
   type NoteInit,
 } from './editor/protocol';
 import { handleSharedMessage } from './editor/shared';
+import { captureExtras, finishCapture, leaveCapture, useCapture } from './captureIn';
 import { FolderSheet, NewFolderSheet, rememberFolder } from './FolderSheet';
 import { lastKeyboardHeight, useKeyboardOverlap } from './keyboard';
 import { folderPath, uuid } from './model';
 import { draftPreview, readDraft, spaceOf, useQuick, writeDraft } from './quick';
+import { singleUrl } from './linkMeta';
+import { textToHtml } from './shareText';
 import {
+  appendToNote,
   createFolder,
   createNote,
   INBOX_ID,
@@ -101,6 +106,8 @@ export function QuickNoteHost() {
 
 /** Title, chip and a line of text; it grows with the writing up to the room above the keyboard. */
 const MIN_EDITOR = 104;
+/** A capture's row above the writing (Paste link, Keep screenshot). */
+const CAPTURE_H = 40;
 
 /**
  * The quick card: the same editor as a note (title, text, Format, checklist, undo, redo) in a card
@@ -122,6 +129,9 @@ function QuickCard() {
   // The id the note will have: voice notes recorded here are kept under it until Send.
   const [noteId] = useState(() => draft?.noteId ?? uuid());
   const [picked, setPicked] = useState(draft?.folder);
+  /** Picked with the chip: the writing goes at the end of this note instead of a new one. */
+  const [into, setInto] = useState<{ id: string; title: string } | null>(null);
+  const capture = useCapture();
   const [panel, setPanel] = useState(false);
   const [picking, setPicking] = useState(false);
   const [naming, setNaming] = useState(false);
@@ -133,7 +143,7 @@ function QuickCard() {
 
   const exists = (id: string | undefined): id is string => !!id && !!folders?.some((f) => f.id === id);
   const folderId = exists(picked) ? picked : exists(place) ? place : INBOX_ID;
-  const label = folders ? folderPath(folders, folderId) : 'Inbox';
+  const label = into ? `Into “${into.title || 'Untitled'}”` : folders ? folderPath(folders, folderId) : 'Inbox';
 
   // The writing as last sent by the page, its font, and a folder picked with the chip.
   const live = useRef({
@@ -197,6 +207,8 @@ function QuickCard() {
   const close = () => {
     stopTyping();
     useQuick.getState().hide();
+    // From a capture: back to the app it came from (the writing stays as the draft).
+    leaveCapture(null);
   };
 
   // Voice notes (the mic in the bar): recorded into the card, played, made into text, as in a note.
@@ -263,8 +275,27 @@ function QuickCard() {
   useEffect(() => {
     if (!open || !state.isReady || useQuick.getState().recordSoon) return;
     const c = live.current.content;
-    const id = setTimeout(() => editor.focus(c && !isEmptyDraft(c) ? 'end' : 'start'), 60);
-    return () => clearTimeout(id);
+    const where = c && !isEmptyDraft(c) ? 'end' : 'start';
+    const id = setTimeout(() => editor.focus(where), 60);
+    // Again once the screen has settled (a capture brings Celestial forward first), so the keyboard is up.
+    const again = setTimeout(() => editor.focus(null), 450);
+    return () => {
+      clearTimeout(id);
+      clearTimeout(again);
+    };
+  }, [open, state.isReady, editor]);
+
+  // Brought forward with the card open (a capture from another app): the caret again, so the keyboard comes up.
+  useEffect(() => {
+    if (!open || !state.isReady) return;
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') t = setTimeout(() => editor.focus(null), 150);
+    });
+    return () => {
+      sub.remove();
+      if (t) clearTimeout(t);
+    };
   }, [open, state.isReady, editor]);
 
   // Back closes the Format panel, then the card.
@@ -311,6 +342,7 @@ function QuickCard() {
 
   const pick = (id: string) => {
     setPicking(false);
+    setInto(null);
     setPicked(id);
     live.current.picked = id;
     const c = live.current.content;
@@ -347,15 +379,22 @@ function QuickCard() {
 
   /** Saves the note where the chip says, then a fresh card waits for the next one. Undo brings it back. */
   const send = async () => {
-    const c = await flush();
-    if (!c || isEmptyDraft(c)) return;
+    const got = await flush();
+    if (!got || isEmptyDraft(got)) return;
+    // A capture's note takes its page's title when none is written.
+    const c = !got.title.trim() && useCapture.getState().title ? { ...got, title: useCapture.getState().title } : got;
     const id = noteId;
     const target = folderId;
     const where = label;
     const font = live.current.font;
     const kept = live.current.picked;
+    if (into) {
+      await sendInto(c, into);
+      return;
+    }
     try {
-      await changeNotes((db) => createNote(db, { id, folderId: target, font, ...c }));
+      const extra = await captureExtras(id);
+      await changeNotes((db) => createNote(db, { id, folderId: target, font, ...c, html: c.html + extra }));
     } catch (e) {
       logProblem('Saving a quick note', e);
       showToast('Couldn’t save the note. Try again.', undefined, 'alert-circle-outline');
@@ -369,6 +408,7 @@ function QuickCard() {
     stopTyping();
     quick.hide();
     quick.reset();
+    if (leaveCapture(where)) return;
     showToast(
       `Saved in ${where}`,
       () => {
@@ -382,8 +422,47 @@ function QuickCard() {
         quick.setPreview(draftPreview(c), space);
         quick.reset();
       },
-      'check'
+      'check',
     );
+  };
+
+  /** Send into a note picked with the chip: the writing (and its voice notes) goes at its end. */
+  const sendInto = async (c: NoteContent, n: { id: string; title: string }) => {
+    const where = `“${n.title || 'Untitled'}”`;
+    try {
+      const extra = await captureExtras(n.id);
+      const html = (c.title.trim() ? textToHtml(c.title.trim()) : '') + c.html + extra;
+      const ok = await changeNotes(async (db) => {
+        await moveAttachments(db, noteId, n.id);
+        return appendToNote(db, n.id, html);
+      });
+      if (!ok) throw new Error('That note is gone');
+    } catch (e) {
+      logProblem('Adding a quick note to a note', e);
+      showToast('Couldn’t add it to that note. Try again.', undefined, 'alert-circle-outline');
+      return;
+    }
+    tick();
+    writeDraft(null, space);
+    const quick = useQuick.getState();
+    quick.setPreview('', space);
+    stopTyping();
+    quick.hide();
+    quick.reset();
+    if (leaveCapture(where)) return;
+    showToast(`Added to ${where}`, undefined, 'check');
+  };
+
+  /** No link came with a capture: the one copied (Share → Copy link) goes in. */
+  const pasteLink = async () => {
+    const url = singleUrl((await Clipboard.getStringAsync().catch(() => '')) ?? '');
+    if (!url) {
+      showToast('Copy the link first (Share → Copy link), then tap Paste link.', undefined, 'link-variant');
+      return;
+    }
+    editor.cel({ cmd: 'insertBlocks', html: textToHtml(url) });
+    useCapture.setState({ url });
+    editor.focus(null);
   };
 
   /** ⤢: the writing becomes a full note where the chip says, and opens with the caret at its end. */
@@ -399,7 +478,11 @@ function QuickCard() {
     }
     const id = noteId;
     try {
-      await changeNotes((db) => createNote(db, { id, folderId: target, font: live.current.font, ...c }));
+      const extra = await captureExtras(id);
+      await changeNotes((db) =>
+        createNote(db, { id, folderId: target, font: live.current.font, ...c, html: c.html + extra }),
+      );
+      finishCapture();
     } catch (e) {
       logProblem('Opening a quick note full size', e);
       showToast('Couldn’t open the note. Try again.', undefined, 'alert-circle-outline');
@@ -422,7 +505,10 @@ function QuickCard() {
 
   const empty = state.isReady ? !!state.celEmpty : !draft || isEmptyDraft(draft);
   // Nothing written yet: the templates as chips at the top of the card (as on a full note).
-  const showChips = state.isReady && state.celEmpty === true && templates.length > 0 && folderId !== TEMPLATES_ID;
+  const showChips =
+    state.isReady && state.celEmpty === true && templates.length > 0 && folderId !== TEMPLATES_ID && !capture.active;
+  // A capture: Paste link (when no link came) and Keep screenshot (when a picture came), small, on top.
+  const captureRow = capture.active && (!!capture.shot || !capture.url);
   const panelHeight = Math.max(240, lastKeyboardHeight() - insets.bottom);
   const cardBottom = panel
     ? panelHeight + insets.bottom + 8
@@ -434,7 +520,16 @@ function QuickCard() {
   // The card grows up to the top of the screen; past that the writing scrolls inside it.
   const room = Math.max(
     MIN_EDITOR,
-    Math.floor(windowHeight - insets.top - 12 - cardBottom - BAR_H - 8 - (showChips ? CHIPS_H : 0))
+    Math.floor(
+      windowHeight -
+        insets.top -
+        12 -
+        cardBottom -
+        BAR_H -
+        8 -
+        (showChips ? CHIPS_H : 0) -
+        (captureRow ? CAPTURE_H : 0),
+    ),
   );
   const editorHeight = Math.min(room, Math.max(MIN_EDITOR, contentHeight));
   useEffect(() => {
@@ -453,11 +548,60 @@ function QuickCard() {
       style={StyleSheet.absoluteFill}
       pointerEvents={open ? 'box-none' : 'none'}
       importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}>
-      <Animated.View style={[StyleSheet.absoluteFill, s.dim, fade]}>
+      <Animated.View style={[StyleSheet.absoluteFill, fade]}>
+        {/* A capture shows the screen it came from behind the card. */}
+        {capture.active && capture.shot ? (
+          <Image
+            source={{ uri: capture.shot.uri }}
+            style={StyleSheet.absoluteFill}
+            resizeMode="cover"
+            accessible={false}
+          />
+        ) : null}
+        <View style={[StyleSheet.absoluteFill, s.dim]} />
         <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="Close quick note" />
       </Animated.View>
       <Animated.View style={[s.card, { bottom: cardBottom }, rise]} accessibilityViewIsModal={open}>
         {showChips ? <TemplateChips templates={templates} onPick={startFromTemplate} inset={14} /> : null}
+        {captureRow ? (
+          <View style={s.captureRow}>
+            {!capture.url ? (
+              <Pressable
+                onPress={() => void pasteLink()}
+                hitSlop={6}
+                style={({ pressed }) => [s.captureChip, pressed && s.expandPressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Paste link">
+                <Icon name="link-variant" size={16} c={color.ink2} />
+                <T v="foot" c={color.ink2} numberOfLines={1}>
+                  {capture.app ? `No link from ${capture.app} · Paste link` : 'Paste link'}
+                </T>
+              </Pressable>
+            ) : null}
+            <View style={s.flex} />
+            {capture.shot ? (
+              <Pressable
+                onPress={() => {
+                  tick();
+                  useCapture.setState({ keepShot: !capture.keepShot });
+                }}
+                hitSlop={6}
+                style={({ pressed }) => [s.captureChip, capture.keepShot && s.captureOn, pressed && s.expandPressed]}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: capture.keepShot }}
+                accessibilityLabel="Keep screenshot">
+                <Icon
+                  name={capture.keepShot ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                  size={16}
+                  c={capture.keepShot ? color.ink : color.ink2}
+                />
+                <T v="foot" c={capture.keepShot ? color.ink : color.ink2}>
+                  Keep screenshot
+                </T>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
         <View style={{ height: editorHeight }}>
           <RichText editor={editor} menuItems={Platform.OS === 'android' ? QUIET_MENU : undefined} />
           {!state.isReady ? <View style={[StyleSheet.absoluteFill, s.starting]} /> : null}
@@ -532,10 +676,16 @@ function QuickCard() {
       />
       <FolderSheet
         visible={picking}
-        title="Save this note in"
+        title="Save this in"
         folders={folders ?? []}
-        current={folderId}
+        current={into ? undefined : folderId}
         onPick={pick}
+        currentNote={into?.id}
+        onPickNote={(n) => {
+          setPicking(false);
+          setInto(n);
+          editor.focus(null);
+        }}
         onNewFolder={() => {
           setPicking(false);
           setNaming(true);
@@ -572,6 +722,18 @@ const s = StyleSheet.create({
   pillPressed: { backgroundColor: color.fillStrong },
   pillMic: { width: 40, height: 40, marginRight: -8, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   dim: { backgroundColor: 'rgba(29,27,58,0.28)' },
+  captureRow: { height: CAPTURE_H, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12 },
+  captureChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 30,
+    paddingHorizontal: 10,
+    borderRadius: 15,
+    backgroundColor: color.fill,
+    flexShrink: 1,
+  },
+  captureOn: { backgroundColor: color.yellowSoft },
   card: {
     position: 'absolute',
     left: 10,

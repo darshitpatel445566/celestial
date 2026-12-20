@@ -23,6 +23,7 @@ const RULES = `${MARK}
 -keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); *; }
 -keep class com.google.firebase.components.** { *; }
 -keep class com.google.android.datatransport.** { *; }
+-keep class expo.modules.celestialassist.** { *; }
 `;
 
 module.exports = function withKeepRules(config) {

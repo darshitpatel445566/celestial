@@ -20,6 +20,7 @@ import { appStorage } from '../lib/storage';
 import { Icon } from '../ui/Icon';
 import { T } from '../ui/Text';
 import { color, SIDE } from '../ui/theme';
+import { speechOptions } from './captureIn';
 import type { NoteEditor } from './editor/bridge';
 
 export type Lang = 'hi-IN' | 'en-IN';
@@ -100,6 +101,7 @@ export function DictateBar({ editor, onClose }: { editor: NoteEditor; onClose: (
       st.mixing = mixing;
       editor.cel({ cmd: 'dictStart' });
       ExpoSpeechRecognitionModule.start({
+        ...speechOptions(),
         lang: l,
         interimResults: true,
         continuous: true,

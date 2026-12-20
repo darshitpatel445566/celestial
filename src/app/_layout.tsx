@@ -17,6 +17,7 @@ import { LinkBoxSheetHost } from '../notes/LinkBoxSheet';
 import { LinkPeekHost } from '../notes/LinkPeek';
 import { PdfReaderHost } from '../notes/pdf/pdfReader';
 import { ScanWordsHost, scanWordsSoon } from '../notes/pdf/scanWords';
+import { listenForCaptures } from '../notes/captureIn';
 import { listenForShares } from '../notes/shareIn';
 import { useStore, useUi } from '../lib/store';
 import { QuickNoteHost } from '../notes/QuickNote';
@@ -122,7 +123,13 @@ export default function RootLayout() {
     if (Platform.OS === 'web') return;
     let stop = () => {};
     const t = setTimeout(() => {
-      stop = listenForShares();
+      const shares = listenForShares();
+      // Holding the power button in another app (Celestial as the assistant): the quick note with its link.
+      const captures = listenForCaptures();
+      stop = () => {
+        shares();
+        captures();
+      };
     }, 600);
     return () => {
       clearTimeout(t);

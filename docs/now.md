@@ -3,6 +3,26 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 20 Dec 12:40 (his clock): APK round 1 = capture from any app. Status: PUSHED, APK building.
+His OK (12:09): the capture design ("everything's great") + "the keyboard should open automatically";
+build the APK now, limited usage left: capture first; revision notification rows + older APK items NEXT round.
+- modules/celestial-assist (native): AssistService (VoiceInteractionService, res/xml/celestial_assist.xml,
+  supportsAssist), AssistSessionService → AssistSession (waits ≤1.5 s for AssistContent link: webUri →
+  intent data → clipData → structuredData url; and the screenshot → cache/capture/shot-*.jpg; keeps
+  them in SharedPreferences "celestial_assist" → startAssistantActivity(CaptureActivity), a trampoline
+  that brings MainActivity forward), AssistRecognition (stand-in speech service: errors at once),
+  module: take() (once, ≤2 min old), isAssistant(), speechService() (remembers the phone's speech
+  service before; else Google tts / googlequicksearchbox / as), goBack() (moveTaskToBack), event 'capture'.
+  Keep rule added (plugins/withKeepRules.js). Fingerprint 4836ffffe82b.
+- JS: src/notes/captureIn.ts (receive → link box into the notes draft, page title via previewFor, card
+  opens; captureExtras = Keep screenshot photo; leaveCapture = ToastAndroid "Saved in X" + goBack, also
+  on close; speechOptions() for DictateBar/makeText while Celestial is the assistant). QuickNote: screen
+  shot behind the dim, row "No link from Instagram · Paste link" (clipboard) + "Keep screenshot" toggle,
+  focus again at 450 ms and on AppState active; chip sheet "Save this in" now has tabs A folder / A note
+  (FolderSheet onPickNote; sendInto appends via appendToNote, moves voice notes). Settings → "Capture
+  from any app" (CaptureSettings: Set up → android.settings.VOICE_INPUT_SETTINGS).
+NEXT: watch the APK run; then tell him how to set it up and test (Chrome, YouTube, Instagram).
+
 ## 20 Dec 14:10: Update 55 — PDFs from elsewhere are read for search and Claude. Status: SHIPPED (run 50590656640, quick update; connector run 50590656614 passed).
 Before: only scans made in the app and photos were read; a PDF added from the phone/Drive had no words.
 - The viewer page runs hidden (src/notes/pdf/pdfReader.tsx, PdfReaderHost in the root layout; command

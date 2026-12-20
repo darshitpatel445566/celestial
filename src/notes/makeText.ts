@@ -18,6 +18,7 @@ import { create } from 'zustand';
 
 import CelestialAudio from '../../modules/celestial-audio';
 import { logProblem } from '../lib/problems';
+import { speechOptions } from './captureIn';
 import { hasDevanagari, romanize } from '../lib/roman';
 import { appStorage } from '../lib/storage';
 import { Problem } from './attach';
@@ -138,6 +139,7 @@ function listen(wav: string, lang: Lang, local: boolean, mixing: boolean, durati
     }
     function start() {
       ExpoSpeechRecognitionModule.start({
+        ...(local ? {} : speechOptions()),
         lang,
         interimResults: true,
         continuous: true,

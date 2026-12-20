@@ -1,0 +1,43 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Celestial as the phone's digital assistant: holding the power button opens a quick note with
+       the link of what was on screen. Android needs a speech service from an assistant; this one is
+       a stand-in (Celestial's own dictation asks the phone's real one). -->
+  <queries>
+    <intent>
+      <action android:name="android.speech.RecognitionService" />
+    </intent>
+  </queries>
+  <application>
+    <service
+      android:name="expo.modules.celestialassist.AssistService"
+      android:label="Celestial"
+      android:permission="android.permission.BIND_VOICE_INTERACTION"
+      android:exported="true">
+      <meta-data android:name="android.voice_interaction" android:resource="@xml/celestial_assist" />
+      <intent-filter>
+        <action android:name="android.service.voice.VoiceInteractionService" />
+      </intent-filter>
+    </service>
+    <service
+      android:name="expo.modules.celestialassist.AssistSessionService"
+      android:permission="android.permission.BIND_VOICE_INTERACTION"
+      android:exported="true" />
+    <service
+      android:name="expo.modules.celestialassist.AssistRecognition"
+      android:label="Celestial"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="android.speech.RecognitionService" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+      <meta-data android:name="android.speech" android:resource="@xml/celestial_recognition" />
+    </service>
+    <activity
+      android:name="expo.modules.celestialassist.CaptureActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:noHistory="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+  </application>
+</manifest>
