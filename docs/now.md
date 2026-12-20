@@ -3,7 +3,7 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
-## 20 Dec 14:10: Update 55 — PDFs from elsewhere are read for search and Claude. Status: PUSHING.
+## 20 Dec 14:10: Update 55 — PDFs from elsewhere are read for search and Claude. Status: SHIPPED (run 50590656640, quick update; connector run 50590656614 passed).
 Before: only scans made in the app and photos were read; a PDF added from the phone/Drive had no words.
 - The viewer page runs hidden (src/notes/pdf/pdfReader.tsx, PdfReaderHost in the root layout; command
   'words' in pdf-web/src/viewer.ts): each page's own words (PDF.js), and a JPEG (2000 px long side) of
