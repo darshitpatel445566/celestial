@@ -1,6 +1,6 @@
 import * as DocumentPicker from 'expo-document-picker';
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -40,6 +40,14 @@ export default function Restore() {
       setBusy(null);
     }
   };
+
+  // From Settings → Daily backups: the list straight away.
+  const { server } = useLocalSearchParams<{ server?: string }>();
+  useEffect(() => {
+    if (server !== '1') return;
+    const t = setTimeout(() => void listServer(), 0);
+    return () => clearTimeout(t);
+  }, [server]);
 
   const pickServer = async (b: ServerBackup) => {
     setProblem('');
@@ -137,6 +145,12 @@ export default function Restore() {
         <Button label="Choose backup file" kind="secondary" icon="folder-open-outline" onPress={choose} disabled={!!busy} />
         {connectorLive() ? (
           <Button label="From your server" kind="secondary" icon="cloud-download-outline" onPress={() => void listServer()} disabled={!!busy} />
+        ) : null}
+        {onServer?.length ? (
+          <T v="foot" c={color.ink2}>
+            One backup a day, the last {onServer.length} kept. Restoring one brings back its notes (yours stay), its alarms
+            (they replace yours) and its notes’ files from your server, even of notes erased since.
+          </T>
         ) : null}
         {onServer?.map((b) => (
           <Pressable

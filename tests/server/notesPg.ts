@@ -179,14 +179,24 @@ async function main() {
   ok(() => assert.equal(resized.uploaded_at, null));
   const gone: string[] = [];
   await applySync(pg, parsed({ notes: [], files_removed: ['fb', 'fc'] }), gone);
-  ok(() => assert.deepEqual(gone, ['files/n1/fb.pdf']));
+  // Kept 15 days (a backup from those days can bring it back): nothing leaves storage yet
+  ok(() => assert.deepEqual(gone, []));
+  const [kept] = await pg`select count(*)::int as c from celestial.erased_files`;
+  ok(() => assert.equal(kept.c, 1));
   const [left] = await pg`select count(*)::int as c from celestial.files`;
   ok(() => assert.equal(left.c, 1));
   // Erasing a note for good takes its files (and their stored copies) with it
   await markUploaded(pg, 'fa', 'files/n1/fa.jpg');
   const withNote: string[] = [];
   await applySync(pg, parsed({ notes: [], removed: ['n1'] }), withNote);
-  ok(() => assert.deepEqual(withNote, ['files/n1/fa.jpg']));
+  ok(() => assert.deepEqual(withNote, []));
+  // 16 days later the next sync takes them out of storage
+  await pg`update celestial.erased_files set erased_at = now() - interval '16 days'`;
+  const purged: string[] = [];
+  await applySync(pg, parsed({ notes: [] }), purged);
+  ok(() => assert.deepEqual(purged.sort(), ['files/n1/fa.jpg', 'files/n1/fb.pdf']));
+  const [left2] = await pg`select count(*)::int as c from celestial.erased_files`;
+  ok(() => assert.equal(left2.c, 0));
   const [none2] = await pg`select count(*)::int as c from celestial.files`;
   ok(() => assert.equal(none2.c, 0));
   // How full: storage.objects is Supabase's; a stand-in here
@@ -197,6 +207,8 @@ async function main() {
   );
   const u = await usage(pg, 'celestial-files');
   ok(() => assert.deepEqual(u.files, { bytes: 3700, count: 1 }, 'all space counted; only notes’ files in the count'));
+  ok(() => assert.deepEqual(u.backups, { bytes: 200, count: 1 }));
+  ok(() => assert.equal(typeof u.notes.live, 'number'));
   ok(() => assert.ok(u.db.bytes > 1_000_000));
 
   ok(() => assert.equal(prefixQuery(["it's", 'GST-3B', '  ']), "'its':* & 'gst3b':*"));

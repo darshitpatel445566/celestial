@@ -17,7 +17,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import postgres from 'npm:postgres@3.4.5';
 
 import { handleRpc, keyOf, sameKey, type PageStore, type StoredPage } from './mcp.ts';
-import { applySync, ensureSchema, fileForUpload, makeNoteStore, markUploaded, missingFiles, usage, type Sql } from './notes.ts';
+import { applySync, ensureSchema, fileForUpload, KEEP_DAYS, makeNoteStore, markUploaded, missingFiles, usage, type Sql } from './notes.ts';
 import { parseSync } from './sync.ts';
 
 const BUCKET = 'claude-pages';
@@ -212,9 +212,9 @@ Deno.serve(async (req) => {
       const { error } = await bucketF.upload(`backups/${name}`, new Blob([text], { type: 'application/json' }), { upsert: true, contentType: 'application/json' });
       if (error) return json({ error: error.message }, 500);
       if (!test) {
-        // The newest 14 are kept.
+        // The newest 15 are kept.
         const { data: all } = await bucketF.list('backups', { limit: 1000, sortBy: { column: 'name', order: 'desc' } });
-        const old = (all ?? []).filter((f) => f.name !== 'selftest.json').slice(14).map((f) => `backups/${f.name}`);
+        const old = (all ?? []).filter((f) => f.name !== 'selftest.json').slice(KEEP_DAYS).map((f) => `backups/${f.name}`);
         if (old.length) await bucketF.remove(old);
       }
       return json({ name, size: text.length });
@@ -239,7 +239,13 @@ Deno.serve(async (req) => {
       const b = (await bodyOf(req)) as { ids?: unknown } | null;
       const ids = Array.isArray(b?.ids) ? b.ids.filter((x): x is string => typeof x === 'string').slice(0, 200) : [];
       const sql = await db();
-      const rows = ids.length ? await sql`select id, path from celestial.files where id in (select jsonb_array_elements_text(${ids}::jsonb)) and path is not null` : [];
+      // Files of notes erased in the last 15 days are still in storage (erased_files).
+      const rows = ids.length
+        ? await sql`
+            select id, path from celestial.files where id in (select jsonb_array_elements_text(${ids}::jsonb)) and path is not null
+            union all
+            select id, path from celestial.erased_files where id in (select jsonb_array_elements_text(${ids}::jsonb))`
+        : [];
       const bucketF = await filesBucket();
       const urls: Record<string, string> = {};
       for (const r of rows) {
@@ -250,7 +256,7 @@ Deno.serve(async (req) => {
     }
     if (path === '/usage' && req.method === 'GET') {
       const u = await usage(await db(), FILES);
-      return json({ files: { ...u.files, limit: LIMIT_FILES }, db: { ...u.db, limit: LIMIT_DB } });
+      return json({ files: { ...u.files, limit: LIMIT_FILES }, db: { ...u.db, limit: LIMIT_DB }, notes: u.notes, backups: u.backups, keepDays: KEEP_DAYS });
     }
     if (path === '/pages' && req.method === 'GET') {
       const after = afterOf(url);

@@ -81,6 +81,12 @@ create table if not exists celestial.meta (
   key text primary key,
   value text not null
 );
+-- Files of erased notes stay in storage this long, so a daily backup from those days can bring them back.
+create table if not exists celestial.erased_files (
+  id text primary key,
+  path text not null,
+  erased_at timestamptz not null default now()
+);
 create table if not exists celestial.files (
   id text primary key,
   note_id text not null default '',
@@ -151,9 +157,11 @@ export async function applySync(sql: Sql, s: SyncPayload, filePaths: string[] = 
     if (s.removed.length) {
       await tx`delete from celestial.notes where id in (select jsonb_array_elements_text(${s.removed}::jsonb))`;
       // A note erased for good takes its files with it (the phone also sends them as removed; this catches any left).
-      const orphans = await tx`
-        delete from celestial.files where note_id in (select jsonb_array_elements_text(${s.removed}::jsonb)) returning path`;
-      filePaths.push(...orphans.map((g) => g.path as string | null).filter((p): p is string => !!p));
+      await tx`
+        with gone as (
+          delete from celestial.files where note_id in (select jsonb_array_elements_text(${s.removed}::jsonb)) returning id, path)
+        insert into celestial.erased_files (id, path) select id, path from gone where path is not null
+        on conflict (id) do nothing`;
     }
     if (s.items) {
       await tx`delete from celestial.items where id not in (select jsonb_array_elements_text(${s.items.map((i) => i.id)}::jsonb))`;
@@ -200,10 +208,15 @@ export async function applySync(sql: Sql, s: SyncPayload, filePaths: string[] = 
           info = excluded.info, created_at = excluded.created_at, copied_at = now(),
           uploaded_at = case when celestial.files.size = excluded.size then celestial.files.uploaded_at end`;
     if (s.files_removed?.length) {
-      const gone = await tx`
-        delete from celestial.files where id in (select jsonb_array_elements_text(${s.files_removed}::jsonb)) returning path`;
-      filePaths.push(...gone.map((g) => g.path as string | null).filter((p): p is string => !!p));
+      await tx`
+        with gone as (
+          delete from celestial.files where id in (select jsonb_array_elements_text(${s.files_removed}::jsonb)) returning id, path)
+        insert into celestial.erased_files (id, path) select id, path from gone where path is not null
+        on conflict (id) do nothing`;
     }
+    // Erased more than 15 days ago: out of storage for good.
+    const old = await tx`delete from celestial.erased_files where erased_at < now() - make_interval(days => ${KEEP_DAYS}) returning path`;
+    filePaths.push(...old.map((g) => g.path as string));
     const [n] = await tx`select count(*)::int as notes from celestial.notes`;
     return { ok: true, saved: s.notes.length, removed: s.removed.length, notes: n.notes as number, files: s.files?.length ?? 0 };
   });
@@ -259,14 +272,30 @@ export async function markUploaded(sql: Sql, id: string, path: string): Promise<
 }
 
 /** How full the server is: stored files (bytes, how many) and the notes database. */
-export async function usage(sql: Sql, bucket: string): Promise<{ files: { bytes: number; count: number }; db: { bytes: number } }> {
+/** Erased notes' files, and daily backups, are kept this many days. */
+export const KEEP_DAYS = 15;
+
+export async function usage(
+  sql: Sql,
+  bucket: string
+): Promise<{ files: { bytes: number; count: number }; db: { bytes: number }; notes: { live: number; deleted: number }; backups: { bytes: number; count: number } }> {
   // The plan's file space counts every bucket (Claude's pages too); the count is the notes' files.
   const [f] = await sql`
     select coalesce(sum((metadata ->> 'size')::bigint), 0)::bigint as bytes,
-      count(*) filter (where bucket_id = ${bucket} and name like 'files/%')::int as count
+      count(*) filter (where bucket_id = ${bucket} and name like 'files/%')::int as count,
+      coalesce(sum((metadata ->> 'size')::bigint) filter (where bucket_id = ${bucket} and name like 'backups/%' and name <> 'backups/selftest.json'), 0)::bigint as backup_bytes,
+      count(*) filter (where bucket_id = ${bucket} and name like 'backups/%' and name <> 'backups/selftest.json')::int as backups
     from storage.objects`;
   const [d] = await sql`select pg_database_size(current_database())::bigint as bytes`;
-  return { files: { bytes: Number(f.bytes), count: Number(f.count) }, db: { bytes: Number(d.bytes) } };
+  const [n] = await sql`
+    select count(*) filter (where deleted_at is null)::int as live, count(*) filter (where deleted_at is not null)::int as deleted
+    from celestial.notes`;
+  return {
+    files: { bytes: Number(f.bytes), count: Number(f.count) },
+    db: { bytes: Number(d.bytes) },
+    notes: { live: Number(n.live), deleted: Number(n.deleted) },
+    backups: { bytes: Number(f.backup_bytes), count: Number(f.backups) },
+  };
 }
 
 /** Claude's way into the notes. `db` gives the client once the tables are there. */

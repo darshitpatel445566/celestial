@@ -3,6 +3,17 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
+## 20 Dec 18:40: two space bars, notes counts, 15-day backups (quick update + server). Status: PUSHING.
+His asks (18:30): a bar per allowance; why 13 MB with most notes deleted; erased in Recently deleted → gone
+from the server?; is there separate space for backups; keep 15 days and a place in Settings to restore them.
+- Server: erasing for good deletes the note from the server at once; its files move to celestial.erased_files
+  and stay in storage 15 days (KEEP_DAYS) so an old backup can bring them back, then the next sync removes
+  them. /file-urls also looks there. /usage: notes {live, deleted}, backups {bytes, count}, keepDays.
+  Backups: newest 15 kept (same 1 GB file space, text only).
+- Settings → Claude: "Files space" bar (files + backups' size), "Notes space" bar (database: N notes, M in
+  Recently deleted; ~10 MB is Postgres' own setup), "Daily backups" row → See backups → /restore?server=1
+  (lists them at once). notesPg 63.
+
 ## 20 Dec 18:00: uploads fixed (quick update). He saw "No connection for uploading files" with internet on,
 and Server space 0 MB / "1 file" (that was the self-test backup JSON in the same bucket). Fix: uploads now use
 expo-file-system File.upload (PUT, BINARY_CONTENT, native streaming; errors logged to Problems) instead of

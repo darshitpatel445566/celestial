@@ -47,7 +47,16 @@ export type CopyState = {
   backedUpAt: number | null;
 };
 
-export type Usage = { files: { bytes: number; count: number; limit: number }; db: { bytes: number; limit: number }; at: number };
+export type Usage = {
+  files: { bytes: number; count: number; limit: number };
+  db: { bytes: number; limit: number };
+  /** Notes on the server: in their folders, and in Recently deleted */
+  notes?: { live: number; deleted: number };
+  /** Daily backups kept, and how many days */
+  backups?: { bytes: number; count: number };
+  keepDays?: number;
+  at: number;
+};
 
 type Saved = {
   /** What each note was like when sent (see stampOf) */

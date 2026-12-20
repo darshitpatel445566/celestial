@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
 
@@ -6,6 +7,28 @@ import { T } from '../ui/Text';
 import { color, SIDE } from '../ui/theme';
 import { checkUsage, copyToServer, useServerCopy } from '../sync/serverCopy';
 import { canConnectClaude, connectorLive, setClaudeKey, syncClaude, useClaude } from './connector';
+
+/** One allowance of the server plan: how much is used, as a bar. */
+function SpaceBar({ title, used, limit, foot }: { title: string; used: number; limit: number; foot: string }) {
+  const part = Math.min(1, used / Math.max(1, limit));
+  const ink = part > 0.8 ? color.red : color.yellowDeep;
+  return (
+    <View style={s.usage} accessibilityLabel={`${title}: ${size(used)} of ${size(limit)} used`}>
+      <View style={s.usageHead}>
+        <T v="body">{title}</T>
+        <T v="sub" c={part > 0.8 ? color.red : color.ink}>
+          {size(used)} of {size(limit)}
+        </T>
+      </View>
+      <View style={s.track}>
+        <View style={[s.fill, { width: `${Math.max(part * 100, used > 0 ? 1.5 : 0)}%`, backgroundColor: ink }]} />
+      </View>
+      <T v="foot" c={color.ink2}>
+        {foot}
+      </T>
+    </View>
+  );
+}
 
 /** "45 MB" under a GB, else "1.25 GB". */
 function size(bytes: number): string {
@@ -46,7 +69,6 @@ export function ClaudeSettings() {
             : 'Key saved.');
 
   const usage = copy.usage;
-  const used = usage ? Math.min(1, usage.files.bytes / Math.max(1, usage.files.limit)) : 0;
 
   const copyLine = !key
     ? 'With the key, every note, folder, alarm and task is also kept on your server, where Claude can read it.'
@@ -102,26 +124,32 @@ export function ClaudeSettings() {
         </View>
       ) : null}
       {connectorLive() && key && usage ? (
-        <View style={s.usage} accessibilityLabel={`Server space: ${size(usage.files.bytes)} of ${size(usage.files.limit)} used`}>
-          <View style={s.usageHead}>
-            <T v="body">Server space</T>
-            <T v="sub" c={used > 0.8 ? color.red : color.ink}>
-              {size(usage.files.bytes)} of {size(usage.files.limit)}
-            </T>
+        <>
+          <SpaceBar
+            title="Files space"
+            used={usage.files.bytes}
+            limit={usage.files.limit}
+            foot={`${usage.files.count} ${usage.files.count === 1 ? 'file' : 'files'} (photos, PDFs, voice notes)${
+              usage.backups?.count ? ` · daily backups take ${size(usage.backups.bytes)}` : ''
+            }`}
+          />
+          <SpaceBar
+            title="Notes space"
+            used={usage.db.bytes}
+            limit={usage.db.limit}
+            foot={`${usage.notes ? `${usage.notes.live} notes, ${usage.notes.deleted} in Recently deleted. ` : ''}The words of notes, folders, alarms and tasks; about 10 MB is the database’s own setup.`}
+          />
+          <View style={s.row}>
+            <View style={s.flex}>
+              <T v="body">Daily backups</T>
+              <T v="foot" c={color.ink2}>
+                {copy.backedUpAt ? `Last ${when(copy.backedUpAt)}. ` : 'The first is made within a day. '}
+                {`Once a day, the first time notes are copied after 24 hours. The last ${usage.keepDays ?? 15} are kept; the oldest goes when a new one is made.`}
+              </T>
+            </View>
+            <Button label="See backups" kind="secondary" onPress={() => router.push('/restore?server=1')} />
           </View>
-          <View style={s.track}>
-            <View style={[s.fill, { width: `${Math.max(used * 100, used > 0 ? 1.5 : 0)}%`, backgroundColor: used > 0.8 ? color.red : color.yellowDeep }]} />
-          </View>
-          <T v="foot" c={color.ink2}>
-            {usage.files.count} {usage.files.count === 1 ? 'file' : 'files'} (photos, PDFs, voice notes) · the notes themselves take {size(usage.db.bytes)} of{' '}
-            {size(usage.db.limit)}
-          </T>
-          <T v="foot" c={color.ink2}>
-            {copy.backedUpAt
-              ? `Daily backup on your server: last ${when(copy.backedUpAt)}. The last 14 are kept (Settings → Restore → From your server).`
-              : 'A backup goes to your server once a day (the last 14 are kept).'}
-          </T>
-        </View>
+        </>
       ) : null}
       <Sheet visible={editing} onClose={() => setEditing(false)} title="Connector key" onShow={() => input.current?.focus()}>
         <T v="foot" c={color.ink2} style={s.pad}>
