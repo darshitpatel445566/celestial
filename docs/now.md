@@ -3,7 +3,7 @@
 Updated after every step, so "continue" can pick up from here in a fresh conversation. The newest
 agreed plan is at the top; `next-build.md` keeps the full record of what each build contains.
 
-## 20 Dec 17:50: backup round (quick update) — revision + browser in backups, daily server backup. Status: PUSHING.
+## 20 Dec 17:50: backup round (quick update) — revision + browser in backups, daily server backup. Status: SHIPPED (ship 50623450890, connector 50623450886 with backup self-test).
 His choice (17:34): gaps + daily server backup; the .zip export stays (Settings → Back up) and now holds it all.
 - Backups (.zip / backup.json): notes.revisions [{id, revise, next}], notes.plans (revision_plans rows),
   revisionTimes, browser (the browser store minus functions; restore merges bookmarks/history by url,
